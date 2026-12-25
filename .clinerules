@@ -1,0 +1,104 @@
+# bili-bak Go Refactoring Rules (Contract-First & Audited Production Baseline)
+
+You are refactoring a production Laravel 11 + FrankenPHP + SQLite Bilibili archiving system (`mybili`) into a single-binary Go backend (`github.com/p4ccu/bili-bak`) with zero Vue frontend functional changes.
+Production scale: ~7.6 GB across 2 SQLite DBs — `database.sqlite` (~3.7 GB, 26 tables) + `comments.sqlite` (~3.9 GB, 3 tables: ~9.4M comments, ~3.1M comment_users, ~26.5k emotes); 4.25 TB videos; 13.28 GB images.
+
+---
+
+## 1. Prime Directives (Non-Negotiable)
+
+- **Contract is Single Source of Truth**: Strictly obey `docs/refactor/` (`business_rules.md`, `audit_report.md`, `api_contract.md`, `api/0X_*.md`, `rules/0X_*.md`, `schema_*.sql`). Never guess, rename, or "improve" wire fields, URLs, or storage paths.
+- **Isolated Repository Boundary**: `bili-bak` is completely isolated from the legacy PHP repo. NEVER assume legacy PHP files exist in this workspace. If an undocumented behavior is needed, STOP and ask the user.
+- **Frontend Stability (`web/`)**: After Phase 0 Vite decoupling, treat `web/` as a frozen Vue 3 SPA. NEVER modify Vue components or frontend API calls to work around Go discrepancies—fix Go to match `docs/refactor/api/`.
+- **Zero Data & Media Loss**: Existing `database.sqlite`, `comments.sqlite`, `comments-db-split.json`, 4.25 TB videos, and 13.28 GB images MUST remain 100% compatible with zero destructive rewrites.
+- **Scope Discipline**: Implement ONLY the vertical slice requested in the current Task. If you encounter any conflict between docs, STOP and ask.
+
+---
+
+## 2. Mandatory Pre-Coding Checklist
+
+Before writing or editing ANY Go code, read:
+1. `docs/refactor/business_rules.md` (10 red lines + 15/17 confirmed decisions)
+2. `docs/refactor/schema_database.sql`, `docs/refactor/schema_comments.sql`, and `docs/refactor/comments-db-split.json`
+3. Relevant `docs/refactor/api/0X_*.md` and/or `docs/refactor/rules/0X_*.md` for the current slice
+
+---
+
+## 3. Dual SQLite Database Rules (`database.sqlite` + `comments.sqlite`)
+
+- **Strict DB Routing & Foreign Keys**:
+  - `MainDB` (`database.sqlite`, **FK ON**: `_foreign_keys=1`): owns 26 tables (`favorite_lists`, `favorite_list_videos`, `videos`, `video_parts`, `audio_parts`, `subscriptions`, `subscription_videos`, `upper`, `covers`, `coverables`, `danmaku_files`, `danmaku` [legacy fallback only], `download_queue`, `settings`, `users`, plus Laravel infra tables).
+  - `CommentDB` (`comments.sqlite`, **FK OFF**: `_foreign_keys=0`): exclusively owns `comments`, `comment_users`, `emotes` when split is active. NO cross-DB foreign keys or subqueries.
+- **`comments-db-split.json` Routing Switch**:
+  - Path: `COMMENTS_DB_MARKER` or `dirname(DB_DATABASE)/comments-db-split.json`; target DB: `COMMENTS_DB_DATABASE` or `dirname(DB_DATABASE)/comments.sqlite`.
+  - Activation depends ONLY on **file existence (`os.Stat`)**—do NOT parse JSON content to decide routing. If present, all comment 3-table reads/writes MUST go to `CommentDB` (ignore stale `comments`/`comment_users`/`emotes` tables in `MainDB`). If absent, fall back to `MainDB`. Never auto-create or delete the marker; preserve rollback safety guards.
+- **Read/Write Pool Separation (BOTH DBs)**:
+  - Separate `Write` (`SetMaxOpenConns(1)`) and `Read` (`SetMaxOpenConns(4..8)`) `*sql.DB` handles with `_journal_mode=WAL`, `_busy_timeout=5000`, `_synchronous=NORMAL`.
+- **FORBIDDEN — Schema Mutation on Legacy Tables**:
+  - NEVER run `AutoMigrate`, `ALTER TABLE`, `DROP TABLE`, or implicit rebuilds on any existing 26+3 table.
+  - Ignore legacy Laravel infra tables (`migrations`, `sessions`, `cache`, `cache_locks`, `jobs`, `job_batches`, `failed_jobs`, `password_reset_tokens`).
+  - Only Go-owned operational tables (`go_jobs`, `go_cache`, `go_locks`) may be created in `database.sqlite` via explicit `CREATE TABLE IF NOT EXISTS`.
+- **24 `settings` Keys & Strict JSON Encoding**:
+  - Model all **24** `SettingKey` entries (`GET /api/settings` returns only the 22 preset keys, excluding `cookies_content` and `installed_datetime`).
+  - `settings.value` MUST ALWAYS be JSON-encoded (`json.Marshal` / `json.Unmarshal`): scalars are quoted JSON strings (e.g., `"on"`, `"off"`, `"2"`), objects/arrays are JSON objects. Never write raw unquoted text.
+  - `cookies_content` is two-layer: JSON-unmarshal `settings.value` to obtain Netscape 7-column tab-separated Cookie text.
+  - `POST /api/settings` upserts ONLY keys present in the request payload.
+
+---
+
+## 4. API, Auth, Static Media & Serialization Compatibility
+
+- **Auth (`sso_ticket`), `APP_KEY` & Subpath**:
+  - Authentik OIDC (`SSO_*`), password login (`PASSWORD_LOGIN_ENABLED`), and hidden `?local=true` login share `sso_ticket`: `base64(json{sub,name,email,exp[,pwd]}) + "." + HMAC-SHA256(payload, APP_KEY)`.
+  - `SsoUrl::base()` prefix applies ONLY when SSO or password login is enabled; when both are disabled it MUST be empty string `""`.
+  - `/storage/*` static serving MUST have **NO `sso_ticket` auth**, full HTTP `Range` support (`http.ServeContent`), and align with `{base_path}/storage/*`.
+- **JSON & Type Quirks (Zero Frontend Breakage)**:
+  - **Raw JSON Body Tolerance**: Parse JSON bodies even when `Content-Type` is `text/plain;charset=UTF-8` or missing (e.g., `Subscription.vue`).
+  - **Non-nil Slices vs True Nulls**: Initialize all list slices (`make([]T, 0)`) to avoid `null`, while preserving true `null` fields (`cover_info`, `video_parts[].url/mobile_url`, `audioPart`, `upper`).
+  - **Exact Field Types**: `subscriptions.total` is a JSON **string**; `videos.invalid`/`frozen` are `0/1` **integers** (not bool) in embedded video objects; `comments.is_top` is **bool**; `/api/danmaku` `style` is empty object `{}` (never `[]`/`null`).
+  - **Dual Keys & Pagination**: Preserve `cover_info` + `cover_image` dual keys; comments endpoint MUST return the full 14-key Laravel `LengthAwarePaginator` shell.
+  - **Error Envelopes & Status Codes**: Preserve per-endpoint error shapes and status codes (do NOT force a uniform `{code,data,message}` wrapper; e.g., missing `GET /api/fav/{fav}` returns HTTP 200 `[]`, missing `GET /api/videos/{id}` returns 404).
+  - **Mixed `Asia/Shanghai` Time Formats**: Default timezone `Asia/Shanghai`. Never force all timestamps to RFC3339/UTC—preserve exact per-field wire formats (Unix sec for `pubtime`/`fav_time`/`favorite_lists.ctime|mtime`; UTC ISO `...Z` for `comments.ctime` & Eloquent `created_at`/`updated_at`; `Y-m-d H:i` for `last_check_at`; raw string for `comments_updated_at`) and use a flexible `FlexTime` SQL scanner.
+
+---
+
+## 5. Storage Paths, Danmaku Files, External Tools & Concurrency
+
+- **Zero Path Changes (4.25 TB Videos + 13.28 GB Images)**:
+  - Root `/app/storage/app/public`: `videos/`, `images/`, `comments/`, `avatars/`, `emotes/`, `danmaku/`, `medias/`.
+  - Video: `videos/{video_id}.part{cid}.mp4` (`cid==1` → `videos/{video_id}.mp4`), legacy page paths + companion `.hash` validity; mobile: `videos/{...}_mobile.mp4` (`mobile_url` non-null ONLY when file exists); audio: `videos/au{sid}.mp3`.
+  - Emby (`medias/`): **hard links ONLY (`os.Link`)—NO symlinks, NO NFO files**. Safely skip cover hard link when `cover_info == null`.
+  - Every path builder MUST have table-driven unit tests verifying exact output strings.
+- **Disk Danmaku (`danmaku_files`)**:
+  - Write gzip level-6 JSON arrays (`{id,progress,mode,color,content}`) atomically (temp + rename) to `DANMAKU_PATH/{cid}.json.gz` and upsert `danmaku_files`. Read path: file-first + `danmaku` legacy table fallback merged/deduped; `/api/danmaku` supports ETag/304 & `Cache-Control: public, max-age=60`.
+- **Single Binary + External `yt-dlp` / `ffmpeg`**:
+  - NO Redis, NO Supervisor, NO PHP-FPM, NO in-container Nginx. Embed `web/dist` via `embed.FS` with SPA fallback.
+  - Video/audio downloads invoke external `yt-dlp` (writing temp `storage/app/cookie.txt` when cookies enabled); transcoding invokes `ffmpeg` with QSV (`/dev/dri`) / NVENC (`/dev/nvidia0`) / CPU templates per `rules/02_sync_and_storage.md`.
+  - ALL subprocesses (`yt-dlp`, `ffmpeg`) MUST use `exec.CommandContext` + `Setpgid: true` so timeouts/shutdowns leave zero zombies.
+  - Bilibili API workers MUST share a `golang.org/x/time/rate` limiter (with jitter) + **global 412 circuit breaker** (exponential backoff, preventing retry storms).
+  - Internal `robfig/cron/v3` scheduler reads `settings.scheduled_tasks` (18 tasks) and hot-reloads on settings change; logs use `log/slog` + Ring Buffer + SSE broadcaster.
+
+---
+
+## 6. Audited Decisions (Confirmed 17-Item Go Overrides & Keeps)
+
+Strictly enforce these confirmed decisions from `docs/refactor/audit_report.md §7.2`:
+1. **Remove** broken route `GET /api/system/media-usage`.
+2. **Fix filter rules**: support `120min` (`> 7200s`) in `duration_*_exclude`; interpret `size_exclude.custom_size` in **MB** and wire into filter chain; check `name_exclude` before enqueueing (keep execution-time fallback).
+3. **Unify `comment_download_config` defaults**: merge DB config with API presets (`incremental=20, auto_update=true, percent=3`) in scheduler; when polling `incremental=0`/empty, pass `nil` for adaptive mode (never `localCount+0`). `DownloadCommentsAction` does NOT update `videos.comments_updated_at`.
+4. **`FixInvalidFavVideosJob`**: implement as normal async job (`fix_invalid_fav_videos`, `default` queue, tries=3, timeout=600).
+5. **Freeze notification**: trigger on `videos.frozen` transition (`old=false && new=true`), NOT `freeze`.
+6. **Enable `mail` queue worker** (concurrency 1): send mail on cookie expired, video part downloaded, and video frozen when `mail_config` is configured; `test-mail` works synchronously.
+7. **Subscription UP retry**: bounded retries (default 3) + exponential backoff (`1s→2s→4s`, cap `60s` + jitter); no infinite loop.
+8. **Comment maintenance & orphan cleanup**: `CommentsBackfillUsers` & `CommentsReclaimSpace` target authoritative `comments.sqlite` (fallback `MainDB` if marker absent) with bounded busy-retry and `comments.sqlite` VACUUM; `CleanupOrphanData` splits into reading `videos.id` from `MainDB` + deleting in `CommentDB` (zero cross-DB subqueries).
+9. **Keep legacy compatibility behaviors as-is**: `app:transcode-all` default `--hwaccel=cpu` (only explicit `auto` reads `transcode_config`/probes); `CommentImageService::processEmotes` cache branch; `DownloadVideoService` `.mp4`+`.hash` and page/cid dual-path validity.
+
+---
+
+## 7. Go Standards, Testing & Security Redlines
+
+- Layout: `cmd/server/`, `internal/{config,logger,storage,bilibili,queue,media,service,api}/`, `web/`.
+- Pass `ctx context.Context` first; wrap errors with `%w`; never swallow errors or panic in handlers/workers.
+- **Test Isolation**: NEVER touch production DBs or media paths. Run integration tests against `testdata/database_sample.sqlite`, `testdata/comments_sample.sqlite`, and `testdata/comments-db-split.json`; any write test MUST copy sample DBs into `t.TempDir()` first.
+- **Mandatory Pre-Completion Gate**: Before calling `attempt_completion`, MUST run and pass `go vet ./...`, `go build ./...`, and `go test ./...` (plus `-race` for queue/limiter/SSE/concurrent packages).
+- **Secret Hygiene**: NEVER log, hardcode, or commit `SESSDATA`, `bili_jct`, `DedeUserID`, raw Cookies, `APP_KEY`, `SSO_CLIENT_SECRET`, `telegram_bot_token`, or `mail_config.password`.
