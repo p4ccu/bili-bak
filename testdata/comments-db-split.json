@@ -1,0 +1,15 @@
+{
+    "created_at": "2026-12-25 15:06:42",
+    "source": "/prep/sample/database_sample.sqlite",
+    "target": "/prep/sample/comments_sample.sqlite",
+    "tables": {
+        "comments": 0,
+        "comment_users": 0,
+        "emotes": 0
+    },
+    "copied": {
+        "comments": 11808,
+        "comment_users": 9008,
+        "emotes": 3000
+    }
+}
