@@ -14,7 +14,6 @@
         "@vue/tsconfig": "^0.5.1",
         "autoprefixer": "^10.4.20",
         "axios": "^1.6.4",
-        "laravel-vite-plugin": "^1.0",
         "postcss": "^8.4.42",
         "tailwindcss": "^3.4.10",
         "typescript": "^5.5.4",
@@ -31,5 +30,6 @@
         "virtua": "^0.46.4",
         "vue-i18n": "^11.1.7",
         "vue-virtual-sortable": "^3.1.2"
-    }
+    },
+    "packageManager": "pnpm@9.15.9"
 }

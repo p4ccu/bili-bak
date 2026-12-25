@@ -1,0 +1,250 @@
+package web
+
+import (
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func serve(h http.Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(method, target, nil)
+	for k, v := range headers {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	return rec
+}
+
+func firstJSAsset(t *testing.T) string {
+	t.Helper()
+	entries, err := fs.ReadDir(DistFS(), "assets")
+	if err != nil {
+		t.Fatalf("读取内嵌 assets 目录失败: %v", err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() && strings.HasSuffix(e.Name(), ".js") {
+			return e.Name()
+		}
+	}
+	t.Fatal("dist/assets 中未找到 JS 构建产物")
+	return ""
+}
+
+func TestDistFSReadsIndex(t *testing.T) {
+	fsys := DistFS()
+
+	raw, err := fs.ReadFile(fsys, "index.html")
+	if err != nil {
+		t.Fatalf("从嵌入文件系统读取 index.html 失败: %v", err)
+	}
+	if len(raw) == 0 {
+		t.Fatal("嵌入的 index.html 内容为空")
+	}
+	html := string(raw)
+	for _, want := range []string{`<div id="app"></div>`, tokenBaseJSON, tokenViteBase} {
+		if !strings.Contains(html, want) {
+			t.Errorf("index.html 缺少预期片段 %q（请确认已在 web/ 下执行 pnpm build）", want)
+		}
+	}
+	if _, err := fs.Stat(fsys, "dist"); err == nil {
+		t.Error("DistFS 未剥离 dist/ 前缀")
+	}
+	entries, err := fs.ReadDir(fsys, "assets")
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("dist/assets 产物缺失: %v", err)
+	}
+}
+
+func TestIndexRuntimeInjection(t *testing.T) {
+	cases := []struct {
+		name     string
+		opts     Options
+		wantBase string // window.__MYBILI_BASE__ 的 JSON 字面量
+		prefix   string // 资源 URL 前缀（根部署为空串）
+	}{
+		{name: "root", opts: Options{}, wantBase: `""`, prefix: ""},
+		{name: "subpath", opts: Options{BasePath: "/mybili"}, wantBase: `"/mybili"`, prefix: "/mybili"},
+		{name: "subpath-normalized", opts: Options{BasePath: "mybili/"}, wantBase: `"/mybili"`, prefix: "/mybili"},
+		{name: "invalid-base-falls-back-root", opts: Options{BasePath: `"><script>alert(1)</script>`}, wantBase: `""`, prefix: ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewSPAHandler(tc.opts)
+			rec := serve(h, http.MethodGet, "/", nil)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET / 状态码 = %d, want 200", rec.Code)
+			}
+			if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+				t.Errorf("Content-Type = %q, want text/html", ct)
+			}
+			if cc := rec.Header().Get("Cache-Control"); cc != "no-cache" {
+				t.Errorf("Cache-Control = %q, want no-cache", cc)
+			}
+
+			body := rec.Body.String()
+			if !strings.Contains(body, "window.__MYBILI_BASE__ = "+tc.wantBase+";") {
+				t.Errorf("未注入预期的 __MYBILI_BASE__（want %s）: %s", tc.wantBase, body)
+			}
+			if want := `href="` + tc.prefix + `/assets/images/favicon.svg"`; !strings.Contains(body, want) {
+				t.Errorf("favicon 链接未按前缀注入，want 包含 %s", want)
+			}
+			if want := `src="` + tc.prefix + `/assets/`; !strings.Contains(body, want) {
+				t.Errorf("JS 入口未按前缀注入，want 包含 %s", want)
+			}
+			for _, leftover := range []string{"%MYBILI_", tokenViteBase} {
+				if strings.Contains(body, leftover) {
+					t.Errorf("index.html 仍残留占位符 %q", leftover)
+				}
+			}
+			if strings.Contains(body, "cloud.umami.is") {
+				t.Error("未配置 WebsiteID 时不应注入 umami 脚本")
+			}
+		})
+	}
+}
+
+func TestUmamiInjection(t *testing.T) {
+	h := NewSPAHandler(Options{BasePath: "/mybili", WebsiteID: "site-123"})
+	body := serve(h, http.MethodGet, "/", nil).Body.String()
+	if !strings.Contains(body, `src="https://cloud.umami.is/script.js"`) {
+		t.Errorf("缺少 umami 脚本: %s", body)
+	}
+	if !strings.Contains(body, `data-website-id="site-123"`) {
+		t.Errorf("缺少 data-website-id: %s", body)
+	}
+
+	// WebsiteID 需要 HTML 转义，避免注入
+	h = NewSPAHandler(Options{WebsiteID: `x"><script>alert(1)</script>`})
+	body = serve(h, http.MethodGet, "/", nil).Body.String()
+	if strings.Contains(body, `data-website-id="x">`) {
+		t.Errorf("WebsiteID 未转义: %s", body)
+	}
+	if strings.Contains(body, "<script>alert(1)</script>") {
+		t.Errorf("WebsiteID 注入脚本标签: %s", body)
+	}
+}
+
+func TestStaticAssetServing(t *testing.T) {
+	name := firstJSAsset(t)
+	raw, err := fs.ReadFile(DistFS(), "assets/"+name)
+	if err != nil {
+		t.Fatalf("读取内嵌资产失败: %v", err)
+	}
+
+	for _, base := range []string{"", "/mybili"} {
+		h := NewSPAHandler(Options{BasePath: base})
+		target := "/assets/" + name
+		if base != "" {
+			target = base + target
+		}
+		rec := serve(h, http.MethodGet, target, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s 状态码 = %d, want 200", target, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+			t.Errorf("Content-Type = %q, want javascript", ct)
+		}
+		want := strings.ReplaceAll(string(raw), tokenViteBase, base+"/")
+		if rec.Body.String() != want {
+			t.Errorf("GET %s 资产内容与内嵌重写结果不一致", target)
+		}
+		if strings.Contains(rec.Body.String(), tokenViteBase) {
+			t.Errorf("GET %s 资产仍残留 %s 占位符", target, tokenViteBase)
+		}
+	}
+
+	h := NewSPAHandler(Options{})
+	rec := serve(h, http.MethodGet, "/assets/"+name, map[string]string{"Range": "bytes=0-9"})
+	if rec.Code != http.StatusPartialContent {
+		t.Fatalf("Range 请求状态码 = %d, want 206", rec.Code)
+	}
+	if rec.Body.Len() != 10 {
+		t.Errorf("Range 响应体长度 = %d, want 10", rec.Body.Len())
+	}
+
+	rec = serve(h, http.MethodHead, "/assets/"+name, nil)
+	if rec.Code != http.StatusOK || rec.Body.Len() != 0 {
+		t.Errorf("HEAD 响应 code=%d body=%d, want 200/0", rec.Code, rec.Body.Len())
+	}
+}
+
+func TestSPAFallbackAndReservedPaths(t *testing.T) {
+	h := NewSPAHandler(Options{BasePath: "/mybili"})
+
+	fallbacks := []string{
+		"/fav/123",
+		"/fav/123/video/456",
+		"/video/42",
+		"/settings",
+		"/subscription/7/video/9",
+	}
+	for _, p := range fallbacks {
+		for _, target := range []string{p, "/mybili" + p} {
+			rec := serve(h, http.MethodGet, target, nil)
+			if rec.Code != http.StatusOK {
+				t.Errorf("GET %s 状态码 = %d, want 200", target, rec.Code)
+				continue
+			}
+			body := rec.Body.String()
+			if !strings.Contains(body, `id="app"`) {
+				t.Errorf("GET %s 未回退 index.html", target)
+			}
+			if !strings.Contains(body, `window.__MYBILI_BASE__ = "/mybili";`) {
+				t.Errorf("GET %s 回退页未注入子路径", target)
+			}
+		}
+	}
+
+	if rec := serve(h, http.MethodGet, "/mybili", nil); rec.Code != http.StatusOK {
+		t.Errorf("GET /mybili 状态码 = %d, want 200", rec.Code)
+	}
+
+	notFound := []string{
+		"/api", "/api/videos", "/api/system/info",
+		"/storage", "/storage/images/a.webp",
+		"/auth", "/auth/login",
+		"/up",
+		"/mybili/api/videos", "/mybili/storage/images/a.webp", "/mybili/auth/login", "/mybili/up",
+		"/assets/missing.js", "/assets/missing", "/assets",
+		"/.gitkeep",
+		"/assets/../api/videos",
+	}
+	for _, target := range notFound {
+		rec := serve(h, http.MethodGet, target, nil)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("GET %s 状态码 = %d, want 404", target, rec.Code)
+		}
+	}
+
+	rec := serve(h, http.MethodPost, "/fav/1", nil)
+	if rec.Code != http.StatusMethodNotAllowed {
+		t.Errorf("POST /fav/1 状态码 = %d, want 405", rec.Code)
+	}
+	if allow := rec.Header().Get("Allow"); allow != "GET, HEAD" {
+		t.Errorf("Allow = %q, want \"GET, HEAD\"", allow)
+	}
+}
+
+func TestNormalizeBasePath(t *testing.T) {
+	cases := map[string]string{
+		"":                       "",
+		"/":                      "",
+		"   ":                    "",
+		"mybili":                 "/mybili",
+		"/mybili":                "/mybili",
+		"/mybili/":               "/mybili",
+		"  /a/b/  ":              "/a/b",
+		"/a//b":                  "/a/b",
+		`"><script>`:             "",
+		"https://evil.example/x": "",
+	}
+	for in, want := range cases {
+		if got := normalizeBasePath(in); got != want {
+			t.Errorf("normalizeBasePath(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

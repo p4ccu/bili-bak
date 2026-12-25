@@ -1,0 +1,97 @@
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath, URL } from 'node:url';
+import { defineConfig, type Plugin } from 'vite';
+import vue from '@vitejs/plugin-vue';
+
+/**
+ * 运行时子路径占位符（与 web/embed.go 的 Go 静态托管层约定）：
+ *  - %MYBILI_BASE_JSON%  → window.__MYBILI_BASE__ 的 JSON 字符串字面量
+ *    （等价 welcome.blade.php 的 @json(SsoUrl::base(), JSON_HEX_TAG | ...)）；
+ *  - %MYBILI_FAVICON%    → favicon <link>（等价 asset('assets/images/favicon.svg')）；
+ *  - %MYBILI_UMAMI%      → 可选 umami 统计脚本（仅配置 app.website_id 且启用统计时）；
+ *  - /__MYBILI_BASE__/   → Vite 构建产物（JS/CSS 入口）的 base 占位前缀。
+ *
+ * 构建产物保留占位符，由 Go 在返回 index.html 时按实际部署子路径替换
+ * （根部署替换为空串 → "/" 或 ""）；本地 `vite dev` 根路径开发时占位统一清空。
+ */
+const TOKEN_BASE_JSON = '%MYBILI_BASE_JSON%';
+const TOKEN_FAVICON = '%MYBILI_FAVICON%';
+const TOKEN_UMAMI = '%MYBILI_UMAMI%';
+const VITE_BASE_TOKEN = '/__MYBILI_BASE__/';
+
+/** 开发态清空运行时占位符；构建态原样保留交给 Go 注入。 */
+function mybiliRuntimePlaceholders(isServe: boolean): Plugin {
+    return {
+        name: 'mybili-runtime-placeholders',
+        transformIndexHtml: {
+            order: 'pre',
+            handler(html) {
+                if (!isServe) return html;
+                return html
+                    .replaceAll(TOKEN_BASE_JSON, '""')
+                    .replaceAll(
+                        TOKEN_FAVICON,
+                        '<link rel="icon" href="/assets/images/favicon.svg" />',
+                    )
+                    .replaceAll(TOKEN_UMAMI, '');
+            },
+        },
+    };
+}
+
+/** `emptyOutDir: true` 会删除被 Git 跟踪的 dist/.gitkeep，构建结束后补回以维持占位策略。 */
+function keepDistGitkeep(): Plugin {
+    return {
+        name: 'mybili-keep-dist-gitkeep',
+        apply: 'build',
+        closeBundle() {
+            const distDir = fileURLToPath(new URL('./dist', import.meta.url));
+            mkdirSync(distDir, { recursive: true });
+            writeFileSync(join(distDir, '.gitkeep'), '');
+        },
+    };
+}
+
+// 开发代理目标：后续 Go 后端（cmd/server）本地监听 127.0.0.1:8081
+const DEV_BACKEND = 'http://127.0.0.1:8081';
+
+export default defineConfig(({ command }) => {
+    const isServe = command === 'serve';
+
+    return {
+        // 开发走根路径；构建输出占位 base，由 Go 托管层替换为真实子路径
+        base: isServe ? '/' : VITE_BASE_TOKEN,
+        plugins: [
+            mybiliRuntimePlaceholders(isServe),
+            keepDistGitkeep(),
+            vue({
+                template: {
+                    transformAssetUrls: {
+                        base: null,
+                        includeAbsolute: false,
+                    },
+                },
+            }),
+        ],
+        resolve: {
+            alias: {
+                '@': fileURLToPath(new URL('./src', import.meta.url)),
+            },
+        },
+        build: {
+            outDir: 'dist',
+            emptyOutDir: true,
+            assetsDir: 'assets',
+        },
+        server: {
+            host: true,
+            proxy: {
+                '/api': { target: DEV_BACKEND, changeOrigin: true },
+                '/storage': { target: DEV_BACKEND, changeOrigin: true },
+                '/auth': { target: DEV_BACKEND, changeOrigin: true },
+            },
+        },
+    };
+});
+

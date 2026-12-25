@@ -1,6 +1,6 @@
 /** @type {import('tailwindcss').Config} */
 export default {
-  content: ["./resources/js/**/*.{html,js,vue,ts}"],
+  content: ["./index.html", "./src/**/*.{html,js,ts,vue}"],
   theme: {
     extend: {},
   },
