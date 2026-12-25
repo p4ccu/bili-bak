@@ -1,14 +1,54 @@
+# Go 构建与测试产物
+/bin/
+/dist/
+/bili-bak
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+coverage.out
+coverage.html
+
+# SQLite 数据库与本地样本（严禁提交任何库文件）
 *.sqlite
 *.sqlite3
 *.sqlite-wal
 *.sqlite-shm
 *.db
+*.db-wal
+*.db-shm
 testdata/*.sqlite*
+
+# 环境变量、密钥与临时 Cookie
 .env
 .env.*
+!.env.example
+cookie.txt
+cookies.txt
+
+# 本地运行时数据与日志
+/data/
+/storage/
+*.log
+
+# 前端（Vue 3 + Vite）
 web/node_modules/
 web/dist/*
 !web/dist/.gitkeep
-/bin/
-/dist/
-coverage.out
+web/.vite/
+web/*.local
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 操作系统与编辑器缓存
+.DS_Store
+._*
+Thumbs.db
+.idea/
+*.swp
+*.swo
