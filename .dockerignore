@@ -1,0 +1,10 @@
+.git
+.gitignore
+bin/
+testdata/
+docs/
+scripts/
+web/node_modules/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
