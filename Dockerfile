@@ -12,16 +12,17 @@ COPY . .
 RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
     go build -trimpath -ldflags="-s -w" -o /out/bili-bak ./cmd/server
 
-FROM debian:bookworm-slim
+FROM python:3.12-slim
 
 ENV TZ=Asia/Shanghai \
     PORT=8081 \
     APP_TIMEZONE=Asia/Shanghai \
-    DEBIAN_FRONTEND=noninteractive
+    DEBIAN_FRONTEND=noninteractive \
+    LIBVA_DRIVER_NAME=iHD
 
-# 切换清华镜像源并启用 non-free / non-free-firmware（用于 Intel QSV 核显驱动）
+# 切换清华源并启用 non-free（安装 Intel QSV 核显驱动、oneVPL 运行时与 ffmpeg）
 RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
-      sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g; s|security.debian.org|mirrors.tuna.tsinghua.edu.cn|g; s|Components: main|Components: main contrib non-free non-free-firmware|g' /etc/apt/sources.list.d/debian.sources; \
+      sed -i 's|deb.debian.org|mirrors.tuna.tsinghua.edu.cn|g; s|security.debian.org|mirrors.tuna.tsinghua.edu.cn|g; s|Components: main$|Components: main contrib non-free non-free-firmware|g' /etc/apt/sources.list.d/debian.sources; \
     fi && \
     apt-get update && \
     apt-get install -y --no-install-recommends \
@@ -30,12 +31,11 @@ RUN if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
       curl \
       ffmpeg \
       intel-media-va-driver-non-free \
-      vainfo \
-      python3 \
-      python3-pip && \
+      libmfx-gen1.2 \
+      vainfo && \
     ln -snf /usr/share/zoneinfo/Asia/Shanghai /etc/localtime && \
     echo "Asia/Shanghai" > /etc/timezone && \
-    pip3 install --no-cache-dir --break-system-packages \
+    pip install --no-cache-dir \
       -i https://pypi.tuna.tsinghua.edu.cn/simple \
       yt-dlp && \
     apt-get clean && \
