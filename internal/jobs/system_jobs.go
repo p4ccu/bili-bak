@@ -1,0 +1,567 @@
+package jobs
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/p4ccu/bili-bak/internal/bilibili"
+	"github.com/p4ccu/bili-bak/internal/media"
+	"github.com/p4ccu/bili-bak/internal/queue"
+	"github.com/p4ccu/bili-bak/internal/storage"
+)
+
+func (d *Deps) handleBilibiliSuspendResume(ctx context.Context, _ *queue.Job) error {
+	if d.Bilibili != nil && d.Bilibili.Breaker() != nil {
+		if d.Bilibili.Breaker().Open() {
+			d.logInfo("jobs: 手动/定时恢复 B 站熔断器")
+		}
+		d.Bilibili.Breaker().Reset()
+	}
+	if d.Cache != nil {
+		_ = d.Cache.Delete(ctx, queue.CacheKeyBilibiliSuspend)
+	}
+	return nil
+}
+
+func (d *Deps) handleQueueFlush(ctx context.Context, _ *queue.Job) error {
+	_, err := d.DB.MainWrite().ExecContext(ctx, `DELETE FROM go_jobs WHERE status = ?`, queue.JobStatusFailed)
+	return err
+}
+
+func (d *Deps) handleHorizonClear(ctx context.Context, job *queue.Job) error {
+	params, _ := decodePayloadMap(job)
+	queueName := strings.TrimSpace(payloadString(params, "queue"))
+	if queueName == "" {
+		_, err := d.DB.MainWrite().ExecContext(ctx, `DELETE FROM go_jobs WHERE status = ?`, queue.JobStatusPending)
+		return err
+	}
+	_, err := d.DB.MainWrite().ExecContext(ctx, `DELETE FROM go_jobs WHERE status = ? AND queue = ?`, queue.JobStatusPending, queueName)
+	return err
+}
+
+func (d *Deps) handleDanmakuMigrateToFiles(ctx context.Context, job *queue.Job) error {
+	params, _ := decodePayloadMap(job)
+	limit := int(payloadInt64(params, "limit"))
+	if limit <= 0 {
+		limit = 200
+	}
+	dryRun := payloadBool(params, "dry_run")
+	rows, err := d.DB.MainRead().QueryContext(ctx, `SELECT DISTINCT cid FROM danmaku ORDER BY cid LIMIT ?`, limit)
+	if err != nil {
+		return err
+	}
+	cids := make([]int64, 0)
+	for rows.Next() {
+		var cid int64
+		if err := rows.Scan(&cid); err != nil {
+			rows.Close()
+			return err
+		}
+		cids = append(cids, cid)
+	}
+	rows.Close()
+	if dryRun {
+		d.logInfo("jobs: 弹幕迁移 dry-run", "cids", len(cids))
+		return nil
+	}
+	store := media.NewDanmakuStore(media.DanmakuStoreOptions{
+		BasePath: d.danmakuPath, PublicRoot: d.publicRoot,
+		Index:  &media.SQLDanmakuIndex{DB: d.DB.MainWrite(), Now: d.now},
+		Legacy: &media.SQLLegacyDanmaku{DB: d.DB.MainWrite()},
+		Logger: d.Logger, Now: d.now,
+	})
+	for _, cid := range cids {
+		var videoID sql.NullInt64
+		_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT video_id FROM video_parts WHERE cid = ? LIMIT 1`, cid).Scan(&videoID)
+		var vidPtr *int64
+		if videoID.Valid && videoID.Int64 > 0 {
+			v := videoID.Int64
+			vidPtr = &v
+		}
+		if _, err := store.Save(ctx, cid, vidPtr, nil); err != nil {
+			d.logError("jobs: 迁移弹幕 cid 失败，保留数据库行", "cid", cid, "error", err)
+			continue
+		}
+	}
+	return nil
+}
+
+func (d *Deps) commentWriteConn() (*sql.DB, error) {
+	return d.DB.CommentWriteDB()
+}
+
+func (d *Deps) handleCommentsBackfillUsers(ctx context.Context, job *queue.Job) error {
+	params, _ := decodePayloadMap(job)
+	batch := int(payloadInt64(params, "batch"))
+	if batch < 50 {
+		batch = 500
+	}
+	db, err := d.commentWriteConn()
+	if err != nil {
+		return err
+	}
+	now := time.Now().In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
+	cursor := int64(0)
+	for {
+		rows, err := db.QueryContext(ctx,
+			`SELECT c.mid, MAX(c.uname), MAX(c.avatar) FROM comments c
+			 WHERE c.mid > ? AND NOT EXISTS (SELECT 1 FROM comment_users cu WHERE cu.mid = c.mid)
+			 GROUP BY c.mid ORDER BY c.mid LIMIT ?`, cursor, batch)
+		if err != nil {
+			return err
+		}
+		type row struct {
+			mid           int64
+			uname, avatar sql.NullString
+		}
+		batchRows := make([]row, 0, batch)
+		for rows.Next() {
+			var r row
+			if err := rows.Scan(&r.mid, &r.uname, &r.avatar); err != nil {
+				rows.Close()
+				return err
+			}
+			batchRows = append(batchRows, r)
+		}
+		rows.Close()
+		if len(batchRows) == 0 {
+			break
+		}
+		for _, r := range batchRows {
+			if _, err := db.ExecContext(ctx,
+				`INSERT OR IGNORE INTO comment_users (mid, uname, avatar, updated_at) VALUES (?, ?, ?, ?)`,
+				r.mid, r.uname.String, r.avatar.String, now); err != nil {
+				return err
+			}
+		}
+		cursor = batchRows[len(batchRows)-1].mid
+	}
+	return nil
+}
+
+func (d *Deps) handleCommentsReclaimSpace(ctx context.Context, job *queue.Job) error {
+	if err := d.handleCommentsBackfillUsers(ctx, nil); err != nil {
+		return err
+	}
+	params, _ := decodePayloadMap(job)
+	vacuum := payloadBool(params, "vacuum")
+	db, err := d.commentWriteConn()
+	if err != nil {
+		return err
+	}
+	var maxID int64
+	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM comments`).Scan(&maxID); err != nil {
+		return err
+	}
+	const chunk = 1000
+	for start := int64(1); start <= maxID; start += chunk {
+		end := start + chunk - 1
+		if _, err := db.ExecContext(ctx,
+			`UPDATE comments SET uname = '', avatar = '' WHERE id BETWEEN ? AND ? AND (uname != '' OR avatar != '')
+			 AND EXISTS (SELECT 1 FROM comment_users cu WHERE cu.mid = comments.mid)`, start, end); err != nil {
+			return err
+		}
+		rows, err := db.QueryContext(ctx, `SELECT id, emotes FROM comments WHERE id BETWEEN ? AND ? AND emotes LIKE '{%'`, start, end)
+		if err != nil {
+			return err
+		}
+		type upd struct {
+			id    int64
+			value string
+		}
+		updates := make([]upd, 0)
+		for rows.Next() {
+			var id int64
+			var raw sql.NullString
+			if err := rows.Scan(&id, &raw); err != nil {
+				rows.Close()
+				return err
+			}
+			if !raw.Valid {
+				continue
+			}
+			var obj map[string]any
+			if json.Unmarshal([]byte(raw.String), &obj) != nil || len(obj) == 0 {
+				continue
+			}
+			keys := make([]string, 0, len(obj))
+			allWebP := true
+			for k, v := range obj {
+				keys = append(keys, k)
+				m, ok := v.(map[string]any)
+				if !ok || m["webp"] == nil {
+					allWebP = false
+					break
+				}
+			}
+			if !allWebP {
+				continue
+			}
+			for _, k := range keys {
+				var cnt int
+				if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM emotes WHERE text = ?`, k).Scan(&cnt); err != nil || cnt == 0 {
+					allWebP = false
+					break
+				}
+			}
+			if allWebP {
+				encoded, _ := json.Marshal(keys)
+				updates = append(updates, upd{id: id, value: string(encoded)})
+			}
+		}
+		rows.Close()
+		for _, u := range updates {
+			if _, err := db.ExecContext(ctx, `UPDATE comments SET emotes = ? WHERE id = ?`, u.value, u.id); err != nil {
+				return err
+			}
+		}
+	}
+	if vacuum {
+		if _, err := db.ExecContext(ctx, `VACUUM`); err != nil {
+			d.logWarn("jobs: comments.sqlite VACUUM 失败", "error", err)
+		}
+	}
+	return nil
+}
+
+func (d *Deps) handleDatabaseMaintenance(ctx context.Context, job *queue.Job) error {
+	params, _ := decodePayloadMap(job)
+	if payloadBool(params, "vacuum") {
+		return d.vacuumDatabase(ctx)
+	}
+	return d.analyzeDatabase(ctx)
+}
+
+func (d *Deps) analyzeDatabase(ctx context.Context) error {
+	_, err := d.DB.MainWrite().ExecContext(ctx, `PRAGMA optimize`)
+	return err
+}
+
+func (d *Deps) vacuumDatabase(ctx context.Context) error {
+	if _, err := d.DB.MainWrite().ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+		return err
+	}
+	if _, err := d.DB.MainWrite().ExecContext(ctx, `VACUUM`); err != nil {
+		return err
+	}
+	_, err := d.DB.MainWrite().ExecContext(ctx, `ANALYZE`)
+	return err
+}
+
+func (d *Deps) handleCleanupOrphanData(ctx context.Context, job *queue.Job) error {
+	params, _ := decodePayloadMap(job)
+	force := payloadBool(params, "force")
+	// 主库侧孤儿（单库 SQL 可安全使用子查询）。
+	mainOrphans := []string{
+		`DELETE FROM video_parts WHERE video_id NOT IN (SELECT id FROM videos)`,
+		`DELETE FROM audio_parts WHERE video_id NOT IN (SELECT id FROM videos)`,
+		`DELETE FROM favorite_list_videos WHERE video_id NOT IN (SELECT id FROM videos) OR favorite_list_id NOT IN (SELECT id FROM favorite_lists)`,
+		`DELETE FROM subscription_videos WHERE video_id NOT IN (SELECT id FROM videos) OR subscription_id NOT IN (SELECT id FROM subscriptions)`,
+		`DELETE FROM coverables WHERE coverable_type = 'App\\Models\\Video' AND coverable_id NOT IN (SELECT id FROM videos)`,
+	}
+	// 评论库侧：先读主库 videos.id，再在评论库删除（零跨库子查询）。
+	videoIDs := make(map[int64]struct{})
+	rows, err := d.DB.MainRead().QueryContext(ctx, `SELECT id FROM videos`)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return err
+		}
+		videoIDs[id] = struct{}{}
+	}
+	rows.Close()
+	commentDB, err := d.commentWriteConn()
+	if err != nil {
+		return err
+	}
+	orphanVideoIDs := make([]int64, 0)
+	crows, err := commentDB.QueryContext(ctx, `SELECT DISTINCT video_id FROM comments`)
+	if err != nil {
+		return err
+	}
+	for crows.Next() {
+		var vid int64
+		if err := crows.Scan(&vid); err != nil {
+			crows.Close()
+			return err
+		}
+		if _, ok := videoIDs[vid]; !ok {
+			orphanVideoIDs = append(orphanVideoIDs, vid)
+		}
+	}
+	crows.Close()
+	d.logInfo("jobs: 孤儿数据扫描", "comment_orphan_videos", len(orphanVideoIDs))
+	if !force {
+		return nil
+	}
+	for _, stmt := range mainOrphans {
+		if _, err := d.DB.MainWrite().ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
+	for _, vid := range orphanVideoIDs {
+		if _, err := commentDB.ExecContext(ctx, `DELETE FROM comments WHERE video_id = ?`, vid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Deps) handleFixFreezeStatus(ctx context.Context, _ *queue.Job) error {
+	return d.fixFreezeStatus(ctx)
+}
+
+func (d *Deps) fixFreezeStatus(ctx context.Context) error {
+	rows, err := d.DB.MainRead().QueryContext(ctx,
+		`SELECT id, video_downloaded_num, audio_downloaded_num FROM videos
+		 WHERE deleted_at IS NULL AND frozen = 1 AND invalid = 1 AND video_downloaded_num = 0 AND audio_downloaded_num = 0`)
+	if err != nil {
+		return err
+	}
+	type target struct{ id, vnum, anum int64 }
+	targets := make([]target, 0)
+	for rows.Next() {
+		var t target
+		if err := rows.Scan(&t.id, &t.vnum, &t.anum); err != nil {
+			rows.Close()
+			return err
+		}
+		targets = append(targets, t)
+	}
+	rows.Close()
+	now := time.Now().In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
+	changed := false
+	for _, t := range targets {
+		var vcnt, acnt int64
+		_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT COUNT(*) FROM video_parts WHERE video_id = ? AND video_downloaded_at IS NOT NULL`, t.id).Scan(&vcnt)
+		_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT COUNT(*) FROM audio_parts WHERE video_id = ? AND audio_downloaded_at IS NOT NULL`, t.id).Scan(&acnt)
+		frozen := 0
+		if vcnt > 0 || acnt > 0 {
+			frozen = 1
+		}
+		if vcnt == t.vnum && acnt == t.anum && frozen == 1 {
+			continue
+		}
+		if _, err := d.DB.MainWrite().ExecContext(ctx,
+			`UPDATE videos SET video_downloaded_num = ?, audio_downloaded_num = ?, frozen = ?, updated_at = ? WHERE id = ?`,
+			vcnt, acnt, frozen, now, t.id); err != nil {
+			return err
+		}
+		changed = true
+	}
+	if changed {
+		_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueFast, JobType: queue.JobRebuildVideosCache, RunAt: d.now().Add(2 * time.Second)})
+	}
+	return nil
+}
+
+func (d *Deps) handleUpdateNoPartsValidVideo(ctx context.Context, _ *queue.Job) error {
+	return d.updateNoPartsValidVideo(ctx, 0, false)
+}
+
+func (d *Deps) updateNoPartsValidVideo(ctx context.Context, id int64, force bool) error {
+	query := `SELECT v.id, v.bvid FROM videos v WHERE v.deleted_at IS NULL AND v.invalid = 0 AND v.frozen = 0 AND v.video_downloaded_num = 0
+	 AND NOT EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = v.id)`
+	args := []any{}
+	if id > 0 {
+		query += ` AND v.id = ?`
+		args = append(args, id)
+	}
+	rows, err := d.DB.MainRead().QueryContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	type vrow struct {
+		id   int64
+		bvid string
+	}
+	items := make([]vrow, 0)
+	for rows.Next() {
+		var v vrow
+		if err := rows.Scan(&v.id, &v.bvid); err != nil {
+			rows.Close()
+			return err
+		}
+		items = append(items, v)
+	}
+	rows.Close()
+	engine, err := d.loadFilterEngine(ctx)
+	if err != nil {
+		return err
+	}
+	for _, item := range items {
+		if !force && d.Cache != nil {
+			key := queue.CachePrefixUpdateNoPartsValid + strconv.FormatInt(item.id, 10)
+			if ok, _ := d.Cache.SetNX(ctx, key, []byte("1"), 24*time.Hour); !ok {
+				continue
+			}
+		}
+		favIDs, _ := newJobStore(d.DB).favoriteVideoIDs(ctx, item.id)
+		subIDs, _ := newJobStore(d.DB).subscriptionIDs(ctx, item.id)
+		if len(favIDs) > 0 && engine.ShouldExcludeByVideo(favIDs, subIDs) {
+			continue
+		}
+		if item.bvid == "" || d.Bilibili == nil {
+			continue
+		}
+		parts, err := d.Bilibili.GetVideoParts(ctx, item.bvid)
+		if err != nil {
+			if bilibili.IsRiskControl(err) || bilibili.IsCircuitOpen(err) {
+				return err
+			}
+			continue
+		}
+		now := time.Now().In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
+		st := newJobStore(d.DB)
+		for _, p := range parts {
+			_ = st.upsertVideoPart(ctx, item.id, p, now)
+		}
+		if len(parts) > 0 {
+			_, _ = d.DB.MainWrite().ExecContext(ctx, `UPDATE videos SET page = ?, updated_at = ? WHERE id = ?`, len(parts), now, item.id)
+		}
+	}
+	return nil
+}
+
+func (d *Deps) handleSystemStats(ctx context.Context, _ *queue.Job) error {
+	return d.calculateSystemStats(ctx)
+}
+
+func (d *Deps) calculateSystemStats(ctx context.Context) error {
+	count := func(q string) int64 {
+		var n int64
+		_ = d.DB.MainRead().QueryRowContext(ctx, q).Scan(&n)
+		return n
+	}
+	favs := count(`SELECT COUNT(*) FROM favorite_lists`)
+	videos := count(`SELECT COUNT(*) FROM videos WHERE deleted_at IS NULL`)
+	parts := count(`SELECT COUNT(*) FROM video_parts`)
+	danmakuCount := count(`SELECT COUNT(*) FROM danmaku`)
+	var fileCount int64
+	_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM danmaku_files`).Scan(&fileCount)
+	danmakuCount += fileCount
+	var commentsCount, emotesCount int64
+	if commentDB, err := d.DB.CommentReadDB(); err == nil {
+		_ = commentDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments`).Scan(&commentsCount)
+		_ = commentDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM emotes`).Scan(&emotesCount)
+	}
+	var dbSize int64
+	if mainPath, commentsPath, _ := d.DB.Paths(); mainPath != "" {
+		if fi, err := os.Stat(mainPath); err == nil {
+			dbSize += fi.Size()
+		}
+		if fi, err := os.Stat(commentsPath); err == nil {
+			dbSize += fi.Size()
+		}
+	}
+	videosSize := dirSize(filepath.Join(d.publicRoot, media.VideosDirName))
+	imagesSize := dirSize(filepath.Join(d.publicRoot, media.ImagesDirName))
+	if d.Cache != nil {
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatFavoriteLists, favs, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatVideos, videos, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatVideoParts, parts, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatDanmaku, danmakuCount, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatComments, commentsCount, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatEmotes, emotesCount, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatDBSize, dbSize, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatVideosSize, videosSize, 0)
+		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatImagesSize, imagesSize, 0)
+	}
+	return nil
+}
+
+func dirSize(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d == nil || d.IsDir() {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil {
+			total += fi.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+func (d *Deps) handleRotateSystemLogs(ctx context.Context, _ *queue.Job) error {
+	return d.rotateSystemLogs(ctx)
+}
+
+func (d *Deps) rotateSystemLogs(ctx context.Context) error {
+	path := filepath.Join("storage", "logs", "laravel.log")
+	fi, err := os.Stat(path)
+	if err != nil || fi.IsDir() || fi.Size() <= 52428800 {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	const maxLines = 5000
+	size := fi.Size()
+	chunkSize := int64(64 * 1024)
+	pos := size
+	var collected []byte
+	lineCount := 0
+	for pos > 0 && lineCount <= maxLines {
+		readSize := chunkSize
+		if pos < readSize {
+			readSize = pos
+		}
+		pos -= readSize
+		buf := make([]byte, readSize)
+		if _, err := f.ReadAt(buf, pos); err != nil {
+			return err
+		}
+		collected = append(buf, collected...)
+		lineCount = bytes.Count(collected, []byte{'\n'})
+	}
+	lines := bytes.Split(collected, []byte{'\n'})
+	if len(lines) > maxLines {
+		lines = lines[len(lines)-maxLines:]
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, bytes.Join(lines, []byte{'\n'}), 0o644); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if d.Logger != nil {
+		d.Logger.Info("系统日志文件已成功瘦身", "path", path, "lines", len(lines))
+	}
+	return nil
+}
+
+func (d *Deps) handleHorizonSnapshot(ctx context.Context, _ *queue.Job) error {
+	d.logInfo("jobs: horizon 快照（go_jobs 模式无 Redis）")
+	return nil
+}
+
+func (d *Deps) handleStatsSend(ctx context.Context, _ *queue.Job) error {
+	if !d.settingBoolOn(ctx, storage.SettingUsageAnalyticsEnabled, false) {
+		return nil
+	}
+	d.logInfo("jobs: usage analytics 上报（Go 单二进制阶段跳过外部上报）")
+	return nil
+}
+
+var _ = fmt.Sprintf
+var _ = errors.New

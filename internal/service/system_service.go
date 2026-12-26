@@ -15,8 +15,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/p4ccu/bili-bak/internal/bilibili"
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
+	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -26,21 +28,42 @@ var ErrUnknownCommand = errors.New("未知命令")
 // ErrLogFileNotFound 表示日志文件不存在或 type 非法。
 var ErrLogFileNotFound = errors.New("日志文件不存在")
 
+// CookieChecker 是 Cookie 有效性校验（默认由真实 bilibili.Client 实现）。
+type CookieChecker interface {
+	CheckCookie(ctx context.Context) (bool, error)
+}
+
+// TelegramTester 是 Telegram 测试连接发送器（默认 queue.TelegramSender 实现）。
+type TelegramTester interface {
+	TestConnection(ctx context.Context, token, chatID string, botURL *string) (bool, error)
+}
+
+// MailTester 是测试邮件发送器（默认 queue.MailSender 实现）。
+type MailTester interface {
+	SendNow(ctx context.Context, subject, body, to string) error
+}
+
 // SystemServiceDeps 是系统设置/信息/运维服务的依赖。
 type SystemServiceDeps struct {
-	DB            *storage.DBManager
-	Config        *config.Config
-	Logger        *logger.Logger
-	SystemRepo    *storage.SystemRepo
-	SettingsRepo  *storage.SettingsRepo
-	DownloadRepo  *storage.DownloadQueueRepo
-	HTTPClient    *http.Client
-	Now           func() time.Time
-	Context       context.Context // 进程生命周期上下文（取消时中止后台扫盘）
-	StorageRoot   string
-	StoragePublic string
-	MediaCacheTTL time.Duration                                        // 媒体目录大小缓存 TTL，默认 1h
-	DirSizeFunc   func(ctx context.Context, dir string) (int64, error) // 可注入测试
+	DB             *storage.DBManager
+	Config         *config.Config
+	Logger         *logger.Logger
+	SystemRepo     *storage.SystemRepo
+	SettingsRepo   *storage.SettingsRepo
+	DownloadRepo   *storage.DownloadQueueRepo
+	HTTPClient     *http.Client
+	Bilibili       *bilibili.Client
+	BiliClient     *bilibili.Client
+	Bili           *bilibili.Client
+	CookieChecker  CookieChecker
+	TelegramTester TelegramTester
+	MailTester     MailTester
+	Now            func() time.Time
+	Context        context.Context // 进程生命周期上下文（取消时中止后台扫盘）
+	StorageRoot    string
+	StoragePublic  string
+	MediaCacheTTL  time.Duration                                        // 媒体目录大小缓存 TTL，默认 1h
+	DirSizeFunc    func(ctx context.Context, dir string) (int64, error) // 可注入测试
 }
 
 // SystemService 提供设置、定时任务、系统信息、Cookie、日志与维护工具箱业务。
@@ -63,6 +86,10 @@ type SystemService struct {
 	scanMu        sync.Mutex
 	scanRunning   atomic.Bool
 	scanWG        sync.WaitGroup
+
+	cookieChecker  CookieChecker
+	telegramTester TelegramTester
+	mailTester     MailTester
 }
 
 // NewSystemService 构造系统服务。
@@ -118,25 +145,54 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 	if ttl <= 0 {
 		ttl = time.Hour
 	}
+	cookieChecker := deps.CookieChecker
+	bili := deps.Bilibili
+	if bili == nil {
+		bili = deps.BiliClient
+	}
+	if bili == nil {
+		bili = deps.Bili
+	}
+	if cookieChecker == nil && bili != nil {
+		cookieChecker = bili
+	}
+	if cookieChecker == nil && settings != nil {
+		cookieChecker = bilibili.NewClient(bilibili.Config{
+			CookieProvider: bilibili.NewSettingsCookieProvider(settings),
+			HTTPClient:     client,
+			Timezone:       cfg.AppTimezone,
+		})
+	}
+	telegramTester := deps.TelegramTester
+	if telegramTester == nil && settings != nil {
+		telegramTester = queue.NewTelegramSender(settings, deps.Logger, client)
+	}
+	mailTester := deps.MailTester
+	if mailTester == nil && settings != nil {
+		mailTester = queue.NewMailSender(queue.MailSenderDeps{Settings: settings, Logger: deps.Logger, Now: now})
+	}
 	dirSizeFn := deps.DirSizeFunc
 	if dirSizeFn == nil {
 		dirSizeFn = measureDirSize
 	}
 	return &SystemService{
-		db:            deps.DB,
-		cfg:           cfg,
-		log:           deps.Logger,
-		repo:          repo,
-		settings:      settings,
-		downloadRepo:  downloadRepo,
-		httpClient:    client,
-		now:           now,
-		storageRoot:   storageRoot,
-		storagePub:    pub,
-		basePath:      cfg.BasePath(),
-		lifecycleCtx:  lifecycle,
-		mediaCacheTTL: ttl,
-		dirSizeFn:     dirSizeFn,
+		db:             deps.DB,
+		cfg:            cfg,
+		log:            deps.Logger,
+		repo:           repo,
+		settings:       settings,
+		downloadRepo:   downloadRepo,
+		httpClient:     client,
+		now:            now,
+		storageRoot:    storageRoot,
+		storagePub:     pub,
+		basePath:       cfg.BasePath(),
+		lifecycleCtx:   lifecycle,
+		mediaCacheTTL:  ttl,
+		dirSizeFn:      dirSizeFn,
+		cookieChecker:  cookieChecker,
+		telegramTester: telegramTester,
+		mailTester:     mailTester,
 	}
 }
 

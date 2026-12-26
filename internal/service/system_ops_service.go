@@ -3,14 +3,10 @@ package service
 import (
 	"bufio"
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"net/http"
-	"net/smtp"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -343,208 +339,30 @@ func (s *SystemService) RunMaintenanceCommand(ctx context.Context, params map[st
 	}
 }
 
-// TestTelegramConnection 测试 Telegram Bot getMe + sendMessage（任意失败返回 false）。
+// EnqueueProcessDownloadQueue 入队 trigger_process_download_queue（fast，1 次尝试）。
+func (s *SystemService) EnqueueProcessDownloadQueue(ctx context.Context) error {
+	if s.repo == nil {
+		return errors.New("service: SystemRepo 未初始化")
+	}
+	return s.repo.EnqueueJob(ctx, "fast", "trigger_process_download_queue", map[string]any{}, 1)
+}
+
+// TestTelegramConnection 测试 Telegram Bot getMe + sendMessage（复用 queue.TelegramSender）。
 func (s *SystemService) TestTelegramConnection(ctx context.Context, token, chatID string, botURL *string) bool {
-	base := "https://api.telegram.org"
-	if botURL != nil {
-		base = *botURL
-	}
-	client := s.httpClient
-	if client == nil {
-		client = &http.Client{Timeout: 10 * time.Second}
-	}
-	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-
-	getURL := base + "/bot" + token + "/getMe"
-	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, getURL, nil)
-	if err != nil {
+	if s.telegramTester == nil {
 		return false
 	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return false
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false
-	}
-	var getResp struct {
-		OK bool `json:"ok"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&getResp); err != nil || !getResp.OK {
-		return false
-	}
-
-	form := url.Values{}
-	form.Set("chat_id", chatID)
-	form.Set("text", "Test Message - Your Telegram Bot has been connected successfully!")
-	postURL := base + "/bot" + token + "/sendMessage"
-	postReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, postURL, strings.NewReader(form.Encode()))
-	if err != nil {
-		return false
-	}
-	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	postResp, err := client.Do(postReq)
-	if err != nil {
-		return false
-	}
-	defer postResp.Body.Close()
-	return postResp.StatusCode >= 200 && postResp.StatusCode < 300
+	ok, err := s.telegramTester.TestConnection(ctx, token, chatID, botURL)
+	return err == nil && ok
 }
 
-type mailConfigSnapshot struct {
-	Host        string
-	Port        int
-	Username    string
-	Password    string
-	Encryption  string
-	FromAddress string
-	FromName    string
-	To          string
-}
-
-func mailMapString(m map[string]any, key, def string) string {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return def
-	}
-	if s, ok := v.(string); ok {
-		return s
-	}
-	return fmt.Sprintf("%v", v)
-}
-
-func mailMapInt(m map[string]any, key string, def int) int {
-	v, ok := m[key]
-	if !ok || v == nil {
-		return def
-	}
-	switch x := v.(type) {
-	case float64:
-		return int(x)
-	case int:
-		return x
-	case int64:
-		return int(x)
-	case string:
-		if n, err := strconvParseIntLoose(x); err == nil {
-			return int(n)
-		}
-	}
-	return def
-}
-
-func (s *SystemService) loadMailConfig(ctx context.Context) mailConfigSnapshot {
-	cfg := mailConfigSnapshot{Port: 465, Encryption: "ssl", FromName: "mybili"}
-	if s.settings == nil {
-		return cfg
-	}
-	v, ok, err := s.settings.Get(ctx, storage.SettingMailConfig)
-	if err != nil || !ok {
-		return cfg
-	}
-	m, ok := v.(map[string]any)
-	if !ok {
-		return cfg
-	}
-	cfg.Host = mailMapString(m, "host", cfg.Host)
-	cfg.Port = mailMapInt(m, "port", cfg.Port)
-	cfg.Username = mailMapString(m, "username", cfg.Username)
-	cfg.Password = mailMapString(m, "password", cfg.Password)
-	cfg.Encryption = mailMapString(m, "encryption", cfg.Encryption)
-	cfg.FromAddress = mailMapString(m, "from_address", cfg.FromAddress)
-	cfg.FromName = mailMapString(m, "from_name", cfg.FromName)
-	cfg.To = mailMapString(m, "to", cfg.To)
-	return cfg
-}
-
-// TestMailConnection 同步发送测试邮件（未配置或 SMTP 失败返回 error）。
+// TestMailConnection 同步发送测试邮件（复用 queue.MailSender.SendNow）。
 func (s *SystemService) TestMailConnection(ctx context.Context) error {
-	cfg := s.loadMailConfig(ctx)
-	if cfg.Host == "" || cfg.To == "" {
+	if s.mailTester == nil {
 		return errors.New("邮件推送未配置：请填写 SMTP 服务器与收件人")
 	}
 	body := "这是一封测试邮件。\n发送时间：" + s.now().In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
-	return sendSMTPMail(ctx, cfg, "mybili 邮件推送测试", body)
-}
-
-func sendSMTPMail(ctx context.Context, cfg mailConfigSnapshot, subject, body string) error {
-	addr := net.JoinHostPort(cfg.Host, fmt.Sprintf("%d", cfg.Port))
-	from := cfg.FromAddress
-	if from == "" {
-		from = cfg.Username
-	}
-	if from == "" {
-		from = "mybili@localhost"
-	}
-	recipients := make([]string, 0)
-	for _, part := range strings.Split(cfg.To, ",") {
-		if v := strings.TrimSpace(part); v != "" {
-			recipients = append(recipients, v)
-		}
-	}
-	if len(recipients) == 0 {
-		return errors.New("邮件推送未配置：请填写 SMTP 服务器与收件人")
-	}
-	dialer := &net.Dialer{Timeout: 10 * time.Second}
-	var conn net.Conn
-	var err error
-	enc := strings.ToLower(strings.TrimSpace(cfg.Encryption))
-	if enc == "ssl" {
-		tlsDialer := &tls.Dialer{NetDialer: dialer, Config: &tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}}
-		conn, err = tlsDialer.DialContext(ctx, "tcp", addr)
-	} else {
-		conn, err = dialer.DialContext(ctx, "tcp", addr)
-	}
-	if err != nil {
-		return err
-	}
-	client, err := smtp.NewClient(conn, cfg.Host)
-	if err != nil {
-		_ = conn.Close()
-		return err
-	}
-	defer client.Close()
-	if enc == "tls" || enc == "starttls" {
-		if ok, _ := client.Extension("STARTTLS"); ok {
-			if err := client.StartTLS(&tls.Config{ServerName: cfg.Host, MinVersion: tls.VersionTLS12}); err != nil {
-				return err
-			}
-		}
-	}
-	if cfg.Username != "" {
-		auth := smtp.PlainAuth("", cfg.Username, cfg.Password, cfg.Host)
-		if err := client.Auth(auth); err != nil {
-			return err
-		}
-	}
-	if err := client.Mail(from); err != nil {
-		return err
-	}
-	for _, rcpt := range recipients {
-		if err := client.Rcpt(rcpt); err != nil {
-			return err
-		}
-	}
-	w, err := client.Data()
-	if err != nil {
-		return err
-	}
-	fromHeader := from
-	if cfg.FromName != "" {
-		fromHeader = fmt.Sprintf("%s <%s>", cfg.FromName, from)
-	}
-	msg := fmt.Sprintf("From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n%s",
-		fromHeader, strings.Join(recipients, ", "), subject, body)
-	if _, err := w.Write([]byte(msg)); err != nil {
-		_ = w.Close()
-		return err
-	}
-	if err := w.Close(); err != nil {
-		return err
-	}
-	return client.Quit()
+	return s.mailTester.SendNow(ctx, "mybili 邮件推送测试", body, "")
 }
 
 // CheckCookieValid 解析 Netscape Cookie 并请求 B 站 nav 的 data.isLogin 判断有效。
@@ -552,6 +370,10 @@ func (s *SystemService) CheckCookieValid(ctx context.Context, content string) bo
 	cookies, err := storage.ParseCookiesNetscape(content)
 	if err != nil || len(cookies) == 0 {
 		return false
+	}
+	if s.cookieChecker != nil {
+		ok, err := s.cookieChecker.CheckCookie(ctx)
+		return err == nil && ok
 	}
 	pairs := make([]string, 0, len(cookies))
 	for _, c := range cookies {

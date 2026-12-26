@@ -37,3 +37,23 @@
 - 补充验证：`TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan` 验证冷缓存并发请求均 <100ms、后台仅触发一次扫盘（CAS 防重入）、缓存 TTL 约 1h、ctx 取消时中止且不写脏缓存。
 - 跳过项：`-race`（当前容器无 gcc，按任务约定跳过）。
 - 剩余风险：Cookie 有效性校验与 Telegram/邮件发送依赖外部网络/SMTP，测试使用无效 Cookie 文本与本地 httptest 假服务，未连接真实 B 站/Telegram/SMTP。
+
+# Phase 3.5A 测试报告
+
+- 执行环境：Linux 容器，无 gcc（按约定跳过 `-race`）；所有作业集成测试先把 `testdata/database_sample.sqlite`、`comments_sample.sqlite`、`comments-db-split.json` 复制到 `t.TempDir()`，不触碰样本/生产库。
+- 依赖：未修改 `go.mod`；`internal/jobs` 单向依赖 `storage/bilibili/media/queue/config/logger`。
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `go vet ./...` | 通过 |
+| 构建 | `CGO_ENABLED=0 GOOS=linux go build -o /tmp/bili-bak-check ./cmd/server` | 通过 |
+| 全量测试 | `go test ./... -count=1` | 全部通过（api/bilibili/config/jobs/logger/media/queue/service/storage/web） |
+
+- 覆盖要点（对应 `tests/test-points.md` Phase 3.5A 表）：
+  - 21 个核心 Job + 9 个运维辅助 Job 处理器全部注册；18 项 `scheduled_tasks` 全部绑定。
+  - fake B 站上游验证收藏夹同步、分 P 拉取、`name_exclude` 入队前过滤、`120min` 修复、`download_queue` pending→running→done 状态机与 fake yt-dlp 落盘/`.hash`。
+  - 评论/弹幕三表写入走 `CommentWriteDB()`（拆分标记激活）；`download_comments` / `download_danmaku` 均不写 `videos.comments_updated_at`；弹幕文件 gzip 原子落盘 + legacy 清理 + `danmaku_files` 索引。
+  - -404 冻结状态跳变触发 `notify_video_frozen`；412 触发共享熔断器且后续调用不再访问上游。
+  - 定时 `comments_download` 统一默认 incremental=20（非 localCount+0）、显式 0 为 limit=null；04 点 `update_fav_videos` 让位全量；设置保存命中 `scheduled_tasks` 触发 `Scheduler.Reload`。
+- 跳过项：`-race`（当前容器无 gcc）。
+- 剩余风险：真实 yt-dlp/ffmpeg 未在测试容器安装，下载/转码/图片 WebP 转换通过注入 `media.ProcessRunner` 验证调用链与路径/DB 写入；真实 B 站上游、Telegram、SMTP 未连接（使用 httptest 假服务）。

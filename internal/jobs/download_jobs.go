@@ -1,0 +1,571 @@
+package jobs
+
+import (
+	"context"
+	"crypto/sha256"
+	"database/sql"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/p4ccu/bili-bak/internal/bilibili"
+	"github.com/p4ccu/bili-bak/internal/media"
+	"github.com/p4ccu/bili-bak/internal/queue"
+	"github.com/p4ccu/bili-bak/internal/storage"
+)
+
+// processDownloadQueue 复刻 ProcessDownloadQueue：回收卡死 → 熔断跳过 → 按并发槽位派发 go_jobs。
+func (d *Deps) processDownloadQueue(ctx context.Context) error {
+	if d.DownloadQueue == nil {
+		return errors.New("jobs: DownloadQueueCoordinator 未初始化")
+	}
+	if _, err := d.DownloadQueue.ResetStuckTasks(ctx); err != nil {
+		return err
+	}
+	if d.Bilibili != nil && d.Bilibili.Breaker() != nil && d.Bilibili.Breaker().Open() {
+		d.logInfo("jobs: B 站风控熔断中，跳过 download_queue 处理")
+		return nil
+	}
+	if d.Cache != nil {
+		if _, ok, _ := d.Cache.Get(ctx, queue.CacheKeyBilibiliSuspend); ok {
+			d.logInfo("jobs: 处于 suspend 状态，跳过 download_queue 处理")
+			return nil
+		}
+	}
+	running, err := d.DownloadQueue.RunningCount(ctx)
+	if err != nil {
+		return err
+	}
+	concurrency := int64(10)
+	slots := concurrency - running
+	if slots <= 0 {
+		return nil
+	}
+	tasks, err := d.DownloadQueue.NextBatch(ctx, int(slots))
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		switch task.Type {
+		case queue.DownloadQueueTypeAudio:
+			part, ok, err := newJobStore(d.DB).getAudioPartByVideoID(ctx, task.VideoID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				_, _ = d.DownloadQueue.MarkFailed(ctx, task.ID, "AudioPart not found")
+				continue
+			}
+			if _, err := d.DownloadQueue.MarkRunning(ctx, task.ID); err != nil {
+				return err
+			}
+			if _, err := d.enqueue(ctx, queue.EnqueueRequest{
+				Queue: queue.QueueDefault, JobType: queue.JobDownloadAudio,
+				Payload: downloadAudioPayload{VideoID: task.VideoID, DownloadQueueID: task.ID},
+			}); err != nil {
+				_, _ = d.DownloadQueue.MarkPending(ctx, task.ID)
+				return err
+			}
+			_ = part
+		default:
+			part, ok, err := newJobStore(d.DB).getVideoPart(ctx, task.VideoPartID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				_, _ = d.DownloadQueue.MarkFailed(ctx, task.ID, "VideoPart not found")
+				continue
+			}
+			if _, err := d.DownloadQueue.MarkRunning(ctx, task.ID); err != nil {
+				return err
+			}
+			if _, err := d.enqueue(ctx, queue.EnqueueRequest{
+				Queue: queue.QueueDefault, JobType: queue.JobDownloadVideo,
+				Payload: downloadVideoPayload{VideoPartID: part.ID, DownloadQueueID: task.ID},
+			}); err != nil {
+				_, _ = d.DownloadQueue.MarkPending(ctx, task.ID)
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+func (d *Deps) handleTriggerProcessDownloadQueue(ctx context.Context, _ *queue.Job) error {
+	if d.Locks != nil {
+		lock, ok, err := d.Locks.Acquire(ctx, queue.LockKeyProcessDownloadQ, 5*time.Second)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil
+		}
+		defer func() { _, _ = lock.Release(context.WithoutCancel(ctx)) }()
+	}
+	return d.processDownloadQueue(ctx)
+}
+
+func (d *Deps) markDownloadQueueFailed(ctx context.Context, dqID int64, msg string) {
+	if dqID > 0 && d.DownloadQueue != nil {
+		_, _ = d.DownloadQueue.MarkFailed(ctx, dqID, msg)
+	}
+}
+
+func (d *Deps) markDownloadQueueRetryOrFailed(ctx context.Context, dqID int64, msg string) {
+	if dqID > 0 && d.DownloadQueue != nil {
+		_, _, _ = d.DownloadQueue.MarkRetryOrFailed(ctx, dqID, msg)
+	}
+}
+
+func (d *Deps) resolveDownloadQueueID(ctx context.Context, dqID int64, uniqueKey string) int64 {
+	if dqID > 0 || d.DB == nil || uniqueKey == "" {
+		return dqID
+	}
+	var id int64
+	if err := d.DB.MainRead().QueryRowContext(ctx, `SELECT id FROM download_queue WHERE unique_key = ? ORDER BY id DESC LIMIT 1`, uniqueKey).Scan(&id); err == nil {
+		return id
+	}
+	return 0
+}
+
+func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
+	params, err := decodePayloadMap(job)
+	if err != nil {
+		return err
+	}
+	partID := payloadInt64(params, "video_part_id")
+	dqID := payloadInt64(params, "download_queue_id")
+	dqID = d.resolveDownloadQueueID(ctx, dqID, queue.VideoQueueUniqueKey(partID))
+	if dqID > 0 && d.DownloadQueue != nil {
+		_, _ = d.DownloadQueue.MarkRunning(ctx, dqID)
+	}
+	st := newJobStore(d.DB)
+	part, ok, err := st.getVideoPart(ctx, partID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		d.markDownloadQueueFailed(ctx, dqID, "VideoPart not found")
+		return nil
+	}
+	video, ok, err := st.getVideoState(ctx, part.VideoID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		d.markDownloadQueueFailed(ctx, dqID, "video deleted")
+		return nil
+	}
+	if !video.DeletedAt.Null {
+		d.markDownloadQueueFailed(ctx, dqID, "video deleted")
+		return nil
+	}
+	if video.Invalid > 0 {
+		d.markDownloadQueueFailed(ctx, dqID, "video invalid")
+		return nil
+	}
+	if video.Duration <= 0 && part.Duration > 0 {
+		// 视频总时长未知时以分 P 时长兜底用于过滤判定。
+	}
+	engine, err := d.loadFilterEngine(ctx)
+	if err != nil {
+		return err
+	}
+	rel := media.VideoPartRelativePath(video.ID, part.Cid)
+	if part.Cid <= 0 {
+		rel = media.VideoPageRelativePath(video.ID, part.Page)
+	}
+	abs := media.AbsoluteFromRelative(d.publicRoot, rel)
+	var existingSize int64
+	sizeKnown := false
+	if fi, statErr := os.Stat(abs); statErr == nil && fi.Mode().IsRegular() {
+		existingSize = fi.Size()
+		sizeKnown = true
+	}
+	input, err := st.filterInput(ctx, video, part, sizeKnown, existingSize, d.now())
+	if err != nil {
+		return err
+	}
+	multiSetting, _, _ := d.settingString(ctx, storage.SettingMultiPartitionDownloadEnabled)
+	input.MultiPartitionSetting = multiSetting
+	if decision := engine.CheckExecution(input); decision.Excluded {
+		d.logInfo("jobs: 下载执行期过滤命中，跳过", "video_part_id", part.ID, "reason", decision.Reason)
+		if d.DownloadQueue != nil && dqID > 0 {
+			_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
+		}
+		return nil
+	}
+	if existingAbs, valid := media.ResolveValidVideoPartFile(d.publicRoot, video.ID, part.Cid, part.Page); valid {
+		relExisting := media.RelativeFromAbsolute(d.publicRoot, existingAbs)
+		now := st.nowLocalAt(d.now())
+		_, _ = d.DB.MainWrite().ExecContext(ctx,
+			`UPDATE video_parts SET video_download_path = ?, video_downloaded_at = ?, updated_at = ? WHERE id = ?`,
+			relExisting, now, now, part.ID)
+		d.recomputeVideoDownloadedNums(ctx, st, video.ID, now)
+		if d.DownloadQueue != nil && dqID > 0 {
+			_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
+		}
+		return nil
+	}
+
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return err
+	}
+	idType := strings.ToLower(strings.TrimSpace(os.Getenv("BILIBILI_ID_TYPE")))
+	if idType == "" {
+		idType = "bv"
+	}
+	url := media.BuildVideoPageURL(idType, video.Bvid, video.ID)
+	cookiesContent := ""
+	ignoreCookies := envTruthy("BILIBILI_IGNORE_COOKIES")
+	if !ignoreCookies && d.Settings != nil {
+		cookiesContent, _, _ = d.Settings.GetCookiesContent(ctx)
+	}
+	if d.YTDLP == nil {
+		return errors.New("jobs: YTDLP 下载器未初始化")
+	}
+	_, dlErr := d.YTDLP.DownloadVideo(ctx, url, abs, int(part.Page), cookiesContent)
+	if dlErr != nil {
+		var de *media.DownloadError
+		if errors.As(dlErr, &de) && de.Suspended {
+			if d.Bilibili != nil {
+				d.Bilibili.Breaker().Trip("yt-dlp 412", "yt-dlp")
+			}
+		}
+		if (bilibili.IsRiskControl(dlErr) || bilibili.IsCircuitOpen(dlErr)) && d.Bilibili != nil {
+			d.Bilibili.Breaker().Trip("下载触发风控", "download_video")
+		}
+		d.markDownloadQueueRetryOrFailed(ctx, dqID, dlErr.Error())
+		return nil
+	}
+	if fi, statErr := os.Stat(abs); statErr == nil && fi.Size() > 0 {
+		sizeKnown = true
+		existingSize = fi.Size()
+		input.SizeKnown, input.SizeBytes = true, fi.Size()
+		if decision := engine.CheckExecution(input); decision.Excluded && decision.Reason == media.FilterReasonSize {
+			d.logInfo("jobs: 下载文件大小命中 size_exclude，清理并跳过", "video_part_id", part.ID, "size", fi.Size())
+			_ = os.Remove(abs)
+			_ = os.Remove(abs + media.HashFileSuffix)
+			if d.DownloadQueue != nil && dqID > 0 {
+				_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
+			}
+			return nil
+		}
+		_ = writeSHA256Sidecar(abs)
+	}
+	nowTime := d.now()
+	now := st.nowLocalAt(nowTime)
+	_, err = d.DB.MainWrite().ExecContext(ctx,
+		`UPDATE video_parts SET video_download_path = ?, video_downloaded_at = ?, updated_at = ? WHERE id = ?`,
+		rel, now, now, part.ID)
+	if err != nil {
+		return err
+	}
+	_, _ = d.DB.MainWrite().ExecContext(ctx, `UPDATE videos SET video_downloaded_at = ?, updated_at = ? WHERE id = ?`, now, now, video.ID)
+	d.recomputeVideoDownloadedNums(ctx, st, video.ID, now)
+	if sizeKnown && d.Cache != nil {
+		_, _ = d.Cache.Increment(ctx, queue.CacheKeyStatVideosSize, existingSize, 0)
+	}
+	if d.DownloadQueue != nil && dqID > 0 {
+		_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
+	}
+	// 成功后派发转码/评论/标签/通知，并延迟 1s 触发队列再处理。
+	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueTranscode, JobType: queue.JobTranscodeVideo, Payload: transcodeVideoPayload{VideoPartID: part.ID}})
+	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueComments, JobType: queue.JobDownloadComments, Payload: downloadCommentsPayload{VideoID: video.ID, Limit: nil, Sleep: 3, QueueName: queue.QueueComments}})
+	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueDefault, JobType: queue.JobDownloadVideoTags, Payload: downloadVideoTagsPayload{VideoID: video.ID}})
+	if d.Notifier != nil {
+		_, _ = d.Notifier.EnqueueVideoDownloaded(ctx, video.ID, part.ID)
+	}
+	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueFast, JobType: queue.JobTriggerProcessDownloadQueue, RunAt: nowTime.Add(time.Second)})
+	return nil
+}
+
+func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
+	params, err := decodePayloadMap(job)
+	if err != nil {
+		return err
+	}
+	videoID := payloadInt64(params, "video_id")
+	dqID := payloadInt64(params, "download_queue_id")
+	dqID = d.resolveDownloadQueueID(ctx, dqID, queue.AudioQueueUniqueKey(videoID))
+	if dqID > 0 && d.DownloadQueue != nil {
+		_, _ = d.DownloadQueue.MarkRunning(ctx, dqID)
+	}
+	st := newJobStore(d.DB)
+	video, ok, err := st.getVideoState(ctx, videoID)
+	if err != nil {
+		return err
+	}
+	if !ok || !video.DeletedAt.Null {
+		d.markDownloadQueueFailed(ctx, dqID, "video deleted")
+		return nil
+	}
+	audio, ok, err := st.getAudioPartByVideoID(ctx, videoID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		d.markDownloadQueueFailed(ctx, dqID, "AudioPart not found")
+		return nil
+	}
+	engine, err := d.loadFilterEngine(ctx)
+	if err != nil {
+		return err
+	}
+	rel := media.AudioRelativePath(audio.Sid)
+	abs := media.AbsoluteFromRelative(d.publicRoot, rel)
+	var existingSize int64
+	sizeKnown := false
+	if fi, statErr := os.Stat(abs); statErr == nil && fi.Mode().IsRegular() {
+		existingSize = fi.Size()
+		sizeKnown = true
+	}
+	input, err := st.filterInput(ctx, video, nil, sizeKnown, existingSize, d.now())
+	if err != nil {
+		return err
+	}
+	if decision := engine.CheckExecution(input); decision.Excluded {
+		d.logInfo("jobs: 音频下载执行期过滤命中，跳过", "video_id", videoID, "reason", decision.Reason)
+		if d.DownloadQueue != nil && dqID > 0 {
+			_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
+		}
+		return nil
+	}
+	if media.RegularFileExists(abs) && media.RegularFileExists(abs+media.HashFileSuffix) {
+		now := st.nowLocalAt(d.now())
+		_, _ = d.DB.MainWrite().ExecContext(ctx,
+			`UPDATE audio_parts SET audio_download_path = ?, audio_downloaded_at = ?, updated_at = ? WHERE id = ?`, rel, now, now, audio.ID)
+		_, _ = d.DB.MainWrite().ExecContext(ctx, `UPDATE videos SET audio_downloaded_num = 1, updated_at = ? WHERE id = ?`, now, video.ID)
+		if d.DownloadQueue != nil && dqID > 0 {
+			_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
+		}
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		return err
+	}
+	cookiesContent := ""
+	if !envTruthy("BILIBILI_IGNORE_COOKIES") && d.Settings != nil {
+		cookiesContent, _, _ = d.Settings.GetCookiesContent(ctx)
+	}
+	if d.YTDLP == nil {
+		return errors.New("jobs: YTDLP 下载器未初始化")
+	}
+	_, dlErr := d.YTDLP.DownloadAudio(ctx, media.BuildAudioURL(audio.Sid), abs, cookiesContent)
+	if dlErr != nil {
+		var de *media.DownloadError
+		if errors.As(dlErr, &de) && de.Suspended && d.Bilibili != nil {
+			d.Bilibili.Breaker().Trip("yt-dlp 412", "yt-dlp")
+		}
+		d.markDownloadQueueRetryOrFailed(ctx, dqID, dlErr.Error())
+		return nil
+	}
+	if fi, statErr := os.Stat(abs); statErr == nil && fi.Size() > 0 {
+		_ = writeSHA256Sidecar(abs)
+		if sizeKnown && d.Cache != nil {
+			_, _ = d.Cache.Increment(ctx, queue.CacheKeyStatVideosSize, fi.Size(), 0)
+		}
+	}
+	nowTime := d.now()
+	now := st.nowLocalAt(nowTime)
+	_, err = d.DB.MainWrite().ExecContext(ctx,
+		`UPDATE audio_parts SET audio_download_path = ?, audio_downloaded_at = ?, updated_at = ? WHERE id = ?`, rel, now, now, audio.ID)
+	if err != nil {
+		return err
+	}
+	_, _ = d.DB.MainWrite().ExecContext(ctx, `UPDATE videos SET audio_downloaded_num = 1, updated_at = ? WHERE id = ?`, now, video.ID)
+	if d.DownloadQueue != nil && dqID > 0 {
+		_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
+	}
+	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueFast, JobType: queue.JobTriggerProcessDownloadQueue, RunAt: nowTime.Add(time.Second)})
+	return nil
+}
+
+func (d *Deps) recomputeVideoDownloadedNums(ctx context.Context, st *jobStore, videoID int64, now string) {
+	var videoCount, audioCount int64
+	_ = d.DB.MainRead().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM video_parts WHERE video_id = ? AND video_downloaded_at IS NOT NULL`, videoID).Scan(&videoCount)
+	_ = d.DB.MainRead().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM audio_parts WHERE video_id = ? AND audio_downloaded_at IS NOT NULL`, videoID).Scan(&audioCount)
+	_, _ = d.DB.MainWrite().ExecContext(ctx,
+		`UPDATE videos SET video_downloaded_num = ?, audio_downloaded_num = ?, updated_at = ? WHERE id = ?`,
+		videoCount, audioCount, now, videoID)
+}
+
+func writeSHA256Sidecar(path string) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(data)
+	return os.WriteFile(path+media.HashFileSuffix, []byte(hex.EncodeToString(sum[:])), 0o644)
+}
+
+func (d *Deps) handleScanVideoLocalFile(ctx context.Context, job *queue.Job) error {
+	params, err := decodePayloadMap(job)
+	if err != nil {
+		return err
+	}
+	partID := payloadInt64(params, "video_part_id")
+	tryDownload := payloadBool(params, "download")
+	st := newJobStore(d.DB)
+	part, ok, err := st.getVideoPart(ctx, partID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	video, exists, err := st.getVideoState(ctx, part.VideoID)
+	if err != nil {
+		return err
+	}
+	if !exists || !video.DeletedAt.Null {
+		return nil
+	}
+	engine, err := d.loadFilterEngine(ctx)
+	if err != nil {
+		return err
+	}
+	// 判断本地文件（新 cid/旧 page 路径；先看是否已存在有效文件）。
+	validAbs, valid := media.ResolveValidVideoPartFile(d.publicRoot, video.ID, part.Cid, part.Page)
+	var existingCandidate string
+	var existingSize int64
+	sizeKnown := false
+	for _, relCandidate := range media.VideoPartCandidateRelativePaths(video.ID, part.Cid, part.Page) {
+		abs := media.AbsoluteFromRelative(d.publicRoot, relCandidate)
+		if fi, statErr := os.Stat(abs); statErr == nil && fi.Mode().IsRegular() {
+			existingCandidate = abs
+			existingSize = fi.Size()
+			sizeKnown = true
+			break
+		}
+	}
+	input, err := st.filterInput(ctx, video, part, sizeKnown, existingSize, d.now())
+	if err != nil {
+		return err
+	}
+	if valid {
+		if engine.ShouldExcludeBySize(fileSize(validAbs)) {
+			return nil
+		}
+		now := st.nowLocalAt(d.now())
+		rel := media.RelativeFromAbsolute(d.publicRoot, validAbs)
+		_, _ = d.DB.MainWrite().ExecContext(ctx,
+			`UPDATE video_parts SET video_download_path = ?, video_downloaded_at = ?, updated_at = ? WHERE id = ?`, rel, now, now, part.ID)
+		d.recomputeVideoDownloadedNums(ctx, st, video.ID, now)
+		return nil
+	}
+	if decision := engine.CheckPreEnqueue(input); decision.Excluded {
+		d.logInfo("jobs: 下载入队前过滤命中，跳过", "video_part_id", part.ID, "reason", decision.Reason)
+		return nil
+	}
+	if !tryDownload {
+		if existingCandidate != "" {
+			now := st.nowLocalAt(d.now())
+			rel := media.RelativeFromAbsolute(d.publicRoot, existingCandidate)
+			_, _ = d.DB.MainWrite().ExecContext(ctx,
+				`UPDATE video_parts SET video_download_path = ?, video_downloaded_at = ?, updated_at = ? WHERE id = ?`, rel, now, now, part.ID)
+			d.recomputeVideoDownloadedNums(ctx, st, video.ID, now)
+		}
+		return nil
+	}
+	if video.Invalid > 0 {
+		return nil
+	}
+	if !d.settingBoolOn(ctx, storage.SettingVideoDownloadEnabled, true) {
+		d.logInfo("jobs: 视频下载功能未开启，跳过入队", "video_id", video.ID)
+		return nil
+	}
+	if d.DownloadQueue == nil {
+		return errors.New("jobs: DownloadQueueCoordinator 未初始化")
+	}
+	if _, _, err := d.DownloadQueue.Enqueue(ctx, queue.DownloadQueueRequest{
+		Type: queue.DownloadQueueTypeVideo, VideoID: video.ID, VideoPartID: part.ID,
+	}); err != nil {
+		return err
+	}
+	return nil
+}
+
+func fileSize(path string) int64 {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return fi.Size()
+}
+
+func (d *Deps) handleTranscodeVideo(ctx context.Context, job *queue.Job) error {
+	params, err := decodePayloadMap(job)
+	if err != nil {
+		return err
+	}
+	partID := payloadInt64(params, "video_part_id")
+	st := newJobStore(d.DB)
+	part, ok, err := st.getVideoPart(ctx, partID)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	video, exists, err := st.getVideoState(ctx, part.VideoID)
+	if err != nil {
+		return err
+	}
+	if !exists || !video.DeletedAt.Null {
+		return nil
+	}
+	if !d.settingBoolOn(ctx, storage.SettingTranscodeVideoEnabled, false) {
+		return nil
+	}
+	source, valid := media.ResolveValidVideoPartFile(d.publicRoot, video.ID, part.Cid, part.Page)
+	if !valid {
+		return nil
+	}
+	if d.Locks != nil {
+		lock, ok, err := d.Locks.Acquire(ctx, queue.TranscodeLockKey(part.Cid), time.Hour)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil
+		}
+		defer func() { _, _ = lock.Release(context.WithoutCancel(ctx)) }()
+	}
+	cfg := media.DefaultTranscodeConfig()
+	if d.Settings != nil {
+		if raw, ok, err := d.Settings.Get(ctx, storage.SettingTranscodeConfig); err == nil && ok {
+			if m, okMap := raw.(map[string]any); okMap {
+				cfg = media.ParseTranscodeConfig(m)
+			}
+		}
+	}
+	mode := strings.TrimSpace(payloadString(params, "mode"))
+	if mode == "" {
+		mode = strings.TrimSpace(cfg.Hwaccel)
+		if mode == "" || mode == media.HWAccelAuto {
+			mode = media.DefaultDeviceProbe().DetectMode()
+		} else if mode == media.HWAccelCUDA {
+			mode = media.TranscodeModeNVENC
+		}
+	}
+	if d.Transcoder == nil {
+		return errors.New("jobs: Transcoder 未初始化")
+	}
+	res := d.Transcoder.TranscodeMobile(ctx, source, mode, cfg)
+	if res.Status == media.TranscodeStatusOK || res.Status == media.TranscodeStatusSkippedTargetExists {
+		if res.TargetRelativePath != "" {
+			now := st.nowLocalAt(d.now())
+			_, _ = d.DB.MainWrite().ExecContext(ctx,
+				`UPDATE video_parts SET mobile_download_path = ?, updated_at = ? WHERE id = ?`, res.TargetRelativePath, now, part.ID)
+		}
+	}
+	return nil
+}
+
+var _ = sql.ErrNoRows

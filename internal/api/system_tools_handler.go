@@ -14,34 +14,48 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/p4ccu/bili-bak/internal/bilibili"
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
 	"github.com/p4ccu/bili-bak/internal/service"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
+// SchedulerReloader 是定时调度器热重载接口（*queue.Scheduler 满足）。
+type SchedulerReloader interface {
+	Reload(ctx context.Context) error
+}
+
 // SystemToolsDeps 是系统/设置/Cookie/下载队列模块依赖。
 type SystemToolsDeps struct {
-	DB            *storage.DBManager
-	Config        *config.Config
-	Logger        *logger.Logger
-	SystemService *service.SystemService
-	QueueService  *service.DownloadQueueService
-	Now           func() time.Time
-	HTTPClient    *http.Client
-	Context       context.Context
-	StorageRoot   string
-	StoragePublic string
+	DB             *storage.DBManager
+	Config         *config.Config
+	Logger         *logger.Logger
+	SystemService  *service.SystemService
+	QueueService   *service.DownloadQueueService
+	Now            func() time.Time
+	HTTPClient     *http.Client
+	Context        context.Context
+	StorageRoot    string
+	StoragePublic  string
+	Scheduler      SchedulerReloader
+	Bilibili       *bilibili.Client
+	BiliClient     *bilibili.Client
+	Bili           *bilibili.Client
+	CookieChecker  service.CookieChecker
+	TelegramTester service.TelegramTester
+	MailTester     service.MailTester
 }
 
 // SystemToolsHandler 实现 23 条系统设置/Cookie/下载队列路由。
 type SystemToolsHandler struct {
-	sys     *service.SystemService
-	queue   *service.DownloadQueueService
-	cfg     *config.Config
-	log     *logger.Logger
-	now     func() time.Time
-	limiter *memoryRateLimiter
+	sys       *service.SystemService
+	queue     *service.DownloadQueueService
+	cfg       *config.Config
+	log       *logger.Logger
+	now       func() time.Time
+	limiter   *memoryRateLimiter
+	scheduler SchedulerReloader
 }
 
 var (
@@ -90,9 +104,18 @@ func NewSystemToolsHandler(deps SystemToolsDeps) *SystemToolsHandler {
 	}
 	sys := deps.SystemService
 	if sys == nil {
+		bili := deps.Bilibili
+		if bili == nil {
+			bili = deps.BiliClient
+		}
+		if bili == nil {
+			bili = deps.Bili
+		}
 		sys = service.NewSystemService(service.SystemServiceDeps{
 			DB: deps.DB, Config: cfg, Logger: deps.Logger, HTTPClient: deps.HTTPClient,
-			Now: now, Context: deps.Context, StorageRoot: deps.StorageRoot, StoragePublic: deps.StoragePublic,
+			Bilibili: bili, CookieChecker: deps.CookieChecker, TelegramTester: deps.TelegramTester,
+			MailTester: deps.MailTester, Now: now, Context: deps.Context,
+			StorageRoot: deps.StorageRoot, StoragePublic: deps.StoragePublic,
 		})
 	}
 	if deps.DB != nil {
@@ -108,7 +131,7 @@ func NewSystemToolsHandler(deps SystemToolsDeps) *SystemToolsHandler {
 	}
 	return &SystemToolsHandler{
 		sys: sys, queue: queue, cfg: cfg, log: deps.Logger, now: now,
-		limiter: newMemoryRateLimiter(time.Minute),
+		limiter: newMemoryRateLimiter(time.Minute), scheduler: deps.Scheduler,
 	}
 }
 
@@ -244,6 +267,11 @@ func (h *SystemToolsHandler) saveSettings(w http.ResponseWriter, r *http.Request
 	if err := h.sys.SaveSettings(r.Context(), values); err != nil {
 		writeServerError(w)
 		return
+	}
+	if _, changed := raw["scheduled_tasks"]; changed && h.scheduler != nil {
+		if err := h.scheduler.Reload(r.Context()); err != nil && h.log != nil {
+			h.log.Warn("定时调度热重载失败", "error", err)
+		}
 	}
 	_ = WriteJSON(w, http.StatusOK, map[string]string{"message": "Settings saved successfully"})
 }
@@ -663,6 +691,11 @@ func (h *SystemToolsHandler) downloadQueueRetry(w http.ResponseWriter, r *http.R
 	if err != nil {
 		writeServerError(w)
 		return
+	}
+	if success {
+		if err := h.sys.EnqueueProcessDownloadQueue(r.Context()); err != nil && h.log != nil {
+			h.log.Warn("重试后入队下载队列处理任务失败", "error", err)
+		}
 	}
 	_ = WriteJSON(w, http.StatusOK, map[string]bool{"success": success})
 }

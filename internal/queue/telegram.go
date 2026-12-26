@@ -233,3 +233,54 @@ func (s *TelegramSender) logError(msg string, args ...any) {
 		s.log.Error(msg, args...)
 	}
 }
+
+// TestConnection 使用显式 token/chatID/botURL 执行 getMe + sendMessage（供
+// POST /api/settings/test-telegram 复用真实 Telegram 发送器）。
+// botURL 为 nil 时回落 https://api.telegram.org；显式空串按旧版语义不回落。
+func (s *TelegramSender) TestConnection(ctx context.Context, token, chatID string, botURL *string) (bool, error) {
+	base := TelegramDefaultAPIURL
+	if botURL != nil {
+		base = *botURL
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+
+	getURL := base + "/bot" + token + "/getMe"
+	req, err := http.NewRequestWithContext(callCtx, http.MethodGet, getURL, nil)
+	if err != nil {
+		return false, nil
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		return false, sanitizeTelegramError(err, token)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return false, nil
+	}
+	var getResp struct {
+		OK bool `json:"ok"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&getResp); err != nil || !getResp.OK {
+		return false, nil
+	}
+
+	form := url.Values{}
+	form.Set("chat_id", chatID)
+	form.Set("text", "Test Message - Your Telegram Bot has been connected successfully!")
+	postURL := base + "/bot" + token + "/sendMessage"
+	postReq, err := http.NewRequestWithContext(callCtx, http.MethodPost, postURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return false, nil
+	}
+	postReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	postResp, err := s.client.Do(postReq)
+	if err != nil {
+		return false, sanitizeTelegramError(err, token)
+	}
+	defer postResp.Body.Close()
+	return postResp.StatusCode >= 200 && postResp.StatusCode < 300, nil
+}

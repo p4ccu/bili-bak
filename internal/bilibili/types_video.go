@@ -80,6 +80,8 @@ type VideoInfo struct {
 type VideoTag struct {
 	TagID        int64  `json:"tag_id"`
 	TagName      string `json:"tag_name"`
+	TagType      string `json:"tag_type"`
+	JumpURL      string `json:"jump_url"`
 	Cover        string `json:"cover"`
 	Content      string `json:"content"`
 	ShortContent string `json:"short_content"`

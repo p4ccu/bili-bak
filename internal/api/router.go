@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 
+	"github.com/p4ccu/bili-bak/internal/bilibili"
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
 	"github.com/p4ccu/bili-bak/internal/service"
@@ -27,6 +28,10 @@ type RouterDeps struct {
 	AuthRoutes http.Handler       // 可选外部 Auth 处理器；优先于内置 8 条 Auth 路由
 	WebsiteID  string             // 非空时注入 umami（调用方需已结合 usage_analytics_enabled == "on"）
 	Context    context.Context    // 进程生命周期上下文（取消时中止后台扫盘等异步工作）
+	Scheduler  SchedulerReloader  // 可选：POST /api/settings 修改 scheduled_tasks 后热重载
+	Bilibili   *bilibili.Client
+	BiliClient *bilibili.Client
+	Bili       *bilibili.Client // 可选：Cookie 有效性校验真实客户端
 }
 
 // NewRouter 组装 HTTP 路由骨架：
@@ -106,7 +111,14 @@ func NewRouter(deps RouterDeps) http.Handler {
 				deps.Logger.Warn("初始化 Go 运维表失败", "error", err)
 			}
 			cancelInit()
-			apiRoutes = buildAPIRouter(cfg, db, deps.Logger, deps.Context)
+			bili := deps.Bilibili
+			if bili == nil {
+				bili = deps.BiliClient
+			}
+			if bili == nil {
+				bili = deps.Bili
+			}
+			apiRoutes = buildAPIRouterWithDeps(cfg, db, deps.Logger, deps.Context, deps.Scheduler, bili)
 		}
 	}
 	if apiRoutes == nil {
@@ -150,6 +162,10 @@ func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logge
 	if len(lifecycle) > 0 {
 		bgCtx = lifecycle[0]
 	}
+	return buildAPIRouterWithDeps(cfg, db, log, bgCtx, nil, nil)
+}
+
+func buildAPIRouterWithDeps(cfg *config.Config, db *storage.DBManager, log *logger.Logger, bgCtx context.Context, scheduler SchedulerReloader, bili *bilibili.Client) chi.Router {
 	r := chi.NewRouter()
 
 	if favSvc, err := service.NewFavSubService(service.FavSubServiceDeps{
@@ -171,7 +187,7 @@ func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logge
 	}).Register(r)
 
 	NewSystemToolsHandler(SystemToolsDeps{
-		DB: db, Config: cfg, Logger: log, Context: bgCtx,
+		DB: db, Config: cfg, Logger: log, Context: bgCtx, Scheduler: scheduler, Bilibili: bili,
 	}).Register(r)
 
 	return r

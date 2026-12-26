@@ -34,3 +34,16 @@
 | SSO | redirect 302/state cookie、callback 校验 400/换 token+userinfo 签发 sso_ticket secure+Lax、logout end_session+清 cookie、缺 client_id 500 | `internal/api/auth_routes_test.go` |
 | 密码/本地登录 | 登录页/密码生成 0600、错误 302/限流 Retry-After、成功 signed ticket、logout 清 cookie；local 路由无开关限制 | 同上 |
 | 路由验收 | buildAPIRouter 45 条 /api 路由、Auth 8 条路由、NewRouter /up、/storage 无鉴权 Range、media-usage 404 | `internal/api/router_routes_test.go` |
+
+# Phase 3.5A（internal/jobs 21 Job + 18 定时任务接线）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 注册完整性 | `RegisterAll` 注册 21 种核心 Job + 9 种运维辅助 Job；`WireScheduler` 绑定 18 项 scheduled_tasks；`RegisterAll` 自动调用 `WireScheduler` | `internal/jobs/jobs_integration_test.go` |
+| 收藏夹/视频同步 | fake B 站 created/list + resource/list + view：favorite_lists / videos / favorite_list_videos / video_parts 落库；分页清理跟踪与封面/评论副作用入队 | 同上 |
+| 过滤与 download_queue | `name_exclude` 入队前拦截；`duration_video_exclude=120min` 边界；scan→download_queue pending→ProcessDownloadQueue→running→download_video(fake yt-dlp)→done + `.mp4`/`.hash`；known size 的 `size_exclude` MB 判定 | 同上 |
+| 评论/弹幕 | comments.sqlite 拆分标记下评论与 comment_users 写入三表；`download_comments` 不修改 `videos.comments_updated_at`；`download_danmaku` 合并 legacy+新弹幕写 `{cid}.json.gz`、danmaku_files upsert、清 legacy、写 danmaku_downloaded_at 且不改 comments_updated_at | 同上 |
+| 通知/风控 | PullVideoInfo -404：invalid=1、frozen=1（已下载）且派发 notify_video_frozen；HTTP 412 触发全局熔断、后续请求直接 CircuitOpen 且不再访问上游 | 同上 |
+| 定时任务语义 | `comments_download` 统一默认 incremental=20 → limit=local+20/sleep=0/comments-batch 且刷新 comments_updated_at；显式 incremental=0 → limit=null 自适应；04:xx `update_fav_videos` 让位全量不投递 | 同上 |
+| 封面 | `download_cover_image` 下载 images/{name}、covers/coverables 写入、成功后 debounce 投递 rebuild_videos_cache | 同上 |
+| API 接通 | `POST /api/settings` 含 scheduled_tasks 保存后触发 Scheduler.Reload；不含时不触发；`GET /api/cookie/status` 走 bilibili.Client；test-telegram 走 queue.TelegramSender；test-mail 走 queue.MailSender；download-queue retry 成功入队 trigger_process_download_queue | `internal/api/jobs_wiring_test.go` + 既有 api 测试 |
