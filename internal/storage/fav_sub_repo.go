@@ -12,14 +12,6 @@ import (
 	"time"
 )
 
-// 多态封面 coverable_type 的完整类名（与旧版 Laravel get_class($model) 一致）。
-const (
-	CoverableTypeFavoriteList = `App\Models\FavoriteList`
-	CoverableTypeSubscription = `App\Models\Subscription`
-	CoverableTypeVideo        = `App\Models\Video`
-	CoverableTypeUpper        = `App\Models\Upper`
-)
-
 // FavoriteListRow 对应 favorite_lists 表一行。
 type FavoriteListRow struct {
 	ID         int64
@@ -73,8 +65,8 @@ type CoverRow struct {
 	PivotUpdated  FlexTime
 }
 
-// VideoRow 是收藏夹/订阅详情内嵌 Video 模型的轻量投影。
-type VideoRow struct {
+// FavSubVideoRow 是收藏夹/订阅详情内嵌 Video 模型的轻量投影。
+type FavSubVideoRow struct {
 	ID                 int64
 	Title              string
 	Cover              string
@@ -282,7 +274,7 @@ func (r *FavSubRepo) ListCoversByCoverable(ctx context.Context, coverableType st
 }
 
 // ListFavoriteVideos 返回收藏夹详情内嵌视频：fav_time DESC, created_at DESC，排除软删除。
-func (r *FavSubRepo) ListFavoriteVideos(ctx context.Context, favID int64) ([]VideoRow, error) {
+func (r *FavSubRepo) ListFavoriteVideos(ctx context.Context, favID int64) ([]FavSubVideoRow, error) {
 	query := `SELECT ` + embeddedVideoColumns + `
 		FROM videos v
 		INNER JOIN favorite_list_videos flv ON flv.video_id = v.id
@@ -292,7 +284,7 @@ func (r *FavSubRepo) ListFavoriteVideos(ctx context.Context, favID int64) ([]Vid
 }
 
 // ListSubscriptionVideos 返回订阅详情内嵌视频（pubtime DESC，可选 created_at DESC 次序）。
-func (r *FavSubRepo) ListSubscriptionVideos(ctx context.Context, subID int64, tieBreakCreatedAt bool) ([]VideoRow, error) {
+func (r *FavSubRepo) ListSubscriptionVideos(ctx context.Context, subID int64, tieBreakCreatedAt bool) ([]FavSubVideoRow, error) {
 	query := `SELECT ` + embeddedVideoColumns + `
 		FROM videos v
 		INNER JOIN subscription_videos sv ON sv.video_id = v.id
@@ -304,16 +296,16 @@ func (r *FavSubRepo) ListSubscriptionVideos(ctx context.Context, subID int64, ti
 	return r.queryVideoRows(ctx, query, subID)
 }
 
-func (r *FavSubRepo) queryVideoRows(ctx context.Context, query string, arg int64) ([]VideoRow, error) {
+func (r *FavSubRepo) queryVideoRows(ctx context.Context, query string, arg int64) ([]FavSubVideoRow, error) {
 	rows, err := r.db.mainRead.QueryContext(ctx, query, arg)
 	if err != nil {
 		return nil, fmt.Errorf("storage: 查询内嵌视频失败: %w", err)
 	}
 	defer rows.Close()
 
-	var out []VideoRow
+	var out []FavSubVideoRow
 	for rows.Next() {
-		var row VideoRow
+		var row FavSubVideoRow
 		if err := rows.Scan(
 			&row.ID, &row.Title, &row.Cover, &row.Pubtime, &row.FavTime, &row.Frozen,
 			&row.Page, &row.VideoDownloadedNum, &row.AudioDownloadedNum, &row.Bvid,

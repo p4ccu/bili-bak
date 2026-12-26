@@ -117,18 +117,6 @@ func parseTimeString(s string) (FlexTime, error) {
 	return FlexTime{}, fmt.Errorf("storage: 无法解析时间字符串 %q", s)
 }
 
-func isDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 // normalizeDriverTime 消除 modernc.org/sqlite 对 DATE/DATETIME/TIMESTAMP 列的自动时间解析差异：
 // 驱动用 time.Parse 解析无时区文本（历史数据均为 Asia/Shanghai 本地 Y-m-d H:i:s 墙钟），
 // 得到的是 UTC location 的 time.Time；这里按其墙钟分量在默认时区重建，

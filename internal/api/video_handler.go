@@ -8,7 +8,6 @@ import (
 	"math"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -75,21 +74,10 @@ func defaultVideoService() *service.VideoService {
 			StoragePublicPath: cfg.StoragePublicPath,
 			DanmakuPath:       cfg.DanmakuPath,
 			BasePath:          cfg.BasePath(),
-			ReadOnly:          envSettingReadOnly(),
+			ReadOnly:          settingReadOnlyEnabled(),
 		})
 	})
 	return svc
-}
-
-// envSettingReadOnly 复刻 config('services.bilibili.setting_read_only') 的真值语义。
-func envSettingReadOnly() bool {
-	v := strings.ToLower(strings.TrimSpace(os.Getenv("BILIBILI_SETTING_READ_ONLY")))
-	switch v {
-	case "", "0", "false", "(false)", "null", "empty":
-		return false
-	default:
-		return true
-	}
 }
 
 // list 处理 GET /api/videos。
@@ -658,8 +646,4 @@ func writeAbortJSON(w http.ResponseWriter, status int) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte("{\n    \"message\": \"\"\n}"))
-}
-
-func writeServerError(w http.ResponseWriter) {
-	_ = WriteJSON(w, http.StatusInternalServerError, map[string]string{"message": "Server Error"})
 }

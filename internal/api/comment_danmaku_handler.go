@@ -6,7 +6,6 @@ package api
 
 import (
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -112,11 +111,6 @@ func (h *CommentDanmakuHandler) logError(deps CommentDanmakuDeps, msg string, ar
 	}
 }
 
-// writeCommentDanmakuServerError 写出 Laravel 通用 500 JSON：{"message":"Server Error"}。
-func writeCommentDanmakuServerError(w http.ResponseWriter) {
-	_ = WriteJSON(w, http.StatusInternalServerError, map[string]string{"message": "Server Error"})
-}
-
 func firstCSV(v string) string {
 	if v == "" {
 		return ""
@@ -192,20 +186,6 @@ func parsePaginatorPage(r *http.Request) int {
 	return n
 }
 
-// settingReadOnlyEnabled 复刻 config('services.bilibili.setting_read_only') = (bool) env('BILIBILI_SETTING_READ_ONLY')。
-func settingReadOnlyEnabled() bool {
-	v, ok := os.LookupEnv("BILIBILI_SETTING_READ_ONLY")
-	if !ok {
-		return false
-	}
-	switch strings.ToLower(strings.TrimSpace(v)) {
-	case "", "0", "false", "(false)", "null", "empty":
-		return false
-	default:
-		return true
-	}
-}
-
 // danmakuEnvelope 是 GET /api/danmaku 的固定响应壳：成功 {"code":0,"data":[...]}，
 // 缺 id {"code":1,"message":"CID 参数不能为空","data":[]}。
 type danmakuEnvelope struct {
@@ -231,19 +211,19 @@ type codeMessageResponse struct {
 func (h *CommentDanmakuHandler) VideoComments(w http.ResponseWriter, r *http.Request) {
 	svc, basePath, deps, ok := h.resolve()
 	if !ok {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	perPage, err := parsePaginatorPerPage(r, 20)
 	if err != nil {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	page := parsePaginatorPage(r)
 	result, err := svc.ListVideoComments(r.Context(), chi.URLParam(r, "id"), page, perPage, commentAssetContext(r, basePath))
 	if err != nil {
 		h.logError(deps, "查询主评论失败", "error", err)
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	paginator := NewLengthAwarePaginator(result.Items, int(result.Total), perPage, page, requestBaseURL(r))
@@ -254,19 +234,19 @@ func (h *CommentDanmakuHandler) VideoComments(w http.ResponseWriter, r *http.Req
 func (h *CommentDanmakuHandler) CommentReplies(w http.ResponseWriter, r *http.Request) {
 	svc, basePath, deps, ok := h.resolve()
 	if !ok {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	perPage, err := parsePaginatorPerPage(r, 10)
 	if err != nil {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	page := parsePaginatorPage(r)
 	result, err := svc.ListCommentReplies(r.Context(), chi.URLParam(r, "rootId"), page, perPage, commentAssetContext(r, basePath))
 	if err != nil {
 		h.logError(deps, "查询楼中楼失败", "error", err)
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	paginator := NewLengthAwarePaginator(result.Items, int(result.Total), perPage, page, requestBaseURL(r))
@@ -277,7 +257,7 @@ func (h *CommentDanmakuHandler) CommentReplies(w http.ResponseWriter, r *http.Re
 func (h *CommentDanmakuHandler) Danmaku(w http.ResponseWriter, r *http.Request) {
 	svc, _, deps, ok := h.resolve()
 	if !ok {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	cid := r.URL.Query().Get("id")
@@ -293,7 +273,7 @@ func (h *CommentDanmakuHandler) Danmaku(w http.ResponseWriter, r *http.Request) 
 	data, etagHex, err := svc.GetConvertedDanmaku(r.Context(), cid)
 	if err != nil {
 		h.logError(deps, "读取弹幕失败", "cid", cid, "error", err)
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	if data == nil {
@@ -315,7 +295,7 @@ func (h *CommentDanmakuHandler) Danmaku(w http.ResponseWriter, r *http.Request) 
 func (h *CommentDanmakuHandler) RefreshDanmaku(w http.ResponseWriter, r *http.Request) {
 	svc, _, deps, ok := h.resolve()
 	if !ok {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	if settingReadOnlyEnabled() {
@@ -324,13 +304,13 @@ func (h *CommentDanmakuHandler) RefreshDanmaku(w http.ResponseWriter, r *http.Re
 	}
 	id, err := strconv.Atoi(strings.TrimSpace(chi.URLParam(r, "id")))
 	if err != nil {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	outcome, queued, err := svc.QueueDanmakuRefresh(r.Context(), strconv.Itoa(id))
 	if err != nil {
 		h.logError(deps, "弹幕刷新任务投递失败", "video_id", id, "error", err)
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	switch outcome {
@@ -355,7 +335,7 @@ func (h *CommentDanmakuHandler) RefreshDanmaku(w http.ResponseWriter, r *http.Re
 			PartsQueued: queued,
 		})
 	default:
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 	}
 }
 
@@ -363,7 +343,7 @@ func (h *CommentDanmakuHandler) RefreshDanmaku(w http.ResponseWriter, r *http.Re
 func (h *CommentDanmakuHandler) UpdateDanmaku(w http.ResponseWriter, r *http.Request) {
 	svc, _, deps, ok := h.resolve()
 	if !ok {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	found, err := svc.QueueDanmakuUpdate(r.Context(), chi.URLParam(r, "id"))
@@ -387,7 +367,7 @@ func (h *CommentDanmakuHandler) UpdateDanmaku(w http.ResponseWriter, r *http.Req
 func (h *CommentDanmakuHandler) UpdateComments(w http.ResponseWriter, r *http.Request) {
 	svc, _, deps, ok := h.resolve()
 	if !ok {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	found, err := svc.QueueCommentsUpdate(r.Context(), chi.URLParam(r, "id"))
@@ -410,7 +390,7 @@ func (h *CommentDanmakuHandler) UpdateComments(w http.ResponseWriter, r *http.Re
 func (h *CommentDanmakuHandler) UpdateStats(w http.ResponseWriter, r *http.Request) {
 	svc, _, deps, ok := h.resolve()
 	if !ok {
-		writeCommentDanmakuServerError(w)
+		writeServerError(w)
 		return
 	}
 	found, err := svc.QueueVideoStatsUpdate(r.Context(), chi.URLParam(r, "id"))

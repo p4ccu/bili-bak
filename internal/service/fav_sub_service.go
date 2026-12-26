@@ -4,7 +4,6 @@ package service
 import (
 	"bytes"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -481,7 +480,7 @@ func (s *FavSubService) getFavoriteSubscriptionDetail(ctx context.Context, id in
 	}, nil
 }
 
-func (s *FavSubService) buildSubscriptionDetailVideos(ctx context.Context, subID int64, videos []storage.VideoRow) ([]SubscriptionDetailVideo, error) {
+func (s *FavSubService) buildSubscriptionDetailVideos(ctx context.Context, subID int64, videos []storage.FavSubVideoRow) ([]SubscriptionDetailVideo, error) {
 	videoIDs := make([]int64, 0, len(videos))
 	for _, v := range videos {
 		videoIDs = append(videoIDs, v.ID)
@@ -612,7 +611,7 @@ func (s *FavSubService) buildSubscriptionDTO(sub storage.SubscriptionRow, coverR
 		ID:          sub.ID,
 		Type:        sub.Type,
 		Mid:         sub.Mid,
-		ListID:      nullableString(sub.ListID),
+		ListID:      nullableStringPtr(sub.ListID),
 		Name:        sub.Name,
 		URL:         sub.URL,
 		Cover:       s.coverOrDefault(sub.Cover, coverRows),
@@ -623,7 +622,7 @@ func (s *FavSubService) buildSubscriptionDTO(sub storage.SubscriptionRow, coverR
 		CreatedAt:   storage.UTCTime{FlexTime: sub.CreatedAt},
 		UpdatedAt:   storage.UTCTime{FlexTime: sub.UpdatedAt},
 		CacheImage:  sub.CacheImage,
-		MediaID:     nullableString(sub.MediaID),
+		MediaID:     nullableStringPtr(sub.MediaID),
 		SortOrder:   sub.SortOrder,
 		CoverInfo:   coverInfo,
 		CoverImage:  coverDTOs,
@@ -676,11 +675,7 @@ func (s *FavSubService) coverOrDefault(rawCover string, coverRows []storage.Cove
 
 // storageURL 对齐 Storage::url 的子路径语义（根部署 /storage/...）。
 func (s *FavSubService) storageURL(relPath string) string {
-	rel := strings.TrimLeft(strings.ReplaceAll(relPath, `\`, "/"), "/")
-	if s.basePath == "" {
-		return "/storage/" + rel
-	}
-	return s.basePath + "/storage/" + rel
+	return buildStorageURL(s.basePath, strings.ReplaceAll(relPath, `\`, "/"))
 }
 
 // GetSubscriptionDetail 复刻 SubscriptionController@show（GET /api/subscription/{id}）。
@@ -1169,14 +1164,6 @@ func absInt64(v int64) int64 {
 		return -v
 	}
 	return v
-}
-
-func nullableString(v sql.NullString) *string {
-	if !v.Valid {
-		return nil
-	}
-	s := v.String
-	return &s
 }
 
 // parseSubscriptionID 模拟 Laravel 控制器 int 参数绑定：非数字视为不存在（404）。

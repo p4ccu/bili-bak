@@ -9,14 +9,6 @@ import (
 	"time"
 )
 
-// 多态封面的 coverable_type 取值（完整类名，与旧 Laravel 模型 get_class 一致）。
-const (
-	CoverableTypeVideo        = "App\\Models\\Video"
-	CoverableTypeFavoriteList = "App\\Models\\FavoriteList"
-	CoverableTypeSubscription = "App\\Models\\Subscription"
-	CoverableTypeUpper        = "App\\Models\\Upper"
-)
-
 // VideoRepo 封装 videos 模块（主库 26 表）的 SQL 访问；评论表仅在永久删除时
 // 经 CommentWriteDB() 路由（拆分标记存在 → comments.sqlite，否则主库）。
 type VideoRepo struct {
@@ -108,18 +100,6 @@ type VideoStat struct {
 	Frozen     int64
 }
 
-func isAllDigits(s string) bool {
-	if s == "" {
-		return false
-	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 // buildVideoWhere 构造与旧版 $query 等价的过滤条件（stat 与 list 共享）。
 func buildVideoWhere(f VideoListFilter) (string, []any) {
 	clauses := []string{"videos.deleted_at IS NULL"}
@@ -130,7 +110,7 @@ func buildVideoWhere(f VideoListFilter) (string, []any) {
 	if strings.HasPrefix(strings.ToLower(f.Query), "bv") {
 		clauses = append(clauses, "videos.bvid = ?")
 		args = append(args, f.Query)
-	} else if isAllDigits(f.Query) {
+	} else if isDigits(f.Query) {
 		clauses = append(clauses, "videos.id = ?")
 		args = append(args, f.Query)
 	} else {

@@ -80,8 +80,8 @@ type LegacyDanmakuRow struct {
 	Content  string
 }
 
-// VideoRow 是本模块写接口查视频所需的最小列集（软删除已由 SQL 过滤）。
-type VideoRow struct {
+// CommentVideoRow 是本模块写接口查视频所需的最小列集（软删除已由 SQL 过滤）。
+type CommentVideoRow struct {
 	ID   int64
 	BVID string
 	Type int64
@@ -500,8 +500,8 @@ func (r *CommentDanmakuRepo) ListLegacyDanmaku(ctx context.Context, cidParam str
 }
 
 // FindVideo 按 id 查视频（排除软删除）；不存在返回 (nil, nil)。
-func (r *CommentDanmakuRepo) FindVideo(ctx context.Context, idParam string) (*VideoRow, error) {
-	var v VideoRow
+func (r *CommentDanmakuRepo) FindVideo(ctx context.Context, idParam string) (*CommentVideoRow, error) {
+	var v CommentVideoRow
 	var bvid sql.NullString
 	var typ sql.NullInt64
 	err := r.db.MainRead().QueryRowContext(ctx,

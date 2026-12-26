@@ -200,11 +200,7 @@ func normalizeTagsJSON(rt storage.RawTime, forEndpoint bool) json.RawMessage {
 }
 
 func (s *VideoService) storageURL(rel string) string {
-	r := strings.TrimLeft(rel, "/")
-	if s.basePath == "" {
-		return "/storage/" + r
-	}
-	return s.basePath + "/storage/" + r
+	return buildStorageURL(s.basePath, rel)
 }
 
 // resolveStoragePath 将相对 storage/app/public 的路径解析为安全绝对路径（拒绝穿越）。
@@ -533,14 +529,6 @@ func statToJSON(s storage.VideoStat) VideoStatJSON {
 	return VideoStatJSON{
 		Count: s.Count, Downloaded: s.Downloaded, Invalid: s.Invalid, Valid: s.Valid, Frozen: s.Frozen,
 	}
-}
-
-func nullableStringPtr(ns sql.NullString) *string {
-	if !ns.Valid {
-		return nil
-	}
-	v := ns.String
-	return &v
 }
 
 func nonEmptyStringPtr(ns sql.NullString) *string {

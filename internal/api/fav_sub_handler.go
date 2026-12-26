@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -107,20 +106,10 @@ func defaultFavSubHandler() *FavSubHandler {
 		}
 		defaultFavSubInst = NewFavSubHandler(FavSubHandlerDeps{
 			Service:         svc,
-			SettingReadOnly: settingReadOnlyFromEnv(),
+			SettingReadOnly: settingReadOnlyEnabled(),
 		})
 	})
 	return defaultFavSubInst
-}
-
-// settingReadOnlyFromEnv 复刻 env('BILIBILI_SETTING_READ_ONLY', false) + PHP (bool) 语义。
-func settingReadOnlyFromEnv() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("BILIBILI_SETTING_READ_ONLY"))) {
-	case "", "0", "false", "(false)", "null", "empty":
-		return false
-	default:
-		return true
-	}
 }
 
 func (h *FavSubHandler) ready(w http.ResponseWriter) bool {
