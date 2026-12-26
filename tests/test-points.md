@@ -1,3 +1,20 @@
+# Phase 3 引擎 3（internal/queue）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 租约锁 `go_locks` | Acquire 互斥（第二持锁者失败）、Release 后重取、错误 owner 不能续期/释放、TTL 过期后被自动接管、Renew 延长租期、RunExclusive 只执行一次 | `internal/queue/locks_test.go` |
+| 缓存 `go_cache` | Set/Get 往返、TTL 过期（注入时钟）、SetNX 去重后过期可重入、Increment 从缺失/既有/过期中累加且保留原 TTL、负增量、Delete、PurgeExpired、SetJSON/GetJSON、与 Phase 2 `stat_videos_size` 键值格式兼容 | `internal/queue/cache_test.go` |
+| 任务模型与注册表 | 21 种 Job Type 常量、`DefaultJobSpecs` 覆盖与合法值、`Register(jobType, fn)` 覆盖/查询、未知类型回落默认 spec、`Job.Decode` | `internal/queue/registry_test.go` |
+| `go_jobs` 持久化 | Enqueue 默认队列/尝试次数、unique_key 去重返回既有 id、RunAt 延迟、原子抢占不重复（多 goroutine 并发 Claim 各自不同 id）、Complete/FailFinal/RetryLater 状态与时间、Cancel 仅 pending、ReclaimStuck 超时回收（attempts<max → pending，>=max → failed） | `internal/queue/store_test.go` |
+| Worker Pool | 多队列并发消费（不重复执行 + 并发度不超限）、队列路由隔离（未配置队列不消费）、失败指数退避重试后耗尽转 failed（次数有限、无死循环）、单任务超时控制（context 超时后继续处理下一任务）、处理器 panic 恢复、优雅停机等待在飞任务完成、强制停机取消 context、`mail` 队列默认并发 1 | `internal/queue/pool_test.go` |
+| `download_queue` 协调 | unique_key 格式（`video:{part}`/`audio:{id}`）、活动任务去重、终态可复用重置、NextBatch 优先级/ID 排序、MarkRunning/MarkPending/MarkDone/MarkFailed、MarkRetryOrFailed（MAX_RETRIES=3 后转 failed、`[retry N]` 前缀）、stuck 600s 回收、7 天历史清理 | `internal/queue/downloadqueue_test.go` |
+| 调度映射 | 7 种频率 → Cron 表达式精确映射、`TimeToCron`（含非法值）、18 项任务注册表键序/默认频率时间/withoutOverlapping/运行时闸门、非法 frequency/time/JSON 回落默认值 | `internal/queue/schedule_test.go` |
+| 调度器热重载 | `Reload` 读写 `scheduled_tasks` 后快照更新且不产生重复条目、禁用任务不执行、闸门开关（favorite_sync_enabled 等）跳过、withoutOverlapping 锁生效（并发只跑一次）、`NextRun` 落在 Asia/Shanghai、定时轮询兜底 reload、Start/Shutdown 干净退出 | `internal/queue/scheduler_test.go` |
+| Telegram | `httptest` 假服务校验 `/bot{token}/sendMessage` 路径与 form（chat_id/text/parse_mode/disable_notification）、`{ok:true}` 成功、非 200/非 ok 失败、禁用时跳过、默认 API URL 回落、自定义 API URL、错误信息不含 token | `internal/queue/telegram_test.go` |
+| 邮件 | `mail_config` 默认值与读取、`Configured()` 语义、未配置 `SendNow` 报错、未配置 `Queue` 跳过并记日志、配置后 `Queue` 入队 `send_mail`（mail 队列/3 次尝试）、本地假 SMTP 服务器验证 SendNow 实际投递（From/To/Subject/正文） | `internal/queue/mail_test.go` |
+| 通知编排 | Cookie 过期/分 P 下载完成/视频冻结（frozen false→true 判定）三类事件：入队 job、Telegram HTML 发送、邮件入队、未配置跳过不报错、`Register` 注册 4 个处理器、事件载荷字段 | `internal/queue/notify_test.go` |
+
+
 # Phase 2 系统/设置/Cookie/队列/Auth 测试点
 
 | 范围 | 测试点 | 用例文件 |
