@@ -3,6 +3,7 @@ package api
 import (
 	"crypto/subtle"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/p4ccu/bili-bak/internal/config"
@@ -78,8 +79,35 @@ func (a *Auth) gate(w http.ResponseWriter, r *http.Request) bool {
 		})
 		return false
 	}
+	intended := schemeHost(r) + a.intendedRequestURI(r)
+	http.SetCookie(w, &http.Cookie{
+		Name: authIntendedCookie, Value: url.QueryEscape(intended), Path: "/",
+		MaxAge: 600, HttpOnly: true, SameSite: http.SameSiteLaxMode,
+	})
 	http.Redirect(w, r, redirect, http.StatusFound)
 	return false
+}
+
+// intendedRequestURI 还原带子路径前缀与原 query 的 intended 目标路径。
+func (a *Auth) intendedRequestURI(r *http.Request) string {
+	uri := strings.TrimSpace(r.RequestURI)
+	if uri == "" {
+		uri = r.URL.RequestURI()
+	}
+	base := ""
+	if a != nil && a.cfg != nil {
+		base = a.cfg.BasePath()
+	}
+	if base == "" {
+		return uri
+	}
+	if uri == base || strings.HasPrefix(uri, base+"/") {
+		return uri
+	}
+	if strings.HasPrefix(uri, "/") {
+		return base + uri
+	}
+	return base + "/" + uri
 }
 
 // ticketAllowed 处理密码票据指纹校验：仅当 PASSWORD_LOGIN_ENABLED=true 且

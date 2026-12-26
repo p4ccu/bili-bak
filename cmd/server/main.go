@@ -83,6 +83,7 @@ func run() error {
 		Cfg:       cfg,
 		Logger:    log,
 		Tickets:   api.NewTicketManager(cfg.AppKey),
+		DB:        db,
 		WebsiteID: websiteID,
 	})
 

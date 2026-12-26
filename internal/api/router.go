@@ -1,7 +1,9 @@
 package api
 
 import (
+	"context"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
@@ -10,6 +12,8 @@ import (
 
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
+	"github.com/p4ccu/bili-bak/internal/service"
+	"github.com/p4ccu/bili-bak/internal/storage"
 	"github.com/p4ccu/bili-bak/web"
 )
 
@@ -18,9 +22,10 @@ type RouterDeps struct {
 	Cfg        *config.Config
 	Logger     *logger.Logger
 	Tickets    *TicketManager
-	APIHandler http.Handler // 挂载于 /api 与 /api/*（受登录门禁保护）
-	AuthRoutes http.Handler // 挂载于 /auth 与 /auth/*（免登录门禁）
-	WebsiteID  string       // 非空时注入 umami（调用方需已结合 usage_analytics_enabled == "on"）
+	DB         *storage.DBManager // 主/评论库连接池（注入后 NewRouter 自动装配 45 条 API 路由）
+	APIHandler http.Handler       // 可选外部 API 处理器；优先于 DB 自动装配
+	AuthRoutes http.Handler       // 可选外部 Auth 处理器；优先于内置 8 条 Auth 路由
+	WebsiteID  string             // 非空时注入 umami（调用方需已结合 usage_analytics_enabled == "on"）
 }
 
 // NewRouter 组装 HTTP 路由骨架：
@@ -38,7 +43,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	cfg := deps.Cfg
 	base := cfg.BasePath()
-	auth := NewAuth(cfg, deps.Tickets)
+	tickets := deps.Tickets
+	if tickets == nil {
+		tickets = NewTicketManager(cfg.AppKey)
+	}
+	auth := NewAuth(cfg, tickets)
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
@@ -61,20 +70,44 @@ func NewRouter(deps RouterDeps) http.Handler {
 	r.Get("/up", health)
 	r.Head("/up", health)
 
-	storage := NewStorageHandler(cfg.StoragePublicPath, base)
-	r.Handle("/storage", storage)
-	r.Handle("/storage/*", storage)
+	staticHandler := NewStorageHandler(cfg.StoragePublicPath, base)
+	r.Handle("/storage", staticHandler)
+	r.Handle("/storage/*", staticHandler)
 
 	authRoutes := deps.AuthRoutes
+	var localAuth *AuthRoutesHandler
 	if authRoutes == nil {
-		authRoutes = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			http.NotFound(w, r)
+		localAuth = NewAuthRoutesHandler(AuthRoutesDeps{
+			Config: cfg, Tickets: tickets, Logger: deps.Logger,
 		})
+		ar := chi.NewRouter()
+		localAuth.Register(ar)
+		authRoutes = ar
 	}
 	r.Handle("/auth", authRoutes)
 	r.Handle("/auth/*", authRoutes)
 
 	apiRoutes := deps.APIHandler
+	if apiRoutes == nil {
+		db := deps.DB
+		if db == nil && strings.TrimSpace(cfg.DBPath) != "" {
+			if _, err := os.Stat(cfg.DBPath); err == nil {
+				if opened, err := storage.NewDBManager(storage.DBConfig{
+					MainPath: cfg.DBPath, CommentsPath: cfg.CommentsDBPath, MarkerPath: cfg.CommentsDBMarker,
+				}); err == nil {
+					db = opened
+				}
+			}
+		}
+		if db != nil {
+			initCtx, cancelInit := context.WithTimeout(context.Background(), 5*time.Second)
+			if err := db.EnsureOperationalTables(initCtx); err != nil && deps.Logger != nil {
+				deps.Logger.Warn("初始化 Go 运维表失败", "error", err)
+			}
+			cancelInit()
+			apiRoutes = buildAPIRouter(cfg, db, deps.Logger)
+		}
+	}
 	if apiRoutes == nil {
 		apiRoutes = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			WriteJSON(w, http.StatusNotFound, map[string]string{"message": "Not Found"})
@@ -86,16 +119,55 @@ func NewRouter(deps RouterDeps) http.Handler {
 
 	spa := web.NewSPAHandler(web.Options{BasePath: base, WebsiteID: deps.WebsiteID})
 	gatedSPA := auth.Gate(spa)
+	spaRoot := gatedSPA
+	if localAuth != nil {
+		spaRoot = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/" && r.URL.Query().Get("local") == "true" {
+				localAuth.RenderLocalLoginPage(w, r)
+				return
+			}
+			gatedSPA.ServeHTTP(w, r)
+		})
+	}
 	postRedirect := auth.Gate(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		target := base + "/" + strings.TrimLeft(r.URL.Path, "/")
 		http.Redirect(w, r, target, http.StatusFound)
 	}))
-	r.Get("/", gatedSPA.ServeHTTP)
-	r.Head("/", gatedSPA.ServeHTTP)
+	r.Get("/", spaRoot.ServeHTTP)
+	r.Head("/", spaRoot.ServeHTTP)
 	r.Post("/", postRedirect.ServeHTTP)
-	r.Get("/*", gatedSPA.ServeHTTP)
-	r.Head("/*", gatedSPA.ServeHTTP)
+	r.Get("/*", spaRoot.ServeHTTP)
+	r.Head("/*", spaRoot.ServeHTTP)
 	r.Post("/*", postRedirect.ServeHTTP)
+
+	return r
+}
+
+// buildAPIRouter 统一装配 4 组共 45 条有效 API 路由（收藏夹/视频/评论弹幕/系统工具）。
+func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logger) chi.Router {
+	r := chi.NewRouter()
+
+	if favSvc, err := service.NewFavSubService(service.FavSubServiceDeps{
+		DB: db, StoragePublicRoot: cfg.StoragePublicPath, BasePath: cfg.BasePath(),
+	}); err == nil {
+		NewFavSubHandler(FavSubHandlerDeps{
+			Service: favSvc, SettingReadOnly: settingReadOnlyEnabled(),
+		}).RegisterRoutes(r)
+	}
+
+	videoSvc := service.NewVideoService(service.VideoServiceDeps{
+		DB: db, StoragePublicPath: cfg.StoragePublicPath, DanmakuPath: cfg.DanmakuPath,
+		BasePath: cfg.BasePath(), ReadOnly: settingReadOnlyEnabled(),
+	})
+	NewVideoHandler(videoSvc).Register(r)
+
+	NewCommentDanmakuHandler(CommentDanmakuDeps{
+		DB: db, Config: cfg, Logger: log,
+	}).Register(r)
+
+	NewSystemToolsHandler(SystemToolsDeps{
+		DB: db, Config: cfg, Logger: log,
+	}).Register(r)
 
 	return r
 }

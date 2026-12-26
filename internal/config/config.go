@@ -17,6 +17,7 @@ type Config struct {
 	Port        string
 	AppKey      string
 	AppTimezone string
+	AppVersion  string
 
 	DBPath           string
 	CommentsDBPath   string
@@ -81,6 +82,7 @@ func Load() (*Config, error) {
 		Port:             envTrimmed("PORT", "8081"),
 		AppKey:           os.Getenv("APP_KEY"),
 		AppTimezone:      envTrimmed("APP_TIMEZONE", "Asia/Shanghai"),
+		AppVersion:       envTrimmed("APP_VERSION", "1.0.0"),
 		DBPath:           dbPath,
 		CommentsDBPath:   envTrimmed("COMMENTS_DB_DATABASE", filepath.Join(dbDir, "comments.sqlite")),
 		CommentsDBMarker: envTrimmed("COMMENTS_DB_MARKER", filepath.Join(dbDir, "comments-db-split.json")),

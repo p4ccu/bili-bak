@@ -1,0 +1,496 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/p4ccu/bili-bak/internal/config"
+	"github.com/p4ccu/bili-bak/internal/logger"
+	"github.com/p4ccu/bili-bak/internal/storage"
+)
+
+// ErrUnknownCommand 表示运维工具箱收到未知命令。
+var ErrUnknownCommand = errors.New("未知命令")
+
+// ErrLogFileNotFound 表示日志文件不存在或 type 非法。
+var ErrLogFileNotFound = errors.New("日志文件不存在")
+
+// SystemServiceDeps 是系统设置/信息/运维服务的依赖。
+type SystemServiceDeps struct {
+	DB            *storage.DBManager
+	Config        *config.Config
+	Logger        *logger.Logger
+	SystemRepo    *storage.SystemRepo
+	SettingsRepo  *storage.SettingsRepo
+	DownloadRepo  *storage.DownloadQueueRepo
+	HTTPClient    *http.Client
+	Now           func() time.Time
+	StorageRoot   string
+	StoragePublic string
+}
+
+// SystemService 提供设置、定时任务、系统信息、Cookie、日志与维护工具箱业务。
+type SystemService struct {
+	db           *storage.DBManager
+	cfg          *config.Config
+	log          *logger.Logger
+	repo         *storage.SystemRepo
+	settings     *storage.SettingsRepo
+	downloadRepo *storage.DownloadQueueRepo
+	httpClient   *http.Client
+	now          func() time.Time
+	storageRoot  string
+	storagePub   string
+	basePath     string
+}
+
+// NewSystemService 构造系统服务。
+func NewSystemService(deps SystemServiceDeps) *SystemService {
+	now := deps.Now
+	if now == nil {
+		now = time.Now
+	}
+	cfg := deps.Config
+	if cfg == nil {
+		cfg = &config.Config{}
+	}
+	repo := deps.SystemRepo
+	if repo == nil && deps.DB != nil {
+		repo = storage.NewSystemRepo(deps.DB)
+	}
+	settings := deps.SettingsRepo
+	if settings == nil && deps.DB != nil {
+		settings = storage.NewSettingsRepo(deps.DB)
+	}
+	downloadRepo := deps.DownloadRepo
+	if downloadRepo == nil && deps.DB != nil {
+		downloadRepo = storage.NewDownloadQueueRepo(deps.DB)
+	}
+	storageRoot := strings.TrimSpace(deps.StorageRoot)
+	if storageRoot == "" {
+		storageRoot = "storage"
+		if appPath := strings.TrimSpace(cfg.StorageAppPath); appPath != "" {
+			storageRoot = filepath.Dir(filepath.Clean(appPath))
+		} else if pub := strings.TrimSpace(cfg.StoragePublicPath); pub != "" {
+			clean := filepath.Clean(pub)
+			if filepath.Base(clean) == "public" && filepath.Base(filepath.Dir(clean)) == "app" {
+				storageRoot = filepath.Dir(filepath.Dir(clean))
+			}
+		}
+	}
+	pub := strings.TrimSpace(deps.StoragePublic)
+	if pub == "" {
+		pub = strings.TrimSpace(cfg.StoragePublicPath)
+	}
+	if pub == "" {
+		pub = filepath.Join(storageRoot, "app", "public")
+	}
+	client := deps.HTTPClient
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	return &SystemService{
+		db:           deps.DB,
+		cfg:          cfg,
+		log:          deps.Logger,
+		repo:         repo,
+		settings:     settings,
+		downloadRepo: downloadRepo,
+		httpClient:   client,
+		now:          now,
+		storageRoot:  storageRoot,
+		storagePub:   pub,
+		basePath:     cfg.BasePath(),
+	}
+}
+
+// ScheduledTaskDefault 是任务默认值。
+type ScheduledTaskDefault struct {
+	Frequency string `json:"frequency"`
+	Time      string `json:"time"`
+}
+
+// ScheduledTaskCurrent 是任务当前生效值。
+type ScheduledTaskCurrent struct {
+	Enabled   bool   `json:"enabled"`
+	Frequency string `json:"frequency"`
+	Time      string `json:"time"`
+}
+
+// ScheduledTaskJSON 是 /api/system/scheduled-tasks 的 tasks 元素。
+type ScheduledTaskJSON struct {
+	Key         string               `json:"key"`
+	Name        string               `json:"name"`
+	Description string               `json:"description"`
+	Default     ScheduledTaskDefault `json:"default"`
+	Current     ScheduledTaskCurrent `json:"current"`
+}
+
+// ScheduledTasksResponse 是 GET /api/system/scheduled-tasks 响应。
+type ScheduledTasksResponse struct {
+	Frequencies []string            `json:"frequencies"`
+	Tasks       []ScheduledTaskJSON `json:"tasks"`
+}
+
+type scheduledTaskDef struct {
+	Key              string
+	Name             string
+	Description      string
+	DefaultFrequency string
+	DefaultTime      string
+}
+
+var scheduleFrequencyNames = []string{
+	"everyMinute", "everyFiveMinutes", "everyTenMinutes", "everyThirtyMinutes",
+	"hourly", "daily", "weekly",
+}
+
+var scheduleFrequencySet = func() map[string]struct{} {
+	m := make(map[string]struct{}, len(scheduleFrequencyNames))
+	for _, f := range scheduleFrequencyNames {
+		m[f] = struct{}{}
+	}
+	return m
+}()
+
+var scheduledTaskDefs = []scheduledTaskDef{
+	{"update_fav", "收藏夹同步", "定时同步收藏夹基础信息与封面", "everyTenMinutes", ""},
+	{"update_fav_videos", "收藏视频增量更新", "按页增量同步收藏夹视频", "everyTenMinutes", ""},
+	{"update_fav_videos_all", "收藏视频全量同步", "全量同步全部收藏夹视频分页", "daily", "04:00"},
+	{"fix_invalid_fav_videos", "失效视频修复", "修复收藏视频中的失效记录", "daily", "04:00"},
+	{"comments_download", "评论批量下载", "按“评论下载设置”批量下载/增量刷新视频评论，任务错峰投递避免堆积", "daily", "03:00"},
+	{"video_stats", "播放量更新", "自动更新视频播放量等统计信息", "daily", "05:00"},
+	{"update_subscription", "订阅更新", "同步订阅 UP/合集/系列更新", "everyTenMinutes", ""},
+	{"download_queue", "下载队列处理", "调度 download_queue 下载任务", "everyMinute", ""},
+	{"human_readable_names", "可读文件名", "整理 Emby 目录硬链接文件名", "daily", "06:00"},
+	{"cover_scan", "封面扫描", "扫描本地缺失封面并下载", "hourly", ""},
+	{"no_parts_valid", "无效视频清理", "检查无有效分 P 的视频状态", "hourly", ""},
+	{"freeze_fix", "冻结状态修复", "修复视频冻结状态", "daily", "00:00"},
+	{"system_stats", "系统统计", "计算系统用量指标缓存", "daily", "06:00"},
+	{"rotate_system_logs", "日志瘦身", "日志超过 50MB 时保留末 5000 行", "daily", "03:30"},
+	{"database_analyze", "数据库统计更新", "执行 SQLite ANALYZE", "daily", "03:40"},
+	{"database_vacuum", "数据库空间回收", "执行 SQLite VACUUM", "weekly", "05:45"},
+	{"horizon_snapshot", "队列监控快照", "记录队列监控快照", "everyMinute", ""},
+	{"stats_send", "使用统计上报", "usage_analytics_enabled=on 时上报使用统计", "daily", "00:00"},
+}
+
+var scheduleTimePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+// GetScheduledTasks 返回 18 项定时任务注册表与当前生效配置。
+func (s *SystemService) GetScheduledTasks(ctx context.Context) (*ScheduledTasksResponse, error) {
+	configured := map[string]any{}
+	if s.settings != nil {
+		if v, ok, err := s.settings.Get(ctx, storage.SettingScheduledTasks); err == nil && ok {
+			if m, okMap := v.(map[string]any); okMap {
+				configured = m
+			}
+		}
+	}
+	tasks := make([]ScheduledTaskJSON, 0, len(scheduledTaskDefs))
+	for _, def := range scheduledTaskDefs {
+		current := ScheduledTaskCurrent{
+			Enabled:   true,
+			Frequency: def.DefaultFrequency,
+			Time:      def.DefaultTime,
+		}
+		if raw, ok := configured[def.Key]; ok {
+			if entry, okMap := raw.(map[string]any); okMap {
+				if v, has := entry["enabled"]; has {
+					current.Enabled = phpTruthyValue(v)
+				}
+				if v, has := entry["frequency"]; has {
+					if f, okStr := v.(string); okStr {
+						if _, valid := scheduleFrequencySet[f]; valid {
+							current.Frequency = f
+						}
+					}
+				}
+				if v, has := entry["time"]; has {
+					if t, okStr := v.(string); okStr && scheduleTimePattern.MatchString(t) {
+						current.Time = t
+					}
+				}
+			}
+		}
+		if current.Time == "" {
+			current.Time = "00:00"
+		}
+		tasks = append(tasks, ScheduledTaskJSON{
+			Key:         def.Key,
+			Name:        def.Name,
+			Description: def.Description,
+			Default:     ScheduledTaskDefault{Frequency: def.DefaultFrequency, Time: def.DefaultTime},
+			Current:     current,
+		})
+	}
+	return &ScheduledTasksResponse{
+		Frequencies: append([]string{}, scheduleFrequencyNames...),
+		Tasks:       tasks,
+	}, nil
+}
+
+func phpTruthyValue(v any) bool {
+	switch x := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case string:
+		return x != "" && x != "0"
+	case float64:
+		return x != 0
+	case int:
+		return x != 0
+	case int64:
+		return x != 0
+	case []any:
+		return len(x) > 0
+	case map[string]any:
+		return len(x) > 0
+	default:
+		return true
+	}
+}
+
+// DatabaseUsageJSON 是 system/info 的 database_usage 对象。
+type DatabaseUsageJSON struct {
+	FavoriteLists int64  `json:"favorite_lists"`
+	Videos        int64  `json:"videos"`
+	VideoParts    int64  `json:"video_parts"`
+	Danmaku       int64  `json:"danmaku"`
+	Comments      int64  `json:"comments"`
+	Emotes        int64  `json:"emotes"`
+	DbSize        string `json:"db_size"`
+}
+
+// MediaUsageJSON 是 system/info 的 media_usage 对象。
+type MediaUsageJSON struct {
+	VideosSize string `json:"videos_size"`
+	ImagesSize string `json:"images_size"`
+}
+
+// SystemInfoResponse 是 GET /api/system/info 响应。
+type SystemInfoResponse struct {
+	AppVersion      string            `json:"app_version"`
+	PHPVersion      string            `json:"php_version"`
+	PHPSAPI         string            `json:"php_sapi"`
+	PHPCliVersion   string            `json:"php_cli_version"`
+	LaravelVersion  string            `json:"laravel_version"`
+	DatabaseVersion string            `json:"database_version"`
+	Timezone        string            `json:"timezone"`
+	TimeNow         string            `json:"time_now"`
+	DatabaseUsage   DatabaseUsageJSON `json:"database_usage"`
+	MediaUsage      MediaUsageJSON    `json:"media_usage"`
+}
+
+func formatSystemBytes(bytes int64) string {
+	if bytes <= 0 {
+		return "0 B"
+	}
+	units := []string{"B", "KB", "MB", "GB", "TB", "PB"}
+	idx := 0
+	v := float64(bytes)
+	for v >= 1024 && idx < len(units)-1 {
+		v /= 1024
+		idx++
+	}
+	rounded := float64(int64(v*100+0.5)) / 100
+	return strconv.FormatFloat(rounded, 'f', -1, 64) + " " + units[idx]
+}
+
+// GetSystemInfo 返回系统信息与用量指标（计数实时按双库路由统计，媒体大小走缓存/目录统计）。
+func (s *SystemService) GetSystemInfo(ctx context.Context) (*SystemInfoResponse, error) {
+	if s.repo == nil {
+		return nil, errors.New("service: system repo 未初始化")
+	}
+	counts, err := s.repo.Counts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dbVersion, _ := s.repo.SQLiteVersion(ctx)
+	dbSize, ok := s.repo.LiveDatabaseSize(ctx)
+	if !ok {
+		dbSize, _, _ = s.repo.ReadCacheInt64(ctx, "stat_db_size")
+	}
+	videosSize := s.cachedMediaSize(ctx, "stat_videos_size", filepath.Join(s.storagePub, "videos"))
+	imagesSize := s.cachedMediaSize(ctx, "stat_images_size", filepath.Join(s.storagePub, "images"))
+
+	appVersion := strings.TrimSpace(s.cfg.AppVersion)
+	if appVersion == "" {
+		appVersion = "1.0.0"
+	}
+	tz := strings.TrimSpace(s.cfg.AppTimezone)
+	if tz == "" {
+		tz = "Asia/Shanghai"
+	}
+	loc := storage.DefaultLocation()
+	if l, err := time.LoadLocation(tz); err == nil {
+		loc = l
+	}
+	return &SystemInfoResponse{
+		AppVersion:      appVersion,
+		PHPVersion:      runtime.Version(),
+		PHPSAPI:         "go",
+		PHPCliVersion:   runtime.Version(),
+		LaravelVersion:  "11.x",
+		DatabaseVersion: dbVersion,
+		Timezone:        tz,
+		TimeNow:         s.now().In(loc).Format("2006-01-02 15:04:05"),
+		DatabaseUsage: DatabaseUsageJSON{
+			FavoriteLists: counts.FavoriteLists,
+			Videos:        counts.Videos,
+			VideoParts:    counts.VideoParts,
+			Danmaku:       counts.Danmaku,
+			Comments:      counts.Comments,
+			Emotes:        counts.Emotes,
+			DbSize:        formatSystemBytes(dbSize),
+		},
+		MediaUsage: MediaUsageJSON{
+			VideosSize: formatSystemBytes(videosSize),
+			ImagesSize: formatSystemBytes(imagesSize),
+		},
+	}, nil
+}
+
+func dirSizeBytes(ctx context.Context, dir string) int64 {
+	info, err := os.Stat(dir)
+	if err != nil || !info.IsDir() {
+		return 0
+	}
+	var total int64
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		default:
+		}
+		if d.IsDir() {
+			return nil
+		}
+		if fi, err := d.Info(); err == nil && fi.Mode().IsRegular() {
+			total += fi.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+func (s *SystemService) cachedMediaSize(ctx context.Context, cacheKey, dir string) int64 {
+	if s.repo != nil {
+		if v, ok, err := s.repo.ReadCacheInt64(ctx, cacheKey); err == nil && ok {
+			return v
+		}
+	}
+	size := dirSizeBytes(ctx, dir)
+	if s.repo != nil {
+		_ = s.repo.WriteCacheInt64(ctx, cacheKey, size)
+	}
+	return size
+}
+
+// CalcSystemStats 同步重算系统统计缓存（供 calc-stats 运维命令使用）。
+func (s *SystemService) CalcSystemStats(ctx context.Context) error {
+	if s.repo == nil {
+		return errors.New("service: system repo 未初始化")
+	}
+	counts, err := s.repo.Counts(ctx)
+	if err != nil {
+		return err
+	}
+	values := map[string]int64{
+		"stat_favorite_lists": counts.FavoriteLists,
+		"stat_videos":         counts.Videos,
+		"stat_video_parts":    counts.VideoParts,
+		"stat_danmaku":        counts.Danmaku,
+		"stat_comments":       counts.Comments,
+		"stat_emotes":         counts.Emotes,
+		"stat_videos_size":    dirSizeBytes(ctx, filepath.Join(s.storagePub, "videos")),
+		"stat_images_size":    dirSizeBytes(ctx, filepath.Join(s.storagePub, "images")),
+	}
+	if dbSize, ok := s.repo.LiveDatabaseSize(ctx); ok {
+		values["stat_db_size"] = dbSize
+	}
+	for k, v := range values {
+		if err := s.repo.WriteCacheInt64(ctx, k, v); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CookieContent 返回 cookies_content 的 JSON 二次解码文本。
+func (s *SystemService) CookieContent(ctx context.Context) (string, bool, error) {
+	if s.settings == nil {
+		return "", false, errors.New("service: settings repo 未初始化")
+	}
+	return s.settings.GetCookiesContent(ctx)
+}
+
+// CookieExists 判断 cookies_content 是否非空。
+func (s *SystemService) CookieExists(ctx context.Context) (bool, error) {
+	content, ok, err := s.CookieContent(ctx)
+	if err != nil || !ok {
+		return false, err
+	}
+	return strings.TrimSpace(content) != "", nil
+}
+
+// SaveCookieContent 以 JSON 字符串写入 cookies_content（强制 json.Marshal）。
+func (s *SystemService) SaveCookieContent(ctx context.Context, content string) error {
+	if s.settings == nil {
+		return errors.New("service: settings repo 未初始化")
+	}
+	return s.settings.UpsertPartial(ctx, map[string]any{
+		string(storage.SettingCookiesContent): content,
+	})
+}
+
+// EnqueueUpdateFavList 在 Cookie 上传有效后入队收藏夹同步任务。
+func (s *SystemService) EnqueueUpdateFavList(ctx context.Context) error {
+	if s.repo == nil {
+		return errors.New("service: system repo 未初始化")
+	}
+	return s.repo.EnqueueJob(ctx, "default", "update_fav_list", map[string]any{}, 3)
+}
+
+// Settings 返回设置仓库（供 API 层校验后写入）。
+func (s *SystemService) Settings() *storage.SettingsRepo { return s.settings }
+
+// Logger 返回进程日志器。
+func (s *SystemService) Logger() *logger.Logger { return s.log }
+
+// GetSettings 返回 22 个预设键与 DB 真值合并结果。
+func (s *SystemService) GetSettings(ctx context.Context) (map[string]any, error) {
+	if s.settings == nil {
+		return nil, errors.New("service: settings repo 未初始化")
+	}
+	return s.settings.GetAllPresets(ctx)
+}
+
+// SaveSettings 仅 upsert values 中出现的键（调用方负责校验）。
+func (s *SystemService) SaveSettings(ctx context.Context, values map[string]any) error {
+	if s.settings == nil {
+		return errors.New("service: settings repo 未初始化")
+	}
+	return s.settings.UpsertPartial(ctx, values)
+}
+
+// GetSettingString 读取 JSON 字符串设置；missing 时返回 ok=false。
+func (s *SystemService) GetSettingString(ctx context.Context, key storage.SettingKey) (string, bool, error) {
+	if s.settings == nil {
+		return "", false, errors.New("service: settings repo 未初始化")
+	}
+	return s.settings.GetString(ctx, key)
+}

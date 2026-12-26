@@ -60,6 +60,14 @@ func (l *Logger) Slog() *slog.Logger { return l.log }
 // Snapshot 返回环形缓冲中按时间正序排列的当前日志副本。
 func (l *Logger) Snapshot() []Entry { return l.hub.snapshot() }
 
+// Clear 清空环形缓冲（不清订阅者）；用于维护工具清空日志。
+func (l *Logger) Clear() {
+	l.hub.mu.Lock()
+	l.hub.size = 0
+	l.hub.next = 0
+	l.hub.mu.Unlock()
+}
+
 // Subscribe 订阅后续日志。ctx 取消或调用返回的取消函数都会退订并关闭通道。
 func (l *Logger) Subscribe(ctx context.Context) (<-chan Entry, func()) {
 	if ctx == nil {
