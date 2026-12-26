@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/config"
@@ -34,8 +36,11 @@ type SystemServiceDeps struct {
 	DownloadRepo  *storage.DownloadQueueRepo
 	HTTPClient    *http.Client
 	Now           func() time.Time
+	Context       context.Context // 进程生命周期上下文（取消时中止后台扫盘）
 	StorageRoot   string
 	StoragePublic string
+	MediaCacheTTL time.Duration                                        // 媒体目录大小缓存 TTL，默认 1h
+	DirSizeFunc   func(ctx context.Context, dir string) (int64, error) // 可注入测试
 }
 
 // SystemService 提供设置、定时任务、系统信息、Cookie、日志与维护工具箱业务。
@@ -51,6 +56,13 @@ type SystemService struct {
 	storageRoot  string
 	storagePub   string
 	basePath     string
+
+	lifecycleCtx  context.Context
+	mediaCacheTTL time.Duration
+	dirSizeFn     func(ctx context.Context, dir string) (int64, error)
+	scanMu        sync.Mutex
+	scanRunning   atomic.Bool
+	scanWG        sync.WaitGroup
 }
 
 // NewSystemService 构造系统服务。
@@ -98,18 +110,33 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 	if client == nil {
 		client = &http.Client{Timeout: 10 * time.Second}
 	}
+	lifecycle := deps.Context
+	if lifecycle == nil {
+		lifecycle = context.Background()
+	}
+	ttl := deps.MediaCacheTTL
+	if ttl <= 0 {
+		ttl = time.Hour
+	}
+	dirSizeFn := deps.DirSizeFunc
+	if dirSizeFn == nil {
+		dirSizeFn = measureDirSize
+	}
 	return &SystemService{
-		db:           deps.DB,
-		cfg:          cfg,
-		log:          deps.Logger,
-		repo:         repo,
-		settings:     settings,
-		downloadRepo: downloadRepo,
-		httpClient:   client,
-		now:          now,
-		storageRoot:  storageRoot,
-		storagePub:   pub,
-		basePath:     cfg.BasePath(),
+		db:            deps.DB,
+		cfg:           cfg,
+		log:           deps.Logger,
+		repo:          repo,
+		settings:      settings,
+		downloadRepo:  downloadRepo,
+		httpClient:    client,
+		now:           now,
+		storageRoot:   storageRoot,
+		storagePub:    pub,
+		basePath:      cfg.BasePath(),
+		lifecycleCtx:  lifecycle,
+		mediaCacheTTL: ttl,
+		dirSizeFn:     dirSizeFn,
 	}
 }
 
@@ -167,7 +194,7 @@ var scheduledTaskDefs = []scheduledTaskDef{
 	{"update_fav_videos", "收藏视频增量更新", "按页增量同步收藏夹视频", "everyTenMinutes", ""},
 	{"update_fav_videos_all", "收藏视频全量同步", "全量同步全部收藏夹视频分页", "daily", "04:00"},
 	{"fix_invalid_fav_videos", "失效视频修复", "修复收藏视频中的失效记录", "daily", "04:00"},
-	{"comments_download", "评论批量下载", "按“评论下载设置”批量下载/增量刷新视频评论，任务错峰投递避免堆积", "daily", "03:00"},
+	{"comments_download", "评论批量下载", "按\"评论下载设置\"批量下载/增量刷新视频评论，任务错峰投递避免堆积", "daily", "03:00"},
 	{"video_stats", "播放量更新", "自动更新视频播放量等统计信息", "daily", "05:00"},
 	{"update_subscription", "订阅更新", "同步订阅 UP/合集/系列更新", "everyTenMinutes", ""},
 	{"download_queue", "下载队列处理", "调度 download_queue 下载任务", "everyMinute", ""},
@@ -307,7 +334,7 @@ func formatSystemBytes(bytes int64) string {
 	return strconv.FormatFloat(rounded, 'f', -1, 64) + " " + units[idx]
 }
 
-// GetSystemInfo 返回系统信息与用量指标（计数实时按双库路由统计，媒体大小走缓存/目录统计）。
+// GetSystemInfo 返回系统信息与用量指标（计数实时按双库路由统计，媒体大小仅读 go_cache，缺失时后台异步扫描）。
 func (s *SystemService) GetSystemInfo(ctx context.Context) (*SystemInfoResponse, error) {
 	if s.repo == nil {
 		return nil, errors.New("service: system repo 未初始化")
@@ -321,8 +348,11 @@ func (s *SystemService) GetSystemInfo(ctx context.Context) (*SystemInfoResponse,
 	if !ok {
 		dbSize, _, _ = s.repo.ReadCacheInt64(ctx, "stat_db_size")
 	}
-	videosSize := s.cachedMediaSize(ctx, "stat_videos_size", filepath.Join(s.storagePub, "videos"))
-	imagesSize := s.cachedMediaSize(ctx, "stat_images_size", filepath.Join(s.storagePub, "images"))
+	videosSize, videosCached := s.readCachedMediaSize(ctx, "stat_videos_size")
+	imagesSize, imagesCached := s.readCachedMediaSize(ctx, "stat_images_size")
+	if !videosCached || !imagesCached {
+		s.triggerMediaScan()
+	}
 
 	appVersion := strings.TrimSpace(s.cfg.AppVersion)
 	if appVersion == "" {
@@ -361,20 +391,30 @@ func (s *SystemService) GetSystemInfo(ctx context.Context) (*SystemInfoResponse,
 	}, nil
 }
 
-func dirSizeBytes(ctx context.Context, dir string) int64 {
+func measureDirSize(ctx context.Context, dir string) (int64, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, err
+	}
 	info, err := os.Stat(dir)
-	if err != nil || !info.IsDir() {
-		return 0
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return 0, nil
+		}
+		return 0, err
+	}
+	if !info.IsDir() {
+		return 0, nil
 	}
 	var total int64
-	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, walkErr error) error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		if walkErr != nil {
 			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
 		}
 		if d.IsDir() {
 			return nil
@@ -384,23 +424,99 @@ func dirSizeBytes(ctx context.Context, dir string) int64 {
 		}
 		return nil
 	})
-	return total
+	if err != nil {
+		return 0, err
+	}
+	return total, nil
 }
 
-func (s *SystemService) cachedMediaSize(ctx context.Context, cacheKey, dir string) int64 {
-	if s.repo != nil {
-		if v, ok, err := s.repo.ReadCacheInt64(ctx, cacheKey); err == nil && ok {
-			return v
+// readCachedMediaSize 仅读取 go_cache 中未过期的媒体目录大小（不触发同步扫盘）。
+func (s *SystemService) readCachedMediaSize(ctx context.Context, cacheKey string) (int64, bool) {
+	if s.repo == nil {
+		return 0, false
+	}
+	v, ok, err := s.repo.ReadCacheInt64(ctx, cacheKey)
+	if err != nil || !ok {
+		return 0, false
+	}
+	return v, true
+}
+
+// triggerMediaScan 启动带 CAS 防重入保护的后台媒体目录扫描（同一时刻最多一个 goroutine）。
+func (s *SystemService) triggerMediaScan() {
+	if s.repo == nil || s.dirSizeFn == nil {
+		return
+	}
+	if !s.scanRunning.CompareAndSwap(false, true) {
+		return
+	}
+	s.scanWG.Add(1)
+	go func() {
+		defer s.scanRunning.Store(false)
+		defer s.scanWG.Done()
+		s.scanMu.Lock()
+		defer s.scanMu.Unlock()
+		ctx := s.lifecycleCtx
+		if ctx == nil {
+			ctx = context.Background()
 		}
-	}
-	size := dirSizeBytes(ctx, dir)
-	if s.repo != nil {
-		_ = s.repo.WriteCacheInt64(ctx, cacheKey, size)
-	}
-	return size
+		if ctx.Err() != nil {
+			return
+		}
+		_ = s.RefreshMediaSizes(ctx)
+	}()
 }
 
-// CalcSystemStats 同步重算系统统计缓存（供 calc-stats 运维命令使用）。
+// WaitBackgroundScan 等待当前后台扫盘 goroutine 结束（测试/优雅停机辅助，受 ctx 限制）。
+func (s *SystemService) WaitBackgroundScan(ctx context.Context) error {
+	done := make(chan struct{})
+	go func() {
+		s.scanWG.Wait()
+		close(done)
+	}()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// RefreshMediaSizes 同步计算 videos/images 目录字节数并写入带 TTL 的 go_cache（供后台扫描与 Phase 3 定时任务使用）。
+func (s *SystemService) RefreshMediaSizes(ctx context.Context) error {
+	if s.repo == nil {
+		return errors.New("service: system repo 未初始化")
+	}
+	if s.dirSizeFn == nil {
+		return errors.New("service: dirSizeFn 未初始化")
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	videos, err := s.dirSizeFn(ctx, filepath.Join(s.storagePub, "videos"))
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.repo.WriteCacheInt64WithTTL(ctx, "stat_videos_size", videos, s.mediaCacheTTL); err != nil {
+		return err
+	}
+	images, err := s.dirSizeFn(ctx, filepath.Join(s.storagePub, "images"))
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return s.repo.WriteCacheInt64WithTTL(ctx, "stat_images_size", images, s.mediaCacheTTL)
+}
+
+// CalcSystemStats 同步重算数据库计数缓存，并触发后台媒体目录大小刷新（不阻塞 HTTP 线程）。
 func (s *SystemService) CalcSystemStats(ctx context.Context) error {
 	if s.repo == nil {
 		return errors.New("service: system repo 未初始化")
@@ -416,8 +532,6 @@ func (s *SystemService) CalcSystemStats(ctx context.Context) error {
 		"stat_danmaku":        counts.Danmaku,
 		"stat_comments":       counts.Comments,
 		"stat_emotes":         counts.Emotes,
-		"stat_videos_size":    dirSizeBytes(ctx, filepath.Join(s.storagePub, "videos")),
-		"stat_images_size":    dirSizeBytes(ctx, filepath.Join(s.storagePub, "images")),
 	}
 	if dbSize, ok := s.repo.LiveDatabaseSize(ctx); ok {
 		values["stat_db_size"] = dbSize
@@ -427,6 +541,7 @@ func (s *SystemService) CalcSystemStats(ctx context.Context) error {
 			return err
 		}
 	}
+	s.triggerMediaScan()
 	return nil
 }
 

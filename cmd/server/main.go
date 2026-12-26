@@ -85,6 +85,7 @@ func run() error {
 		Tickets:   api.NewTicketManager(cfg.AppKey),
 		DB:        db,
 		WebsiteID: websiteID,
+		Context:   sigCtx,
 	})
 
 	srv := &http.Server{

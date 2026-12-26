@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
@@ -93,7 +94,9 @@ func newSysTestEnv(t *testing.T, mutate func(*config.Config)) *sysTestEnv {
 	}
 	log := logger.New(io.Discard, slog.LevelInfo)
 	tickets := NewTicketManager(cfg.AppKey)
-	router := NewRouter(RouterDeps{Cfg: cfg, Logger: log, Tickets: tickets, DB: db})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	router := NewRouter(RouterDeps{Cfg: cfg, Logger: log, Tickets: tickets, DB: db, Context: ctx})
 	return &sysTestEnv{
 		t: t, dir: dir, cfg: cfg, db: db, logger: log, tickets: tickets, router: router,
 		storageRoot: storageRoot, mainPath: mainPath, commentsPath: commentsPath, markerPath: markerPath,
@@ -150,6 +153,18 @@ func (e *sysTestEnv) queryInt(query string, args ...any) int64 {
 		e.t.Fatalf("query %q: %v", query, err)
 	}
 	return n
+}
+
+func waitForCondition(t *testing.T, timeout time.Duration, fn func() bool) bool {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		if fn() {
+			return true
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return fn()
 }
 
 func (e *sysTestEnv) queryString(query string, args ...any) sql.NullString {

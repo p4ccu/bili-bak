@@ -7,7 +7,7 @@
 | 安全 | security/status 布尔；api-key 首次生成/0600/绝对路径/rotate 旧 key 失效；禁用 404 | 同上 |
 | 密码 | password-login 成功原子改密、当前密码错误 422、长度校验 422 | 同上 |
 | Cookie | exist/status、multipart text/plain 上传、JSON 字符串入库、只读 403 | 同上 |
-| 系统 | system/info 主库计数 + CommentReadDB 评论/表情计数 + 弹幕文件合计 + PRAGMA db_size + 媒体大小 | `internal/api/system_tools_ops_test.go` |
+| 系统 | system/info 主库计数 + CommentReadDB 评论/表情计数 + 弹幕文件合计 + PRAGMA db_size + 媒体大小；冷缓存限时<100ms、后台单次扫盘/1h TTL/取消退出 | `internal/api/system_tools_ops_test.go` |
 | 定时 | scheduled-tasks 7 频率/18 任务/默认值与 DB 当前值回落 | 同上 |
 | 日志 | laravel.log 末 1000 行、未知 type 200 提示、clear 截断/缺失 404、logger 环形缓冲 + SSE | 同上 |
 | 队列统计 | queue-stats go_jobs pending 分组、maintenance metadata 下拉/队列 | 同上 |

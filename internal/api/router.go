@@ -26,6 +26,7 @@ type RouterDeps struct {
 	APIHandler http.Handler       // 可选外部 API 处理器；优先于 DB 自动装配
 	AuthRoutes http.Handler       // 可选外部 Auth 处理器；优先于内置 8 条 Auth 路由
 	WebsiteID  string             // 非空时注入 umami（调用方需已结合 usage_analytics_enabled == "on"）
+	Context    context.Context    // 进程生命周期上下文（取消时中止后台扫盘等异步工作）
 }
 
 // NewRouter 组装 HTTP 路由骨架：
@@ -105,7 +106,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 				deps.Logger.Warn("初始化 Go 运维表失败", "error", err)
 			}
 			cancelInit()
-			apiRoutes = buildAPIRouter(cfg, db, deps.Logger)
+			apiRoutes = buildAPIRouter(cfg, db, deps.Logger, deps.Context)
 		}
 	}
 	if apiRoutes == nil {
@@ -144,7 +145,11 @@ func NewRouter(deps RouterDeps) http.Handler {
 }
 
 // buildAPIRouter 统一装配 4 组共 45 条有效 API 路由（收藏夹/视频/评论弹幕/系统工具）。
-func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logger) chi.Router {
+func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logger, lifecycle ...context.Context) chi.Router {
+	var bgCtx context.Context
+	if len(lifecycle) > 0 {
+		bgCtx = lifecycle[0]
+	}
 	r := chi.NewRouter()
 
 	if favSvc, err := service.NewFavSubService(service.FavSubServiceDeps{
@@ -166,7 +171,7 @@ func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logge
 	}).Register(r)
 
 	NewSystemToolsHandler(SystemToolsDeps{
-		DB: db, Config: cfg, Logger: log,
+		DB: db, Config: cfg, Logger: log, Context: bgCtx,
 	}).Register(r)
 
 	return r

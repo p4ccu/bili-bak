@@ -219,12 +219,22 @@ func (r *SystemRepo) ReadCacheInt64(ctx context.Context, key string) (int64, boo
 
 // WriteCacheInt64 写入 go_cache 整数值（无过期时间）。
 func (r *SystemRepo) WriteCacheInt64(ctx context.Context, key string, value int64) error {
-	now := r.now().In(DefaultLocation()).Format("2006-01-02 15:04:05")
+	return r.WriteCacheInt64WithTTL(ctx, key, value, 0)
+}
+
+// WriteCacheInt64WithTTL 写入 go_cache 整数值并设置过期时间（ttl<=0 表示永不过期）。
+func (r *SystemRepo) WriteCacheInt64WithTTL(ctx context.Context, key string, value int64, ttl time.Duration) error {
+	now := r.now()
+	var expiresAt int64
+	if ttl > 0 {
+		expiresAt = now.Add(ttl).Unix()
+	}
+	ts := now.In(DefaultLocation()).Format("2006-01-02 15:04:05")
 	_, err := r.db.mainWrite.ExecContext(ctx,
 		`INSERT INTO go_cache (key, value, expires_at, created_at, updated_at)
-		 VALUES (?, ?, 0, ?, ?)
-		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = 0, updated_at = excluded.updated_at`,
-		key, []byte(strconv.FormatInt(value, 10)), now, now)
+		 VALUES (?, ?, ?, ?, ?)
+		 ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
+		key, []byte(strconv.FormatInt(value, 10)), expiresAt, ts, ts)
 	if err != nil {
 		return fmt.Errorf("storage: 写入 go_cache %s 失败: %w", key, err)
 	}

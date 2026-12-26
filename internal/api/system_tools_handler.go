@@ -29,6 +29,7 @@ type SystemToolsDeps struct {
 	QueueService  *service.DownloadQueueService
 	Now           func() time.Time
 	HTTPClient    *http.Client
+	Context       context.Context
 	StorageRoot   string
 	StoragePublic string
 }
@@ -91,7 +92,7 @@ func NewSystemToolsHandler(deps SystemToolsDeps) *SystemToolsHandler {
 	if sys == nil {
 		sys = service.NewSystemService(service.SystemServiceDeps{
 			DB: deps.DB, Config: cfg, Logger: deps.Logger, HTTPClient: deps.HTTPClient,
-			Now: now, StorageRoot: deps.StorageRoot, StoragePublic: deps.StoragePublic,
+			Now: now, Context: deps.Context, StorageRoot: deps.StorageRoot, StoragePublic: deps.StoragePublic,
 		})
 	}
 	if deps.DB != nil {

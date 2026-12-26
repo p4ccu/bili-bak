@@ -7,8 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/go-chi/chi/v5"
+
+	"github.com/p4ccu/bili-bak/internal/service"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -40,8 +46,27 @@ func TestSystemInfoCountsAndMediaUsage(t *testing.T) {
 		t.Errorf("db_size = %v", dbUsage["db_size"])
 	}
 	mediaUsage, _ := body["media_usage"].(map[string]any)
-	if mediaUsage["videos_size"] != "1 KB" || mediaUsage["images_size"] != "2 KB" {
-		t.Errorf("media_usage = %v", mediaUsage)
+	// 冷启动只读缓存：首次请求不阻塞扫盘，返回 0 B
+	if mediaUsage["videos_size"] != "0 B" || mediaUsage["images_size"] != "0 B" {
+		t.Errorf("冷启动 media_usage = %v, want 0 B/0 B", mediaUsage)
+	}
+	ok := waitForCondition(t, 2*time.Second, func() bool {
+		r := env.request(http.MethodGet, "/api/system/info", "", "")
+		if r.Code != http.StatusOK {
+			return false
+		}
+		m, _ := r.JSON(t)["media_usage"].(map[string]any)
+		return m["videos_size"] == "1 KB" && m["images_size"] == "2 KB"
+	})
+	if !ok {
+		t.Fatalf("后台异步扫盘未在超时内写入缓存")
+	}
+	var expiresAt int64
+	if err := env.db.MainRead().QueryRow(`SELECT expires_at FROM go_cache WHERE key='stat_videos_size'`).Scan(&expiresAt); err != nil {
+		t.Fatalf("读取媒体缓存 TTL 失败: %v", err)
+	}
+	if expiresAt <= time.Now().Unix()+3500 {
+		t.Errorf("stat_videos_size expires_at = %d, want ~1h TTL", expiresAt)
 	}
 }
 
@@ -172,9 +197,11 @@ func TestQueueStatsMaintenanceAndNotifications(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("calc-stats = %d %s", rec.Code, rec.Body)
 	}
-	sizeCache := env.queryString(`SELECT value FROM go_cache WHERE key = ?`, "stat_videos_size")
-	if sizeCache.String != "1024" {
-		t.Errorf("stat_videos_size cache = %q, want 1024", sizeCache.String)
+	if !waitForCondition(t, 2*time.Second, func() bool {
+		var v string
+		return env.db.MainRead().QueryRow(`SELECT value FROM go_cache WHERE key = ?`, "stat_videos_size").Scan(&v) == nil && v == "1024"
+	}) {
+		t.Fatalf("calc-stats 后台媒体尺寸缓存未写入 1024")
 	}
 
 	rec = env.request(http.MethodPost, "/api/settings/test-mail", "application/json", `{}`)
@@ -206,5 +233,158 @@ func TestQueueStatsMaintenanceAndNotifications(t *testing.T) {
 	tgBody := rec.JSON(t)
 	if tgBody["result"] != true || tgBody["message"] != "Telegram connection test successful" {
 		t.Errorf("test-telegram body = %v", tgBody)
+	}
+}
+
+func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	if _, err := env.db.MainWrite().Exec(`DELETE FROM go_cache WHERE key IN ('stat_videos_size','stat_images_size')`); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var calls atomic.Int32
+	started := make(chan string, 4)
+	release := make(chan struct{})
+	hook := func(hctx context.Context, dir string) (int64, error) {
+		calls.Add(1)
+		started <- dir
+		select {
+		case <-release:
+			return 4096, nil
+		case <-hctx.Done():
+			return 0, hctx.Err()
+		}
+	}
+	svc := service.NewSystemService(service.SystemServiceDeps{
+		DB: env.db, Config: env.cfg, Context: ctx, MediaCacheTTL: time.Hour, DirSizeFunc: hook,
+	})
+	h := NewSystemToolsHandler(SystemToolsDeps{DB: env.db, Config: env.cfg, SystemService: svc})
+	r := chi.NewRouter()
+	h.Register(r)
+
+	const concurrent = 8
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	durations := make([]time.Duration, concurrent)
+	codes := make([]int, concurrent)
+	for i := 0; i < concurrent; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			t0 := time.Now()
+			req := httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			durations[i] = time.Since(t0)
+			codes[i] = rec.Code
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+
+	select {
+	case dir := <-started:
+		if !strings.HasSuffix(dir, "videos") {
+			t.Errorf("首次后台扫描目录 = %q, want videos", dir)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("冷缓存请求未触发后台扫盘")
+	}
+	for i, code := range codes {
+		if code != http.StatusOK {
+			t.Errorf("并发请求#%d = %d, want 200", i, code)
+		}
+	}
+	for i, d := range durations {
+		if d >= 100*time.Millisecond {
+			t.Errorf("并发请求#%d 耗时 %v，应小于 100ms（不可同步扫盘）", i, d)
+		}
+	}
+	time.Sleep(40 * time.Millisecond)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("并发冷缓存请求触发后台扫描调用数 = %d, want 1", got)
+	}
+
+	// 扫描仍被阻塞期间，响应必须为空缓存值 0 B
+	req := httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	resp := &httptestResponse{Code: rec.Code, Header: rec.Header(), Body: rec.Body.Bytes()}
+	coldMedia, _ := resp.JSON(t)["media_usage"].(map[string]any)
+	if coldMedia["videos_size"] != "0 B" || coldMedia["images_size"] != "0 B" {
+		t.Errorf("后台扫描阻塞期间 media_usage = %v, want 0 B/0 B", coldMedia)
+	}
+
+	close(release)
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer waitCancel()
+	if err := svc.WaitBackgroundScan(waitCtx); err != nil {
+		t.Fatalf("等待后台扫盘结束失败: %v", err)
+	}
+	if got := calls.Load(); got != 2 {
+		t.Errorf("单次后台扫描应扫描 videos/images 两个目录，调用数 = %d", got)
+	}
+	for _, key := range []string{"stat_videos_size", "stat_images_size"} {
+		var val string
+		var expiresAt int64
+		if err := env.db.MainRead().QueryRow(`SELECT value, expires_at FROM go_cache WHERE key = ?`, key).Scan(&val, &expiresAt); err != nil {
+			t.Fatalf("读取 %s 缓存失败: %v", key, err)
+		}
+		if val != "4096" {
+			t.Errorf("%s = %q, want 4096", key, val)
+		}
+		if expiresAt <= time.Now().Unix()+3500 {
+			t.Errorf("%s expires_at = %d, want ~1h TTL", key, expiresAt)
+		}
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	resp = &httptestResponse{Code: rec.Code, Header: rec.Header(), Body: rec.Body.Bytes()}
+	warmMedia, _ := resp.JSON(t)["media_usage"].(map[string]any)
+	if warmMedia["videos_size"] != "4 KB" || warmMedia["images_size"] != "4 KB" {
+		t.Errorf("缓存命中 media_usage = %v, want 4 KB/4 KB", warmMedia)
+	}
+
+	// 取消生命周期上下文：后台扫盘应随 ctx 退出且不写入脏缓存
+	if _, err := env.db.MainWrite().Exec(`DELETE FROM go_cache WHERE key IN ('stat_videos_size','stat_images_size')`); err != nil {
+		t.Fatal(err)
+	}
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	scanStarted := make(chan struct{}, 1)
+	svc2 := service.NewSystemService(service.SystemServiceDeps{
+		DB: env.db, Config: env.cfg, Context: ctx2, MediaCacheTTL: time.Hour,
+		DirSizeFunc: func(hctx context.Context, _ string) (int64, error) {
+			select {
+			case scanStarted <- struct{}{}:
+			default:
+			}
+			<-hctx.Done()
+			return 0, hctx.Err()
+		},
+	})
+	if _, err := svc2.GetSystemInfo(context.Background()); err != nil {
+		t.Fatalf("首次 GetSystemInfo: %v", err)
+	}
+	select {
+	case <-scanStarted:
+	case <-time.After(time.Second):
+		t.Fatal("取消测试未启动后台扫盘")
+	}
+	cancel2()
+	waitCtx2, waitCancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer waitCancel2()
+	if err := svc2.WaitBackgroundScan(waitCtx2); err != nil {
+		t.Fatalf("取消后后台扫盘未及时退出: %v", err)
+	}
+	var cnt int
+	if err := env.db.MainRead().QueryRow(`SELECT COUNT(*) FROM go_cache WHERE key IN ('stat_videos_size','stat_images_size')`).Scan(&cnt); err != nil {
+		t.Fatal(err)
+	}
+	if cnt != 0 {
+		t.Errorf("取消后不应写入媒体缓存，剩余 %d 行", cnt)
 	}
 }
