@@ -1,10 +1,79 @@
+# >>> dockerfile-standards:managed >>>
+# ---- 通用（必有）----
 .git
 .gitignore
+.gitattributes
+.github
+.idea
+.vscode
+*.log
+**/*.log
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+__pycache__
+**/__pycache__
+*.py[cod]
+.venv
+venv
+.pytest_cache
+dist
+build
+coverage
+Dockerfile*
+docker-compose*.yml
+.dockerignore
+README.md
+LICENSE
+# ---- Python ----
+**/*.egg-info
+.mypy_cache
+.ruff_cache
+# ---- Node / Vue ----
+.npm
+.pnpm-store
+.next
+.nuxt
+.output
+frontend/dist
+# ---- Go ----
 bin/
-testdata/
+*.out
+*.test
+config.yaml
+# ---- PHP ----
+vendor
+storage/logs/*
+storage/app/public/*
+storage/app/cookie.txt
+.fuse_*
+# ---- 本地数据（严禁入镜像）----
+data/
+downloads/
+data_storage/
+temp/
+# <<< dockerfile-standards:managed <<<
+
+# ---- 项目专属：构建上下文必须排除的本地产物与契约文档 ----
+# 前端产物由构建阶段（web/dist）生成后 COPY --from，禁止使用本地产物
+web/dist
+web/.vite
+.clinerules
 docs/
-scripts/
-web/node_modules/
+testdata/
+tests/
+scripts/*.py
+# 本地样本/生产 SQLite（严禁进入镜像）
 *.sqlite
+*.sqlite3
 *.sqlite-wal
 *.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
+# 本地运行期数据（4.25TB 视频 / 13.28GB 图片 / 双库）
+storage/
+data/
+

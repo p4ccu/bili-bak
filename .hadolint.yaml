@@ -1,0 +1,23 @@
+failure-threshold: warning
+
+trustedRegistries:
+  - docker.io
+  - ghcr.io
+  - llllalex
+
+ignored:
+  - DL3006   # FROM ${BASE_IMAGE}：基础镜像由 ARG 注入无法静态求值；由 G-02 保证固定 patch
+  - DL3008   # apt 包固定版本与 Debian 安全更新冲突：可复现性由基础镜像固定版本承担
+  - DL3018   # apk 同上
+  - DL3042   # pip 缓存由 BuildKit cache mount 承担（G-06）：用 cache mount 时不应再加 --no-cache-dir
+  - DL3047   # wget 进度条：CI 日志需要进度以便观察大文件下载
+
+override:
+  error:
+    - DL3002  # 最后一个 USER 是 root
+    - DL3025  # CMD/ENTRYPOINT 使用 shell 形式
+    - DL4001  # wget 与 curl 混用
+    - DL4006  # 管道前未设置 pipefail
+  warning:
+    - DL3015  # 缺 --no-install-recommends
+    - DL3059  # 连续多个 RUN（应合并）
