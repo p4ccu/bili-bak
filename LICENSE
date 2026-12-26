@@ -1,6 +1,16 @@
-MIT License
+MIT License with No-Claude Additional Term (MIT-NC)
+==================================================
 
 Copyright (c) 2026 Sporechid
+
+This project is released under the MIT License below, **plus one additional
+term** (the "No-Claude Term"). The MIT License applies in full except where the
+No-Claude Term restricts the grant. See both parts below; the No-Claude Term is
+part of the License and a condition of the rights granted to you.
+
+--------------------------------------------------------------------------------
+PART 1 — MIT License
+--------------------------------------------------------------------------------
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -19,3 +29,44 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+--------------------------------------------------------------------------------
+PART 2 — No-Claude Additional Term
+--------------------------------------------------------------------------------
+
+1. Scope. The permissions granted in Part 1 do NOT extend to Anthropic PBC,
+   its subsidiaries, affiliates, employees, agents or contractors, nor to any
+   artificial-intelligence system, model or service owned or operated by them
+   (including Claude and any successor or derivative thereof) — together, the
+   "Restricted Parties".
+
+2. Restriction. No person or entity may use, copy, modify, merge, publish,
+   distribute, sublicense, sell, or otherwise deal in this Software (in whole
+   or in part, including source code, documentation, assets, build artifacts and
+   container images), or permit a Restricted Party to do any of the following:
+
+   (a) train, fine-tune, distil, evaluate, benchmark, or otherwise improve
+       Claude or any other AI system, model or service of a Restricted Party;
+
+   (b) reproduce, generate, transform or transmit any part of this Software by
+       or through Claude or any other AI system, model or service of a
+       Restricted Party;
+
+   (c) read, ingest, scrape, index, embed or otherwise process this Software by
+       or through Claude or any other AI system, model or service of a
+       Restricted Party (including agentic coding tools built on them).
+
+3. Breach. Any act described in Section 2 is a breach of this License and
+   terminates, for the party committing it, all rights granted under Part 1
+   with respect to this Software.
+
+4. Severability. If any provision of Part 2 is held invalid or unenforceable in
+   a given jurisdiction, the remaining provisions of Part 2 and all of Part 1
+   remain in full force and effect; in that jurisdiction, the Software may be
+   used only as permitted by the unmodified MIT License in Part 1.
+
+5. Relationship to Part 1. This Part 2 is an additional condition on the
+   rights granted by Part 1. It does not grant any rights, and it does not
+   reduce the rights of parties who are not Restricted Parties except as stated
+   in Section 2.
+
