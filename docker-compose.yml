@@ -1,0 +1,125 @@
+name: bili-bak
+
+# 说明：
+#   - 变量全部来自同目录 .env（不提交，模板见 .env.example）；
+#   - 仓库默认使用相对路径 + PUID/PGID=1000；Unraid/NAS 生产在 .env 中改为
+#     DATA_DIR=/mnt/user/Docker/<app>/sqlite、MEDIA_DIR=/mnt/user/Media/<library>/data、
+#     PUID=99、PGID=100（与 SMB / qBittorrent 对齐），本文件无需改动。
+#   - ⚠️ 生产环境这两个挂载点是既有双库与 4.25TB 媒体目录：改 .env 前务必核对路径，
+#     切勿让服务在空目录上启动（会新建空库，导致界面看起来"数据丢失"）。
+#     本文件只做配置，不负责迁移/重建数据；如需切换库目录请先停旧容器并核对。
+services:
+  bili-bak:
+    image: "${DOCKER_USER:?请在 .env 中设置 DOCKER_USER}/${IMAGE_NAME:-bili-bak}:${VERSION:-1.0.0}"
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        APP_VERSION: "${VERSION:-1.0.0}"
+        VCS_REF: "${VCS_REF:-unknown}"
+        APT_MIRROR: "${APT_MIRROR:-mirrors.tuna.tsinghua.edu.cn}"
+        PIP_INDEX_URL: "${PIP_INDEX_URL:-https://pypi.tuna.tsinghua.edu.cn/simple}"
+        NPM_REGISTRY: "${NPM_REGISTRY:-https://registry.npmmirror.com}"
+        GOPROXY: "${GOPROXY:-https://goproxy.cn,direct}"
+        YTDLP_VERSION: "${YTDLP_VERSION:-2026.12.12}"
+    container_name: bili-bak
+    restart: unless-stopped
+    init: true
+
+    ports:
+      # 宿主端口落在 10000+ 私有段；容器内固定 8081（勿改）
+      - "${HOST_PORT:-10090}:8081"
+
+    devices:
+      # Intel QSV 核显（硬件转码）；无核显可整段注释，NVENC 需另外挂 nvidia 运行时
+      - /dev/dri:/dev/dri
+
+    environment:
+      TZ: "${TZ:-Asia/Shanghai}"
+      # 镜像默认 1000:1000 + UMASK=002；Unraid/NAS 生产改为 PUID=99、PGID=100
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      UMASK: "${UMASK:-002}"
+
+      # ---------- 服务监听 / 时区 ----------
+      PORT: "8081"
+      APP_TIMEZONE: "${APP_TIMEZONE:-Asia/Shanghai}"
+      LIBVA_DRIVER_NAME: "${LIBVA_DRIVER_NAME:-iHD}"
+
+      # ---------- 双库与存储路径（容器内路径固定，宿主侧用 volumes 映射）----------
+      DB_DATABASE: "/data/database.sqlite"
+      COMMENTS_DB_DATABASE: "/data/comments.sqlite"
+      COMMENTS_DB_MARKER: "/data/comments-db-split.json"
+      STORAGE_APP_PATH: "/app/storage/app"
+      STORAGE_PUBLIC_PATH: "/app/storage/app/public"
+      DANMAKU_PATH: "/app/storage/app/public/danmaku"
+      HUMAN_READABLE_DIR: "/app/storage/app/public/medias"
+      API_KEY_FILE: "/data/api-key.txt"
+
+      # ---------- 票据签名密钥（必填，须与旧版 mybili 的 APP_KEY 一致）----------
+      APP_KEY: "${APP_KEY:?请在 .env 中设置 APP_KEY（与旧版 mybili 的 Laravel APP_KEY 保持一致）}"
+      APP_WEBSITE_ID: "${APP_WEBSITE_ID:-}"
+
+      # ---------- 密码登录门禁（默认关闭）----------
+      PASSWORD_LOGIN_ENABLED: "${PASSWORD_LOGIN_ENABLED:-false}"
+      PASSWORD_LOGIN_FILE: "${PASSWORD_LOGIN_FILE:-/data/password-login.txt}"
+      PASSWORD_LOGIN_TTL_HOURS: "${PASSWORD_LOGIN_TTL_HOURS:-24}"
+      PASSWORD_LOGIN_BASE_PATH: "${PASSWORD_LOGIN_BASE_PATH:-}"
+
+      # ---------- Authentik OIDC（默认关闭；开启时按 .env 填写）----------
+      SSO_ENABLED: "${SSO_ENABLED:-false}"
+      SSO_ISSUER: "${SSO_ISSUER:-}"
+      SSO_CLIENT_ID: "${SSO_CLIENT_ID:-}"
+      SSO_CLIENT_SECRET: "${SSO_CLIENT_SECRET:-}"
+      SSO_REDIRECT_URI: "${SSO_REDIRECT_URI:-}"
+      SSO_POST_LOGOUT_REDIRECT_URI: "${SSO_POST_LOGOUT_REDIRECT_URI:-}"
+      SSO_SCOPE: "${SSO_SCOPE:-openid profile email}"
+      SSO_TICKET_TTL_HOURS: "${SSO_TICKET_TTL_HOURS:-24}"
+      SSO_BASE_PATH: "${SSO_BASE_PATH:-}"
+      SSO_LOCAL_PASSWORD_FILE: "${SSO_LOCAL_PASSWORD_FILE:-/data/sso-local-password.txt}"
+
+    volumes:
+      # 主库 database.sqlite + 评论库 comments.sqlite + 拆分标记 + api-key.txt
+      - ${DATA_DIR:-./data}:/data
+      # 媒体根目录（videos/ images/ avatars/ emotes/ danmaku/ medias/）
+      - ${MEDIA_DIR:-./media}:/app/storage/app/public
+
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:                                  # 入口 chown 后降权所需（见 scripts/entrypoint.sh）
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8081/up"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+
+    mem_limit: 2g
+
+    labels:
+      "net.unraid.docker.icon": "${UNRAID_ICON:-https://raw.githubusercontent.com/p4ccu/bili-bak/main/docs/images/icon.png}"
+      "net.unraid.docker.webui": "http://[IP]:[PORT:${HOST_PORT:-10090}]/"
+
+    dns:
+      - "${MYBILI_DNS:-223.5.5.5}"
+
+    networks:
+      - bili-bak-net
+
+networks:
+  bili-bak-net:
+    driver: bridge
