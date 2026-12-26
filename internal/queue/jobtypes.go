@@ -90,13 +90,16 @@ const (
 	JobCommentsReclaimSpace   = "comments_reclaim_space"
 	JobDatabaseMaintenance    = "database_maintenance"
 	JobCleanupOrphanData      = "cleanup_orphan_data"
+	// JobRunCLICommand 是 Phase 3.5B 新增的通用异步 CLI 维护任务：
+	// payload {command,args}，由 jobs.Deps.CommandRunner（绑定 internal/cli.Registry）执行。
+	JobRunCLICommand = "run_cli_command"
 )
 
 // opsJobTypes 是辅助运维 Job Type 的固定顺序。
 var opsJobTypes = []string{
 	JobScanCoverImage, JobMakeHumanReadableNames, JobQueueFlush, JobHorizonClear,
 	JobDanmakuMigrateToFiles, JobCommentsBackfillUsers, JobCommentsReclaimSpace,
-	JobDatabaseMaintenance, JobCleanupOrphanData,
+	JobDatabaseMaintenance, JobCleanupOrphanData, JobRunCLICommand,
 }
 
 // AllJobTypes 返回 21 种核心 Job Type（副本）。
@@ -197,6 +200,8 @@ var defaultJobSpecs = map[string]JobSpec{
 	JobCommentsReclaimSpace:   {Queue: QueueDefault, MaxAttempts: 1, Timeout: DefaultTimeout},
 	JobDatabaseMaintenance:    {Queue: QueueDefault, MaxAttempts: 1, Timeout: DefaultTimeout},
 	JobCleanupOrphanData:      {Queue: QueueDefault, MaxAttempts: 1, Timeout: DefaultTimeout},
+	// 通用异步 CLI 维护任务（Phase 3.5B）：由 Worker Pool 调用 internal/cli.Registry。
+	JobRunCLICommand: {Queue: QueueDefault, MaxAttempts: 1, Timeout: DefaultTimeout},
 }
 
 // CloneJobSpec 返回 JobSpec 的深拷贝（避免共享 Backoff 切片）。

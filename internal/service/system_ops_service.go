@@ -6,15 +6,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/logger"
+	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -237,103 +240,102 @@ func strconvParseIntLoose(s string) (int64, error) {
 	return sign * n, nil
 }
 
-// RunMaintenanceCommand 执行运维工具箱命令：短耗时命令同步完成，其余写入 go_jobs 执行记录。
+// RunMaintenanceCommand 执行运维工具箱命令（Phase 3.5B：真实调用 internal/cli.Registry）：
+//   - 短耗时/同步维护命令：在请求内执行 CLI 子命令并捕获输出写入 logger（SSE 可见）；
+//   - 长耗时维护命令：投递 go_jobs `run_cli_command` 任务异步执行（Worker 中调用同一 CLI 子命令）；
+//   - clear-queue：沿用队列白名单正则校验与 queue_flush / horizon_clear 运维任务。
 func (s *SystemService) RunMaintenanceCommand(ctx context.Context, params map[string]any) error {
 	command := maintenanceStringParam(params, "command")
-	enqueue := func(queue, jobType string, payload any, maxAttempts int) error {
+	runSync := func(name string, args ...string) error {
+		if s.cliRegistry == nil {
+			return errors.New("service: CLI Registry 未初始化")
+		}
+		var w io.Writer = io.Discard
+		if s.log != nil {
+			w = s.log.LineWriter("[maintenance] ")
+		}
+		if err := s.cliRegistry.Run(ctx, name, args, w); err != nil {
+			return err
+		}
+		return nil
+	}
+	enqueue := func(queueName, jobType string, payload any, maxAttempts int) error {
 		if s.repo == nil {
 			return errors.New("service: system repo 未初始化")
 		}
-		return s.repo.EnqueueJob(ctx, queue, jobType, payload, maxAttempts)
+		return s.repo.EnqueueJob(ctx, queueName, jobType, payload, maxAttempts)
+	}
+	enqueueCLI := func(name string, args ...string) error {
+		if args == nil {
+			args = []string{}
+		}
+		return enqueue(queue.QueueDefault, queue.JobRunCLICommand, map[string]any{
+			"command": name, "args": args,
+		}, 1)
 	}
 	switch command {
 	case "sync-fav-list":
-		return enqueue("default", "update_fav_list", map[string]any{}, 3)
+		return enqueueCLI("app:sync-media", "--fav-list")
 	case "sync-target":
 		if maintenanceStringParam(params, "type") == "fav" {
-			payload := map[string]any{}
-			if favID := params["favId"]; favID != nil && maintenanceStringParam(params, "favId") != "" {
-				payload["fav"] = favID
+			args := []string{"--fav-videos"}
+			if favID := strings.TrimSpace(maintenanceStringParam(params, "favId")); favID != "" {
+				args = append(args, "--fav="+favID)
 			}
 			if maintenanceBoolParam(params, "page1") {
-				payload["page"] = 1
+				args = append(args, "--fav-page=1")
 			}
-			return enqueue("default", "update_fav_videos", payload, 3)
+			return enqueueCLI("app:sync-media", args...)
 		}
-		return enqueue("default", "update_subscription", map[string]any{}, 3)
+		return enqueueCLI("app:sync-media", "--subscriptions")
 	case "sync-all-favs":
-		return enqueue("default", "update_fav_videos", map[string]any{}, 3)
+		return enqueueCLI("app:sync-media", "--fav-videos")
 	case "sync-all-subs":
-		return enqueue("default", "update_subscription", map[string]any{}, 3)
+		return enqueueCLI("app:sync-media", "--subscriptions")
 	case "scan-cover":
-		return enqueue("default", "scan_cover_image", map[string]any{
-			"target": maintenanceStringParam(params, "target"),
-		}, 3)
+		target := strings.ToLower(strings.TrimSpace(maintenanceStringParam(params, "target")))
+		switch target {
+		case "favorite", "subscription", "video", "upper":
+		default:
+			return fmt.Errorf("非法的扫描目标 target=%q（可选 favorite|subscription|video|upper）", target)
+		}
+		return enqueueCLI("app:scan-cover-image", "--target="+target)
 	case "make-readable":
-		return enqueue("default", "make_human_readable_names", map[string]any{}, 1)
+		return runSync("app:make-human-readable-names")
 	case "transcode-all":
-		if s.settings != nil {
-			v, ok, err := s.settings.GetString(ctx, storage.SettingTranscodeVideoEnabled)
-			if err != nil {
-				return err
-			}
-			if !ok || v != "on" {
-				return nil
-			}
-		}
-		return enqueue("transcode", "transcode_video", map[string]any{}, 1)
+		return enqueueCLI("app:transcode-all")
 	case "download-comments":
-		if s.settings != nil {
-			v, ok, err := s.settings.GetString(ctx, storage.SettingDownloadCommentsEnabled)
-			if err != nil {
-				return err
-			}
-			if ok && v != "on" {
-				return nil
-			}
-		}
-		return enqueue("comments", "download_comments", map[string]any{}, 3)
+		return enqueueCLI("app:download-all-comments")
 	case "download-tags":
-		return enqueue("default", "download_video_tags", map[string]any{}, 3)
+		return enqueueCLI("app:download-tags")
 	case "download-danmaku":
-		if s.settings != nil {
-			v, ok, err := s.settings.GetString(ctx, storage.SettingDanmakuDownloadEnabled)
-			if err != nil {
-				return err
-			}
-			if !ok || v != "on" {
-				return nil
-			}
-		}
-		return enqueue("slow", "download_danmaku", map[string]any{}, 3)
+		return enqueueCLI("app:danmaku-download")
 	case "update-stats":
-		return enqueue("default", "pull_video_info", map[string]any{}, 3)
+		return enqueueCLI("app:update-video-stats")
 	case "clear-queue":
-		queue := maintenanceStringParam(params, "queue")
-		if queue == "" || !queueNameRE.MatchString(queue) {
+		queueName := maintenanceStringParam(params, "queue")
+		if queueName == "" || !queueNameRE.MatchString(queueName) {
 			return errors.New("安全警告：检测到非法的队列名称参数，操作已拦截！")
 		}
-		if queue == "all" {
-			return enqueue("default", "queue_flush", map[string]any{}, 1)
+		if queueName == "all" {
+			return enqueue(queue.QueueDefault, queue.JobQueueFlush, map[string]any{}, 1)
 		}
-		return enqueue("default", "horizon_clear", map[string]any{"queue": queue}, 1)
+		return enqueue(queue.QueueDefault, queue.JobHorizonClear, map[string]any{"queue": queueName}, 1)
 	case "calc-stats":
-		return s.CalcSystemStats(ctx)
+		return runSync("app:calculate-system-stats")
 	case "danmaku-migrate":
 		limit := maintenanceIntParam(params, "limit", 200)
-		return enqueue("default", "danmaku_migrate_to_files", map[string]any{"limit": limit}, 1)
+		return runSync("app:danmaku-migrate-to-files", "--limit="+strconv.FormatInt(limit, 10))
 	case "comments-backfill":
-		return enqueue("default", "comments_backfill_users", map[string]any{}, 1)
+		return runSync("app:comments-backfill-users")
 	case "comments-reclaim":
-		return enqueue("default", "comments_reclaim_space", map[string]any{
-			"vacuum": maintenanceBoolParam(params, "vacuum"),
-		}, 1)
+		vacuum := maintenanceBoolParam(params, "vacuum")
+		return runSync("app:comments-reclaim-space", "--vacuum="+strconv.FormatBool(vacuum))
 	case "db-vacuum":
-		return enqueue("default", "database_maintenance", map[string]any{"vacuum": true}, 1)
+		return runSync("app:database-maintenance", "--vacuum")
 	case "cleanup-orphans":
-		return enqueue("default", "cleanup_orphan_data", map[string]any{
-			"force": maintenanceBoolParam(params, "force"),
-		}, 1)
+		force := maintenanceBoolParam(params, "force")
+		return runSync("app:cleanup-orphan-data", "--force="+strconv.FormatBool(force))
 	default:
 		return ErrUnknownCommand
 	}

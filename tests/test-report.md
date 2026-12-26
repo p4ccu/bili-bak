@@ -57,3 +57,26 @@
   - 定时 `comments_download` 统一默认 incremental=20（非 localCount+0）、显式 0 为 limit=null；04 点 `update_fav_videos` 让位全量；设置保存命中 `scheduled_tasks` 触发 `Scheduler.Reload`。
 - 跳过项：`-race`（当前容器无 gcc）。
 - 剩余风险：真实 yt-dlp/ffmpeg 未在测试容器安装，下载/转码/图片 WebP 转换通过注入 `media.ProcessRunner` 验证调用链与路径/DB 写入；真实 B 站上游、Telegram、SMTP 未连接（使用 httptest 假服务）。
+
+# Phase 3.5B 测试报告
+
+- 执行环境：Linux 容器，无 gcc（按约定跳过 `-race`）；所有写测试均先复制 `testdata/database_sample.sqlite`、`comments_sample.sqlite`、`comments-db-split.json` 到 `t.TempDir()`，不触碰样本/生产库。
+- 依赖：未修改 `go.mod`（仅使用标准库 + 既有 modernc sqlite / robfig cron / x/time）。
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `go vet ./...` | 通过 |
+| 全量测试 | `go test ./... -count=1` | 全部通过：cmd/server + api/bilibili/cli/config/jobs/logger/media/queue/service/storage/web |
+| 静态单二进制构建 | `CGO_ENABLED=0 GOOS=linux go build -o bin/bili-bak ./cmd/server` | 通过（约 21 MB） |
+| 子命令清单验收 | `./bin/bili-bak --help` / `./bin/bili-bak list` | 正常输出 29 条子命令清单（exit 0） |
+
+- 覆盖要点（对应 `tests/test-points.md` Phase 3.5B 表）：
+  - 29 条 CLI 子命令全部注册（含 2 条 Legacy），`internal/cli.Registry` 支持 `help/--help/list`、别名与统一 `(ctx,args,out)` 契约。
+  - `app:transcode-all` 默认 cpu（忽略配置）、显式 auto 读配置/探测、cuda 模式校验拒绝、开关非 on 跳过。
+  - split/archive 在临时样本库上完成真实 DDL 复制（剥离 FK）、行数+长度聚合校验、marker 写入、防呆与恢复。
+  - Web 维护工具箱（`/api/system/maintenance/run-command`）真实调用 CLI Registry：短命令（calc-stats 等）同步执行写入 go_cache/程序输出入 logger；长命令写入 `go_jobs.run_cli_command`，由 Worker 调用同一 CLI 子命令并将输出实时写入 logger 环形缓冲（SSE 可观察）。
+  - `cmd/server` 单二进制双模式：`serve`（HTTP + Worker Pool + 18 项调度 + 冷缓存异步媒体统计）与子命令模式（不绑定端口/不启动 Cron，按退出码退出并关闭双库）。
+  - 优雅停机顺序验证：HTTP Shutdown → Scheduler.Shutdown → WorkerPool.Shutdown（超时取消任务 ctx，联动子进程 PGID）→ 后台扫盘等待 → WAL checkpoint → 双库连接池关闭；随机端口起服请求 `/up` 与 `/api/system/info` 后 cancel，干净返回且 goroutine 回落。
+  - 修复既有 `comments_reclaim_space` 在单连接评论库上遍历 rows 时内嵌查询导致的死锁（先缓冲候选行再查 emotes）。
+- 跳过项：`-race`（当前容器无 gcc）。
+- 剩余风险：B 站上游 / SMTP / Telegram 未真实连接（测试只走样本库与本地假服务）；`stats:send` 仅在开关关闭/未上报分支测试，未真实访问 Umami；`-race` 未执行。

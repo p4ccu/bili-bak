@@ -1,0 +1,126 @@
+package cli_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"strings"
+	"testing"
+
+	"github.com/p4ccu/bili-bak/internal/jobs"
+	"github.com/p4ccu/bili-bak/internal/queue"
+	"github.com/p4ccu/bili-bak/internal/service"
+)
+
+func TestMaintenanceRunCommandUsesCLIRegistry(t *testing.T) {
+	env := newCLIEnv(t)
+	ctx := context.Background()
+	svc := service.NewSystemService(service.SystemServiceDeps{
+		DB: env.db, Config: env.cfg, Logger: env.log, CLIRegistry: env.reg, StoragePublic: env.public,
+	})
+
+	// 白名单：未知命令
+	if err := svc.RunMaintenanceCommand(ctx, map[string]any{"command": "nope"}); !errors.Is(err, service.ErrUnknownCommand) {
+		t.Errorf("未知命令 err = %v, want ErrUnknownCommand", err)
+	}
+	// clear-queue 参数白名单
+	if err := svc.RunMaintenanceCommand(ctx, map[string]any{"command": "clear-queue", "queue": "bad name"}); err == nil || !strings.Contains(err.Error(), "安全警告") {
+		t.Errorf("非法 queue err = %v, want 安全警告", err)
+	}
+	// scan-cover 目标校验
+	if err := svc.RunMaintenanceCommand(ctx, map[string]any{"command": "scan-cover", "target": "bogus"}); err == nil || !strings.Contains(err.Error(), "非法的扫描目标") {
+		t.Errorf("非法 target err = %v", err)
+	}
+
+	// 长耗时命令：写入 go_jobs run_cli_command（真实 CLI 子命令 + 参数）
+	env.clearJobs()
+	if err := svc.RunMaintenanceCommand(ctx, map[string]any{"command": "sync-fav-list"}); err != nil {
+		t.Fatalf("sync-fav-list 失败: %v", err)
+	}
+	p := env.lastJobPayload("run_cli_command")
+	if p["command"] != "app:sync-media" {
+		t.Errorf("run_cli_command payload.command = %v", p["command"])
+	}
+	args, _ := p["args"].([]any)
+	if len(args) != 1 || args[0] != "--fav-list" {
+		t.Errorf("run_cli_command payload.args = %v, want [--fav-list]", p["args"])
+	}
+
+	env.clearJobs()
+	if err := svc.RunMaintenanceCommand(ctx, map[string]any{
+		"command": "sync-target", "type": "fav", "favId": "124416686", "page1": true,
+	}); err != nil {
+		t.Fatalf("sync-target 失败: %v", err)
+	}
+	p = env.lastJobPayload("run_cli_command")
+	args, _ = p["args"].([]any)
+	wantArgs := []string{"--fav-videos", "--fav=124416686", "--fav-page=1"}
+	if len(args) != len(wantArgs) {
+		t.Errorf("sync-target args = %v, want %v", args, wantArgs)
+	} else {
+		for i := range wantArgs {
+			if args[i] != wantArgs[i] {
+				t.Errorf("sync-target args[%d] = %v, want %s", i, args[i], wantArgs[i])
+			}
+		}
+	}
+
+	// 短维护命令：同步真实调用 CLI（calculate-system-stats 写 go_cache）
+	if err := svc.RunMaintenanceCommand(ctx, map[string]any{"command": "calc-stats"}); err != nil {
+		t.Fatalf("calc-stats 失败: %v", err)
+	}
+	if got := env.text(`SELECT value FROM go_cache WHERE key = 'stat_favorite_lists'`); got != "43" {
+		t.Errorf("calc-stats 后 stat_favorite_lists = %q, want 43", got)
+	}
+
+	// clear-queue all → queue_flush 任务
+	env.clearJobs()
+	if err := svc.RunMaintenanceCommand(ctx, map[string]any{"command": "clear-queue", "queue": "all"}); err != nil {
+		t.Fatalf("clear-queue all 失败: %v", err)
+	}
+	if got := env.count(`SELECT COUNT(*) FROM go_jobs WHERE job_type = 'queue_flush'`); got != 1 {
+		t.Errorf("queue_flush 任务数 = %d, want 1", got)
+	}
+}
+
+func TestRunCLICommandAsyncJobHandler(t *testing.T) {
+	env := newCLIEnv(t)
+	pool, err := queue.NewPool(env.db, queue.NewRegistry(), queue.PoolOptions{Logger: env.log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := jobs.NewDeps(env.db, env.cfg, env.log)
+	deps.CommandRunner = func(ctx context.Context, command string, args []string, out io.Writer) error {
+		return env.reg.Run(ctx, command, args, out)
+	}
+	if err := jobs.RegisterAll(pool, deps); err != nil {
+		t.Fatal(err)
+	}
+	handler, ok := pool.Registry().Handler(queue.JobRunCLICommand)
+	if !ok {
+		t.Fatal("run_cli_command 处理器未注册")
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"command": "app:calculate-system-stats", "args": []string{},
+	})
+	if err := handler(context.Background(), &queue.Job{
+		Type: queue.JobRunCLICommand, Payload: payload,
+	}); err != nil {
+		t.Fatalf("执行 run_cli_command 失败: %v", err)
+	}
+	if got := env.text(`SELECT value FROM go_cache WHERE key = 'stat_favorite_lists'`); got != "43" {
+		t.Errorf("异步 CLI 命令后 stat_favorite_lists = %q, want 43", got)
+	}
+	found := false
+	for _, e := range env.log.Snapshot() {
+		if strings.Contains(e.Message, "[CLI app:calculate-system-stats]") &&
+			strings.Contains(e.Message, "系统统计缓存已刷新") {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("logger 环形缓冲未实时记录 CLI 输出（SSE 无法观察）")
+	}
+}

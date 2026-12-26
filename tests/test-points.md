@@ -47,3 +47,18 @@
 | 定时任务语义 | `comments_download` 统一默认 incremental=20 → limit=local+20/sleep=0/comments-batch 且刷新 comments_updated_at；显式 incremental=0 → limit=null 自适应；04:xx `update_fav_videos` 让位全量不投递 | 同上 |
 | 封面 | `download_cover_image` 下载 images/{name}、covers/coverables 写入、成功后 debounce 投递 rebuild_videos_cache | 同上 |
 | API 接通 | `POST /api/settings` 含 scheduled_tasks 保存后触发 Scheduler.Reload；不含时不触发；`GET /api/cookie/status` 走 bilibili.Client；test-telegram 走 queue.TelegramSender；test-mail 走 queue.MailSender；download-queue retry 成功入队 trigger_process_download_queue | `internal/api/jobs_wiring_test.go` + 既有 api 测试 |
+
+# Phase 3.5B（29 条 CLI 运维子命令 + Web 维护工具箱闭环 + 单二进制入口/优雅停机）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 注册完整性 | `internal/cli` 注册全部 29 条 §3 子命令（含 Legacy `scheduled-rate-limit:status` / `app:upgrade-redis-to-sqlite`），`--help`/`help`/`list` 输出 29 条中文说明；短别名可用 | `internal/cli/registry_test.go` |
+| 参数校验 | 未知命令拒绝；全部 29 条 `--help` 只打印用法不触发 DB；`sync-media` 无动作/`scan-cover-image` 非法 target/`database-maintenance` 无动作/`split-comments-db` 多动作/`archive-legacy-comments` `--drop` 无 execute/密码与 API Key 长度拦截/位置参数校验 | 同上 |
+| 转码模式 | `app:transcode-all` 默认 `--hwaccel=cpu` 即使 `transcode_config.hwaccel=qsv` 仍派发 mode=cpu；显式 `--hwaccel=auto` 读配置得 qsv；`--hwaccel=cuda` 模式校验拒绝；开关非 on 跳过；`--status` 不派发 | `internal/cli/transcode_test.go` |
+| 无外网维护命令 | 样本库 temp 副本上执行 calculate-system-stats（9 个 go_cache 键）、database-maintenance --init/--analyze、download-diagnose（报告 + prune/reset-stale）、sync-mobile-videos、fix-freeze-status、danmaku-migrate dry-run、comments-backfill-users、comments-reclaim-space、cleanup-orphan-data、make-human-readable-names、optimize-images | `internal/cli/maint_test.go` |
+| 认证/密钥/Legacy | password-login 查看/设置/轮换（0600+长度校验）、sso-local-password 轮换、api-key 生成/设置/轮换、stats:send 关闭跳过、scheduled-rate-limit:status list/reset、upgrade-redis-to-sqlite | `internal/cli/auth_legacy_test.go` |
+| 分库/归档 | split-comments-db --status/--rollback（旧表缺失防呆与 --force）/--execute（复制+校验+marker+DDL 去外键）；archive-legacy-comments 闸门拒绝、归档/--drop/--restore 全链路 | `internal/cli/split_test.go` / `archive_test.go` |
+| 手动同步/下载派发 | sync-media 六类动作（fav-list/fav-videos/fav-page/subscriptions/fix-invalid/video-parts/download）；download-all-comments 轮询默认 incremental=20（limit=local+20/sleep=0/comments_updated_at 刷新）+ 单视频 limit；danmaku-download/download-tags/update-video-stats/scan-video-file/scan-cover-image | `internal/cli/dispatch_test.go` |
+| 维护工具箱闭环 | Web `run-command` 白名单（未知/clear-queue/scan-cover target）→ 短命令同步调用 CLI（calc-stats 写缓存）→ 长命令写 go_jobs `run_cli_command`（携带子命令与参数）；`run_cli_command` 处理器真实执行 CLI 并把输出写入 logger 环形缓冲（SSE 可见） | `internal/cli/maintenance_test.go` + `internal/api/system_maintenance_cli_test.go` |
+| 单二进制入口 | `--help`/`list` 不依赖库输出 29 条；CLI 子命令模式初始化双库执行后退出码 0，未知命令退出码 1 | `cmd/server/main_test.go` |
+| 优雅停机 | 随机端口（PORT=0）起服 → `/up` 200 OK → `/api/system/info` 200 返回版本/时区 → cancel → serve 干净返回 nil（HTTP→Scheduler→WorkerPool→DB 关闭顺序）且 goroutine 回落无明显泄漏 | 同上 |

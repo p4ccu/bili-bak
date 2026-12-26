@@ -103,5 +103,6 @@ func opsHandlers(d *Deps) map[string]queue.HandlerFunc {
 		queue.JobCommentsReclaimSpace:   d.handleCommentsReclaimSpace,
 		queue.JobDatabaseMaintenance:    d.handleDatabaseMaintenance,
 		queue.JobCleanupOrphanData:      d.handleCleanupOrphanData,
+		queue.JobRunCLICommand:          d.handleRunCLICommand,
 	}
 }

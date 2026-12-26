@@ -4,6 +4,7 @@ package jobs
 
 import (
 	"context"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -50,6 +51,9 @@ type Deps struct {
 
 	HTTPClient *http.Client
 	Now        func() time.Time
+
+	// CommandRunner 是 run_cli_command 任务的执行器（由 main 绑定 internal/cli.Registry）。
+	CommandRunner func(ctx context.Context, command string, args []string, out io.Writer) error
 
 	// 路径（缺省从 Config 推导）。
 	StoragePublic    string

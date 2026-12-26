@@ -32,6 +32,8 @@ type RouterDeps struct {
 	Bilibili   *bilibili.Client
 	BiliClient *bilibili.Client
 	Bili       *bilibili.Client // 可选：Cookie 有效性校验真实客户端
+	// SystemService 可选：外部（cmd/server）预构造的系统服务实例（含 CLI Registry / 生命周期上下文）。
+	SystemService *service.SystemService
 }
 
 // NewRouter 组装 HTTP 路由骨架：
@@ -118,7 +120,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			if bili == nil {
 				bili = deps.Bili
 			}
-			apiRoutes = buildAPIRouterWithDeps(cfg, db, deps.Logger, deps.Context, deps.Scheduler, bili)
+			apiRoutes = buildAPIRouterWithDeps(cfg, db, deps.Logger, deps.Context, deps.Scheduler, bili, deps.SystemService)
 		}
 	}
 	if apiRoutes == nil {
@@ -162,10 +164,10 @@ func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logge
 	if len(lifecycle) > 0 {
 		bgCtx = lifecycle[0]
 	}
-	return buildAPIRouterWithDeps(cfg, db, log, bgCtx, nil, nil)
+	return buildAPIRouterWithDeps(cfg, db, log, bgCtx, nil, nil, nil)
 }
 
-func buildAPIRouterWithDeps(cfg *config.Config, db *storage.DBManager, log *logger.Logger, bgCtx context.Context, scheduler SchedulerReloader, bili *bilibili.Client) chi.Router {
+func buildAPIRouterWithDeps(cfg *config.Config, db *storage.DBManager, log *logger.Logger, bgCtx context.Context, scheduler SchedulerReloader, bili *bilibili.Client, sysSvc *service.SystemService) chi.Router {
 	r := chi.NewRouter()
 
 	if favSvc, err := service.NewFavSubService(service.FavSubServiceDeps{
@@ -188,6 +190,7 @@ func buildAPIRouterWithDeps(cfg *config.Config, db *storage.DBManager, log *logg
 
 	NewSystemToolsHandler(SystemToolsDeps{
 		DB: db, Config: cfg, Logger: log, Context: bgCtx, Scheduler: scheduler, Bilibili: bili,
+		SystemService: sysSvc,
 	}).Register(r)
 
 	return r

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/bilibili"
+	"github.com/p4ccu/bili-bak/internal/cli"
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
 	"github.com/p4ccu/bili-bak/internal/queue"
@@ -64,6 +65,7 @@ type SystemServiceDeps struct {
 	StoragePublic  string
 	MediaCacheTTL  time.Duration                                        // 媒体目录大小缓存 TTL，默认 1h
 	DirSizeFunc    func(ctx context.Context, dir string) (int64, error) // 可注入测试
+	CLIRegistry    *cli.Registry
 }
 
 // SystemService 提供设置、定时任务、系统信息、Cookie、日志与维护工具箱业务。
@@ -90,6 +92,7 @@ type SystemService struct {
 	cookieChecker  CookieChecker
 	telegramTester TelegramTester
 	mailTester     MailTester
+	cliRegistry    *cli.Registry
 }
 
 // NewSystemService 构造系统服务。
@@ -175,6 +178,14 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 	if dirSizeFn == nil {
 		dirSizeFn = measureDirSize
 	}
+	cliReg := deps.CLIRegistry
+	if cliReg == nil {
+		cliReg = cli.NewRegistry(cli.Deps{
+			DB: deps.DB, Config: cfg, Logger: deps.Logger, Settings: settings,
+			Now: now, StoragePublic: pub,
+			DanmakuPath: cfg.DanmakuPath, HumanReadableDir: cfg.HumanReadableDir,
+		})
+	}
 	return &SystemService{
 		db:             deps.DB,
 		cfg:            cfg,
@@ -193,6 +204,7 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 		cookieChecker:  cookieChecker,
 		telegramTester: telegramTester,
 		mailTester:     mailTester,
+		cliRegistry:    cliReg,
 	}
 }
 

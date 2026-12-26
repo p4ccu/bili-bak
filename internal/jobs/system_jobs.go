@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -49,27 +50,74 @@ func (d *Deps) handleHorizonClear(ctx context.Context, job *queue.Job) error {
 	return err
 }
 
-func (d *Deps) handleDanmakuMigrateToFiles(ctx context.Context, job *queue.Job) error {
-	params, _ := decodePayloadMap(job)
-	limit := int(payloadInt64(params, "limit"))
-	if limit <= 0 {
-		limit = 200
-	}
-	dryRun := payloadBool(params, "dry_run")
-	rows, err := d.DB.MainRead().QueryContext(ctx, `SELECT DISTINCT cid FROM danmaku ORDER BY cid LIMIT ?`, limit)
+func (d *Deps) handleRunCLICommand(ctx context.Context, job *queue.Job) error {
+	params, err := decodePayloadMap(job)
 	if err != nil {
 		return err
 	}
+	command := strings.TrimSpace(payloadString(params, "command"))
+	if command == "" {
+		return errors.New("jobs: run_cli_command 缺少 command")
+	}
+	if d.CommandRunner == nil {
+		return errors.New("jobs: CLI CommandRunner 未配置（main 需绑定 internal/cli.Registry）")
+	}
+	args := make([]string, 0)
+	if raw, ok := params["args"]; ok && raw != nil {
+		switch list := raw.(type) {
+		case []any:
+			for _, item := range list {
+				if item != nil {
+					args = append(args, anyString(item))
+				}
+			}
+		case []string:
+			args = append(args, list...)
+		}
+	}
+	var out io.Writer = io.Discard
+	if d.Logger != nil {
+		out = d.Logger.LineWriter("[CLI " + command + "] ")
+	}
+	return d.CommandRunner(ctx, command, args, out)
+}
+
+func (d *Deps) handleDanmakuMigrateToFiles(ctx context.Context, job *queue.Job) error {
+	params, _ := decodePayloadMap(job)
+	cidFilter := payloadInt64(params, "cid")
+	limit := 200
+	if raw, has := params["limit"]; has && raw != nil {
+		limit = int(payloadInt64(params, "limit"))
+	}
+	dryRun := payloadBool(params, "dry_run")
 	cids := make([]int64, 0)
-	for rows.Next() {
-		var cid int64
-		if err := rows.Scan(&cid); err != nil {
-			rows.Close()
+	if cidFilter > 0 {
+		var exists int
+		_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT COUNT(*) FROM danmaku WHERE cid = ?`, cidFilter).Scan(&exists)
+		if exists > 0 {
+			cids = append(cids, cidFilter)
+		}
+	} else {
+		query := `SELECT DISTINCT cid FROM danmaku ORDER BY cid`
+		args := []any{}
+		if limit > 0 {
+			query += ` LIMIT ?`
+			args = append(args, limit)
+		}
+		rows, err := d.DB.MainRead().QueryContext(ctx, query, args...)
+		if err != nil {
 			return err
 		}
-		cids = append(cids, cid)
+		for rows.Next() {
+			var cid int64
+			if err := rows.Scan(&cid); err != nil {
+				rows.Close()
+				return err
+			}
+			cids = append(cids, cid)
+		}
+		rows.Close()
 	}
-	rows.Close()
 	if dryRun {
 		d.logInfo("jobs: 弹幕迁移 dry-run", "cids", len(cids))
 		return nil
@@ -163,7 +211,10 @@ func (d *Deps) handleCommentsReclaimSpace(ctx context.Context, job *queue.Job) e
 	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM comments`).Scan(&maxID); err != nil {
 		return err
 	}
-	const chunk = 1000
+	chunk := payloadInt64(params, "chunk")
+	if chunk <= 0 {
+		chunk = 1000
+	}
 	for start := int64(1); start <= maxID; start += chunk {
 		end := start + chunk - 1
 		if _, err := db.ExecContext(ctx,
@@ -175,18 +226,31 @@ func (d *Deps) handleCommentsReclaimSpace(ctx context.Context, job *queue.Job) e
 		if err != nil {
 			return err
 		}
+		type emoteRow struct {
+			id  int64
+			raw sql.NullString
+		}
+		candidates := make([]emoteRow, 0)
+		for rows.Next() {
+			var r emoteRow
+			if err := rows.Scan(&r.id, &r.raw); err != nil {
+				rows.Close()
+				return err
+			}
+			candidates = append(candidates, r)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return err
+		}
+		rows.Close()
 		type upd struct {
 			id    int64
 			value string
 		}
 		updates := make([]upd, 0)
-		for rows.Next() {
-			var id int64
-			var raw sql.NullString
-			if err := rows.Scan(&id, &raw); err != nil {
-				rows.Close()
-				return err
-			}
+		for _, candidate := range candidates {
+			id, raw := candidate.id, candidate.raw
 			if !raw.Valid {
 				continue
 			}
@@ -219,7 +283,6 @@ func (d *Deps) handleCommentsReclaimSpace(ctx context.Context, job *queue.Job) e
 				updates = append(updates, upd{id: id, value: string(encoded)})
 			}
 		}
-		rows.Close()
 		for _, u := range updates {
 			if _, err := db.ExecContext(ctx, `UPDATE comments SET emotes = ? WHERE id = ?`, u.value, u.id); err != nil {
 				return err
