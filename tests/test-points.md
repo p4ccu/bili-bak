@@ -62,3 +62,21 @@
 | 维护工具箱闭环 | Web `run-command` 白名单（未知/clear-queue/scan-cover target）→ 短命令同步调用 CLI（calc-stats 写缓存）→ 长命令写 go_jobs `run_cli_command`（携带子命令与参数）；`run_cli_command` 处理器真实执行 CLI 并把输出写入 logger 环形缓冲（SSE 可见） | `internal/cli/maintenance_test.go` + `internal/api/system_maintenance_cli_test.go` |
 | 单二进制入口 | `--help`/`list` 不依赖库输出 29 条；CLI 子命令模式初始化双库执行后退出码 0，未知命令退出码 1 | `cmd/server/main_test.go` |
 | 优雅停机 | 随机端口（PORT=0）起服 → `/up` 200 OK → `/api/system/info` 200 返回版本/时区 → cancel → serve 干净返回 nil（HTTP→Scheduler→WorkerPool→DB 关闭顺序）且 goroutine 回落无明显泄漏 | 同上 |
+
+
+# 容器化与发布链路（Dockerfile / compose / build-and-push）测试点
+
+| 范围 | 测试点 | 验证方式 |
+| --- | --- | --- |
+| Dockerfile 结构 | 首行 `# syntax=docker/dockerfile:1`；基础镜像全部锁到 `major.minor.patch`（node / golang / python）；无 `:latest`；Runtime 阶段无 `COPY . .`；ENTRYPOINT/CMD 为 JSON 数组 | `dockerfile-check.sh` G-01/G-02/G-03/G-04/G-12 |
+| Dockerfile 运行时 | 非 root（入口 `PUID/PGID` 降权 + `setpriv --clear-groups`，禁止 PUID=0）；`HEALTHCHECK 30s/5s/15s/3` 打 `/up`；`EXPOSE 8081` 与 `PORT` 一致；OCI 五项 LABEL；`APP_VERSION` 注入并落 `/app/VERSION` | `dockerfile-check.sh` G-05/G-09/G-10/G-19/G-20 + `docker run ... cat /app/VERSION` |
+| 缓存与源 | apt `--no-install-recommends` + 同层 `rm -rf /var/lib/apt/lists/*`；pip 走 cache mount 且不叠加 `--no-cache-dir`；pnpm `--frozen-lockfile`；国内源全部 `ARG` 注入（置空回落官方源） | `dockerfile-check.sh` G-06/G-07/G-15 + hadolint |
+| 前端内嵌链路 | 干净检出（`web/dist` 只有 `.gitkeep`）也能构建：阶段 1 `pnpm install --frozen-lockfile` + `pnpm run build` → `COPY --from=web dist` 供 `go:embed all:dist` | 真实 `docker build`（构建上下文已剔除 `web/dist`） |
+| 构建上下文 | `.dockerignore` 含受管块与 `.env`/`.env.*`/`!.env.example`；忽略 `web/dist`、`web/node_modules`、`docs/`、`testdata/`、`tests/`、`*.sqlite*`、`storage/`、`data/`；不得出现 `!.env` | `grep -qxF` 断言 + `git check-ignore` |
+| compose 规范 | 无顶层 `version:`；`image` 写死 `X.Y.Z`（无 `:latest`）；变量全部 `${VAR}` / `${VAR:?}`；`security_opt: no-new-privileges` + `cap_drop: [ALL]` + 最小 `cap_add`；`logging 10m×3`；`healthcheck 30s/5s/15s/3`；`restart: unless-stopped`；`TZ=Asia/Shanghai`；Unraid 标签 | `docker compose config -q` / `--images` / `grep` 断言 |
+| compose 生产挂载 | `.env` 的 `DATA_DIR`/`MEDIA_DIR` 指向既有生产双库与媒体根目录；渲染结果与旧版 mybili 容器挂载一致（`/data`、`/app/storage/app/public`）；绝不在空目录上启动 | `docker compose config` 渲染比对 + `docker inspect mybili` |
+| 打包脚本 | 版本号严格 `X.Y.Z`、默认 patch +1、双标签、仅两次 push 全成功后回写 `.env`；`--no-push`/`--no-bump`/`--dry-run`/`--platform`；多架构自动 buildx 且禁 `--no-push`；重复发布保护 `--allow-overwrite`；`set -euo pipefail` + `trap` 行号 | `bash -n` + `--dry-run`（前后 `.env` sha256 一致）+ `--no-push --no-bump` 真实构建 |
+| 脚本 / 按钮 | `.bat`、`.ps1` 与 `.sh` 参数语义等价；`.vscode/tasks.json` 提供 `build-push`/`build-only`/`build-dry-run`；`.vscode/settings.json` 用 `VsCodeTaskButtons` 暴露按钮 | JSON 解析 + 与标准模板逐行 diff |
+| 权限与降权 | 索引模式 `100755`；镜像内入口 `COPY --chmod=0755` + `sed` 清洗 CRLF；`PUID=0` 拒绝启动；属主一致跳过递归 `chown`；非 root 启动仅补目录并透传 | `git ls-files -s` + `docker run` 观察 entrypoint 输出 |
+| 脱敏 | 仓库只提交 `.env.example`（`CHANGE_ME` / `<NAS_IP>` / `<PUBLIC_HOST>` 占位）；`.env` 同时被 `.gitignore` 与 `.dockerignore` 排除；README 无真实域名/内网 IP/密钥 | `git check-ignore -v .env` + 全文 grep |
+| 回归安全 | 改动不触碰生产库/媒体目录：不执行 `docker compose up`、不挂生产路径启动测试容器、不写生产数据目录 | 生产容器仍持续运行未被重建；测试容器/卷已清理 |
