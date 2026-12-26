@@ -749,7 +749,7 @@
 **端点解析（发现优先、失败回退派生，结果缓存 1 小时）**（`app/Http/Controllers/SsoController.php:33-71`）：
 - `endpoints()` = `cache()->remember('sso.oidc.endpoints', 3600, fn)`：先 `Http::timeout(5)->get($issuer.'.well-known/openid-configuration')`；若 2xx 且 JSON 含非空 `authorization_endpoint` → 用 `array_merge($fallback, array_intersect_key($json, $fallback))`（即仅取 `authorization_endpoint`/`token_endpoint`/`userinfo_endpoint`/`end_session_endpoint` 四个键覆盖回退值）；否则记录 warning（`[SSO] OIDC 发现失败/异常，回退派生端点`）并返回 `$fallback`。
 - `$fallback` = `issuer.'authorize/'`、`issuer.'token/'`、`issuer.'userinfo/'`、`issuer.'end_session/'`（issuer 已带尾 `/`）。
-- 实测（`tests/Feature/SsoAuthTest.php`）：默认 issuers 如 `https://<PUBLIC_HOST>/authentik/application/o/mybili/` 回退到 `.../mybili/authorize/`；新版 authentik 发现文档可能给出不带 slug 的 `.../o/authorize/` 与连字符 `.../mybili/end-session/`，实现必须逐字使用发现结果（不可自行拼后缀）。
+- 实测（`tests/Feature/SsoAuthTest.php`）：默认 issuers 如 `https://<PUBLIC_HOST>/authentik/application/o/<app-slug>/` 回退到 `.../<app-slug>/authorize/`；新版 authentik 发现文档可能给出不带 slug 的 `.../o/authorize/` 与连字符 `.../mybili/end-session/`，实现必须逐字使用发现结果（不可自行拼后缀）。
 - `endpoint('authorize'|'token'|'userinfo'|'end_session')` 映射到上述 4 个键；发现失败/缺键时取 `''`（`endpoint('authorize')` 为 `''` 时 redirect URL 以 `?` 开头）。
 - `cache()` 使用默认缓存 store（§1.6），键 `sso.oidc.endpoints`（前缀 `CACHE_PREFIX`）。
 
@@ -758,7 +758,7 @@
 1. **Method 与路径**：`GET /auth/sso/redirect`（`routes/web.php:8` → `SsoController@redirect`，`SsoController.php:76-97`）。
 2. **鉴权与参数**：web 组但 `auth/*` 路径被 `EnsureSsoAuthenticated` 放行；**无登录要求**；无 query/body 参数。行为前置：`config('sso.client_id')` 为空串 → `abort(500, 'SSO 未配置：缺少 SSO_CLIENT_ID')`（HTML 错误页或 JSON，取决于 `Accept`）。
 3. **响应**：成功 `HTTP 302`，`Location` = 绝对授权 URL（`redirect()->away($authorizeUrl)`）；URL query 顺序固定（`http_build_query`）：
-   `authorization_endpoint?client_id=<SSO_CLIENT_ID>&redirect_uri=<redirectUri()>&response_type=code&scope=<SSO_SCOPE>&state=<32位随机>&nonce=<32位随机>`（`redirect_uri` 经 urlencode 如 `https%3A%2F%2F<PUBLIC_HOST>%2Fmybili%2Fauth%2Fsso%2Fcallback`；`scope=openid+profile+email`）。
+   `authorization_endpoint?client_id=<SSO_CLIENT_ID>&redirect_uri=<redirectUri()>&response_type=code&scope=<SSO_SCOPE>&state=<32位随机>&nonce=<32位随机>`（`redirect_uri` 经 urlencode 如 `https%3A%2F%2F<PUBLIC_HOST>%2F<subpath>%2Fauth%2Fsso%2Fcallback`；`scope=openid+profile+email`）。
    同时写 session：`sso_state=<state>`、`sso_nonce=<nonce>`（`$request->session()->put([...])`，server 侧 session；`.env.example:48` `SESSION_DRIVER=redis`）。
    无 JSON body。
 4. **数据库与文件逻辑**：不读数据库、不读文件；session 写入（`sessions` 表或配置的 redis/database 会话存储，取决于 `SESSION_DRIVER`）；缓存读取/写入 `sso.oidc.endpoints`；出站 HTTP 仅 OIDC 发现（5s 超时）。

@@ -1,5 +1,5 @@
 /**
- * 子路径部署（nginx 剥前缀，如 https://<PUBLIC_HOST>/mybili/ → 容器根路径）下的
+ * 子路径部署（nginx 剥前缀，如 https://<PUBLIC_HOST>/<subpath>/ → 容器根路径）下的
  * 浏览器侧 URL 前缀适配（第 SSO 项·资源 URL 修复）。
  *
  * BASE 由 welcome.blade.php 注入的 window.__MYBILI_BASE__ 提供

@@ -1,11 +1,18 @@
 #!/usr/bin/env python3
 import json
+import os
 import sys
 import urllib.error
 import urllib.request
 
-PHP_BASE = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else "http://127.0.0.1:15151"
-GO_BASE = sys.argv[2].rstrip("/") if len(sys.argv) > 2 else "http://127.0.0.1:15152"
+# 用法: diff_api.py [PHP_BASE] [GO_BASE]
+# 未传参数时读环境变量 PHP_BASE / GO_BASE，兜底指向本机回环（不硬编码内网地址）。
+PHP_BASE = sys.argv[1].rstrip("/") if len(sys.argv) > 1 else os.environ.get(
+    "PHP_BASE", "http://127.0.0.1:15151"
+)
+GO_BASE = sys.argv[2].rstrip("/") if len(sys.argv) > 2 else os.environ.get(
+    "GO_BASE", "http://127.0.0.1:15152"
+)
 
 # 允许正常运行时值差异的键（仍严格校验类型与存在性）
 VOLATILE_KEYS = {
