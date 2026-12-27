@@ -97,3 +97,32 @@
 | 部署配置与文档 | `docker-compose.yml` / `.env.example` 含 `CHOWN_MEDIA`（默认 `false`）与 `PUID=99`/`PGID=100` 说明；已清理 `APP_DIRS`；`README.md` 含经入口脚本降权执行 `docker exec` 的运维命令、分层属主策略、Trixie/QSV 与许可证标签说明 | `docker compose config` + `grep` 断言 |
 | 构建脚本 | `build-and-push.{sh,ps1,bat}` 未硬编码 `RUNTIME_IMAGE`/`bookworm`（底座只在 `Dockerfile` 的 `ARG` 内） | `grep -n 'bookworm\|RUNTIME_IMAGE'` |
 | 范围红线 | 未改动 `cmd/`、`internal/`、`web/src/`；未执行 `docker compose up` / 不触碰生产挂载点 | `git status --short` |
+
+# 运维工具箱参数与 B 站字段容错修复（`--fav` 科学计数法 / bool 字段）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 工具箱数字参数（回归生产 `--fav 非法: 非法整数: "1.24416686e+08"`） | `DecodeJSONBodyUseNumber` 保留数字字面量为 `json.Number`（对照 `DecodeJSONBody` 仍得 float64）；空体/非法 JSON/末尾多余内容语义与 `DecodeJSONBody` 一致 | `internal/api/json_test.go` |
+| 工具箱 API 入参 | `POST /api/system/maintenance/run-command`：`favId` 为 JSON 数字（124416686/953972086）时 `run_cli_command` payload 为 `--fav=124416686`（无 `e+08`）；`page1` 为 `true/false/1/0` 的布尔与数字形态；`type=sub` 忽略 `favId`；科学计数法字面量原样透传；非法 JSON 仍返回 500 `{success:false,message:"执行失败: …"}` | `internal/api/system_maintenance_cli_test.go` |
+| 服务层参数转换 | `maintenanceStringParam`：`float64` 整数值输出十进制整数（124416686 → `124416686`）、`json.Number` 原文、`int/int64/bool/float32/缺键`；`maintenanceBoolParam`：`json.Number` 0/1/0.5/非法值；`maintenanceIntParam`：`json.Number` 整数/科学计数法/非法值/默认值 | `internal/service/system_ops_params_test.go` |
+| CLI 整数解析 | `parseInt64Loose`：十进制、正负号、`1.24416686e+08`/`124416686.0`；拒绝 `1.5`/`abc`/`12abc`/`1e300`/`NaN`/`Inf`/`0x1f`；`parseOptionalInt64` 空串→0、错误信息保持 `非法整数: "abc"`；`optionalPositionalInt64` 正整数与科学计数法位置参数 | `internal/cli/helpers_test.go` |
+| 工具箱端到端 | 服务层 `sync-target` 传 `float64`/`json.Number`/科学计数法/字符串 `favId` 时 payload 正确；`app:sync-media --fav-videos --fav=1.24416686e+08` 真正派发 `update_fav_videos`（payload `{"fav":124416686,"page":1}`）；`run_cli_command` 处理器执行历史坏参数任务成功 | `internal/cli/maintenance_test.go` |
+| `FlexInt` 容错解析 | 整数/负数/大整数、浮点（截断）、`true/false`、字符串数字/`true`/`false`/空串、`null`；拒绝对象/数组/`"abc"`；序列化仍输出整数 | `internal/bilibili/flex_test.go` |
+| UP 主投稿（生产 `UpArchiveVideo.item.state` bool 失败） | `GetUpVideos` 解析 `"state":true/false/0` 条目成功，其余字段与 `last_aid` 不受影响 | 同上 |
+| 视频详情（生产 `VideoInfo.is_upower_exclusive` bool 失败） | `GetVideoInfo` 解析 `is_upower_exclusive`/`is_union_video`/`state` 为 bool 成功（1/1/1） | 同上 |
+| 其它 `state` 字段统一容错 | `FavFolder`/`FavFolderInfo`/`ArchiveVideo`/`SeasonMeta`/`SeriesMeta`/`VideoTag` 等 `state` 字段改用 `FlexInt`，序列化仍为整数 | `internal/bilibili/types_*.go` + `flex_test.go` |
+
+# 运维页面改造 + B 站交互（WBI / 本地化 / 品牌）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| WBI（nav -101 容错） | nav 返回 `code=-101` 且带 `data.wbi_img` 时：`GetCommentMainPage`、`GetDanmaku`、`GetVideoPartFromWbiApi` 均能签名成功（query 含 `w_rid`/`wts`，nav 仅请求 1 次）；`-101` 且 `data=null` 仍报错（`ErrWBIKeysUnavailable`/Cookie 过期）；`GetNavInfo`/`GetCurrentUser`/`CheckCookie` 仍严格按 -101 返回失败/`false` | `internal/bilibili/wbi_nav_test.go` |
+| `/api/system/info` Go 运行时信息 | 新增 `go_version`/`go_os`/`go_arch`/`num_cpu`/`gomaxprocs`，取值与 `runtime.*` 一致；`database_version` 为版本号；兼容字段 `php_version`/`php_sapi`/`php_cli_version`/`laravel_version` 仍存在 | `internal/api/system_tools_ops_test.go`（`TestSystemInfoGoRuntimeFields`） |
+| 日志读取来源（合并日志页） | 环形缓冲优先（有内容即返回，忽略 legacy 文件）；环形缓冲为空时回落 `storage/logs/laravel.log`；两者皆无时返回 `No logs found for [type] at path: ...` | 既有 `TestLogsReadClearAndRingBuffer` + 新增 `TestClearLogsWithoutLegacyFileClearsRingBuffer` |
+| 清空日志 | 无 legacy `laravel.log` 时清空仍成功（清空环形缓冲）；清空后新日志可见、旧日志不可见；`supervisor` 缺文件仍 404；已知类型文件存在时仍截断为 0 字节 | 同上 |
+| 日志格式化 / 文案 | `FormatLogEntry` 输出 `[ts] LEVEL: message k=v`（无 `production.` 前缀，attrs 键排序）；`horizon_snapshot` 任务日志为 `jobs: 队列监控快照已记录（go_jobs）`（不含 horizon/Redis/Laravel/PHP 字样） | `internal/service/log_format_test.go`、`internal/jobs/system_jobs_test.go` |
+| 静态资源（logo / favicon） | `web/public/assets/images/{favicon.svg,logo-white.svg,notfound.webp}` 进入 `web/dist/assets/images/`；SPA 处理器在根路径与 `/mybili` 子路径均返回 200 且 Content-Type 为 `image/svg+xml` / `image/webp`；`dist/index.html` 标题为 `Bili-bak` 且无 `Mybili` 残留 | `web/embed_test.go`（`TestDistImageAssetsServed`、`TestDistIndexTitleAndBrand`） |
+| 前端品牌与文案（构建产物断言） | 构建产物含 `Bili-bak`、`Go 队列积压探针`、`p4ccu/bili-bak`；不含 `Laravel 业务`/`守护进程`/`Horizon 队列`/`Mybili`/`PHP 版本`/`Laravel 版本`/`abcdpm/mybili` | `npm run build` + `grep` 断言（见 test-report） |
+| 前端类型检查 | `npx vue-tsc -b` 无新增错误（仅剩 `VideoView.vue` 4 处既有错误） | `web` 目录 |
+| 生产只读巡检（不改数据） | 容器健康、Cookie `exist=true/logged=true`、队列 pending=0、`download_queue` failed=10（均为 2026-12-23 legacy 记录）、`/dev/dri` 存在（GID 18）、`/data` 与媒体挂载可读写 | `docker inspect/logs/exec curl`（见 test-report） |
+| B 站公网只读探针 | 匿名（无 Cookie）下 `GetVideoInfo`/`GetVideoParts`/`GetVideoTags`/`GetDanmaku`（1402 条）/`FetchVideoComments`（20 条）均成功；`yt-dlp 2026.12.12` 以仓库参数 `-f bestvideo+bestaudio/best --playlist-items 1` 模拟解析成功 | 临时探针测试（已删除）+ `docker run --rm bili-bak:local yt-dlp --simulate` |

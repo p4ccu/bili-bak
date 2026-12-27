@@ -191,3 +191,76 @@
   - `CHOWN_MEDIA=true` 的 `chown -R` 在 4.25 TB 目录上耗时可能数十分钟到数小时，仅在首次整体迁移使用；`find /data -maxdepth 2` 在极端挂载异常时会回落 `chown -R /data`（/data 仅双库，体量小）。
   - `docker exec` 直跑二进制（不经入口脚本）仍会以 root 执行，属使用者操作规范问题，已在 README 显式警示。
   - `.env` 中若有人把 `HOME`/`STORAGE_APP_PATH` 改成不可写目录，`yt-dlp` 仍会失败（入口脚本按 `STORAGE_APP_PATH` 推导并修正属主）。
+
+# 运维工具箱参数与 B 站字段容错修复测试报告
+
+- 生产日志依据（只读 `docker logs bili-bak`，未查看/修改生产库与媒体目录）：
+  - `queue: 任务最终失败 attempts=1 error=--fav 非法: 非法整数: "9.53972086e+08" / "1.24416686e+08" job_type=run_cli_command`（job 1/2/5）
+  - `[UP主管理] 解析UP主视频响应失败: json: cannot unmarshal bool into Go struct field UpArchiveVideo.item.state of type int`（update_subscription 多任务）
+  - `[视频管理] 解析视频信息失败: json: cannot unmarshal bool into Go struct field VideoInfo.is_upower_exclusive of type int`（download_comments/pull_video_info）
+- 根因：
+  1. `LogView.vue` 直接回传 `metadata` 里的数字 `favId`，Go 以 `map[string]any` 解码得到 `float64`，`maintenanceStringParam` 用 `%v` 格式化 → `1.24416686e+08`，CLI `strconv.ParseInt` 拒绝；而 PHP 侧 `json_decode` 整数分支得到 `124416686`。
+  2. B 站 `space/archive/cursor` 的 `state`、`web-interface/view` 的 `is_upower_exclusive` 实际会返回 `true/false`，按 `int` 反序列化整包失败。
+- 变更范围：`internal/api/{json.go,json_test.go,system_tools_handler.go,system_maintenance_cli_test.go}`、`internal/service/{system_ops_service.go,system_ops_params_test.go}`、`internal/cli/{helpers.go,helpers_test.go,maintenance_test.go}`、`internal/bilibili/{types_flex.go,types_fav.go,types_subscription.go,types_video.go,flex_test.go}`、`tests/*`。**未改动 `web/src/`（前端保持冻结）、`cmd/`、生产库与媒体目录**。
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 格式化 | `gofmt -l internal cmd` | 无输出（全部已格式化） |
+| 静态检查 | `go vet ./...` | 通过（修复了自测中 1 处 `Errorf` 动词误用） |
+| 构建 | `go build ./...` | 通过 |
+| 定向测试 | `go test ./internal/bilibili/... ./internal/cli/... ./internal/service/... ./internal/api/... -count=1` | 4 个包全部 ok |
+| 全量测试 | `go test ./... -count=1` | 12 个包全部 ok（cmd/server、api、bilibili、cli、config、jobs、logger、media、queue、service、storage、web） |
+
+- 覆盖要点（对应 `tests/test-points.md` 新增表）：
+  - `DecodeJSONBodyUseNumber`（`UseNumber` + 末尾多余 token 拒绝）只用于 `run-command`，其它接口继续走 `DecodeJSONBody`（float64 契约不变）；测试同时断言两者对照结果。
+  - `maintenanceStringParam` 对 `float64`/`float32` 整数值输出十进制整数（`124416686`，不再是 `1.24416686e+08`），`json.Number` 保留原文；`maintenanceBoolParam`/`maintenanceIntParam` 补齐 `json.Number` 分支（`0` 仍为假、`0.5` 为真，与 PHP 真值语义一致）。
+  - `parseInt64Loose` 兼容 `1.24416686e+08`/`124416686.0` 这类「精确整数」写法（等价 PHP `(int)`），但 `1.5`/`abc`/`1e300`/`NaN`/`Inf` 仍报错，不静默截断/丢精度；错误信息保持 `非法整数: "…"`，`--fav 非法: %w` 包装形态不变。
+  - `FlexInt` 兼容整数/浮点/bool/数字字符串/null，非法值仍报错；套用到 `UpArchiveVideo.state`、`VideoInfo.state/is_union_video/is_upower_exclusive` 以及 `FavFolder/FavFolderInfo/ArchiveVideo/SeasonMeta/SeriesMeta/VideoTag` 的 `state` 字段，序列化仍输出整数（线上字段类型不变）。
+  - 端到端回归：`sync-target` + 数字 `favId` → `run_cli_command` payload `--fav=124416686`；`app:sync-media --fav=1.24416686e+08` 与历史坏参数 `run_cli_command` 任务均能成功派发 `update_fav_videos`（payload `{"fav":124416686,"page":1}`）。
+- 跳过项：未执行 `-race`（沙箱容器无 gcc，与既有各 Phase 约定一致）；未真实调用 B 站接口（用 `httptest` 伪造上游响应复现生产 payload）。
+- 剩余风险 / 待办：
+  - 生产库中已失败的 `run_cli_command` 记录（job 1/2/5）与失败的 `update_subscription` 记录不会被自动重跑，需在镜像更新后从界面重新触发（`clear-queue` 的 `all` 分支只清 failed 任务，属既有语义）。
+  - 其它 B 站字段若也出现 int/bool 混用，可复用 `bilibili.FlexInt` 一类修复；本次只覆盖日志里实际出现与同名字段的 `state` 系列。
+  - 本次未构建镜像/未重启生产容器（按任务要求“不要乱动生产环境”）。
+
+# 运维页面改造 + B 站交互排查测试报告
+
+- 生产巡检（**全部只读**：`docker inspect` / `docker logs` / `docker exec ls` / 只读 GET 接口；未写入任何库、未改任何生产文件）：
+  - 容器：`llllalex/bili-bak`（`APP_VERSION=1.0.2`），`running` / `healthy`，`PUID=1000 PGID=100`，`SSO_ENABLED=false`/`PASSWORD_LOGIN_ENABLED=false`。
+  - Cookie（第 7 项）：`GET /api/cookie/exist` → `{"exist":true}`；`GET /api/cookie/status` → `{"logged":true}` —— **登录态正常**。
+  - 队列：`GET /api/system/queue-stats?queue=default` → `queue_total=0`（当前无积压）；`GET /api/download-queue/stat` → `pending=0 running=0 done=103 failed=10`；10 条 failed 的 `created_at` 为 `2026-12-23`（**旧版 PHP 时期遗留**，非本次 Go 部署产生），错误信息为 `yt-dlp` 下载中断。
+  - 挂载：`/data`（shfs 1.9T，剩 316G）双库属主 `1000:100`，`comments.sqlite` 4.1GB + `database.sqlite` 3.9GB；媒体根 `59T`（剩 7.3T）；`/dev/dri/{card0,renderD128}` 存在（GID 18）。
+  - 日志：`update_subscription` 60 条、`run_cli_command` 3 条、`download_comments` 3 条失败，错误为 `UpArchiveVideo.item.state`/`VideoInfo.is_upower_exclusive` bool 反序列化与 `--fav` 科学计数法（**上一轮修复未部署到生产镜像**，生产仍为 v1.0.2）。
+- 本轮新发现并修复的关键缺陷（B 站交互）：
+  1. **WBI keys 在 `nav` 返回 `-101` 时被整体丢弃**：B 站 `/x/web-interface/nav` 在未登录/登录态失效时仍返回 `data.wbi_img`，旧版 `WbiSigner` 直接读 data 不判 code；Go 侧 `doJSON` 遇非零业务码直接报错，导致**弹幕（seg.so）、评论（reply/wbi/main）、WBI 分 P 全部失败**。已新增 `doJSONTolerate` + `getNavInfoForWbi`（仅 `-101` 且带 data 时容错，仍触发 Cookie 过期日志/通知；`GetNavInfo`/`GetCurrentUser`/`CheckCookie` 保持严格）。
+  2. **合并日志后「清空日志」404 且空文件挡住新日志**：Go 只写环形缓冲不写 `storage/logs/laravel.log`，生产点「清空日志」必然 404；且一旦创建空文件，`/api/system/logs` 会优先返回空文件导致新日志不可见。已改为环形缓冲优先（legacy 文件仅作回退），`ClearLogFile` 对 `laravel` 在无文件时也清空环形缓冲并返回成功（`supervisor` 保持 404）。
+- 变更范围：Go 侧 `internal/bilibili/{response.go,api_nav.go,wbi_nav_test.go}`、`internal/service/{system_service.go,system_ops_service.go,log_format_test.go}`、`internal/jobs/{system_jobs.go,system_jobs_test.go}`、`internal/queue/schedule.go`、`internal/api/{system_tools_handler.go,system_tools_ops_test.go}`；Web 侧 `web/index.html`、`web/src/{App.vue,language.ts,pages/About.vue,pages/LogView.vue,pages/ProgressView.vue,pages/SettingsView.vue}`、`web/public/assets/images/{favicon.svg,logo-white.svg,notfound.webp}`、`web/embed_test.go`；文档 `tests/*`。**未改动 `cmd/`，未触碰生产数据/容器**。
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 前端构建 | `cd web && npm run build`（vite 5.4.21） | 通过（rc=0，产出 `dist/assets/index-CnQaE6T7.js` 等，`dist/assets/images/*` 3 个资源已拷贝） |
+| 前端类型 | `cd web && npx vue-tsc -b` | 仅剩 `VideoView.vue` 4 处**既有**类型错误（与改动无关，改动文件零错误） |
+| 构建产物断言 | `grep -c` 于 `web/dist/assets/index-*.js` | `Laravel 业务`=0、`守护进程`=0、`Horizon 队列`=0、`Mybili`=0、`PHP 版本`=0、`Laravel 版本`=0、`abcdpm/mybili`=0；`Bili-bak`=3、`Go 队列积压探针`=1 |
+| 静态检查 | `gofmt -l internal cmd web` / `go vet ./...` | 无输出 / rc=0 |
+| 构建 | `go build ./...` | 通过 |
+| 全量测试 | `go test ./... -count=1` | **12 个包全部 ok**（含新增 WBI/Cookie/日志/系统信息/静态资源用例） |
+| B 站公网只读探针 | 临时测试（匿名、无 Cookie，`LIVE_PROBE=1 go test ./internal/bilibili -run TestLiveProbe2`） | `GetVideoInfo`✓ `GetDanmaku` **1402 条**（首条 `80年代迪厅必放金曲`）、`FetchVideoComments` **20 条**（首条 rpid=3760801399）、`GetVideoParts` 1 个；探针文件已删除 |
+| yt-dlp 探针 | `docker run --rm --entrypoint sh bili-bak:local -c 'yt-dlp --version; yt-dlp -f "bestvideo+bestaudio/best" --playlist-items 1 --simulate ... BV1GJ411x7h7'` | `2026.12.12`；解析成功（提示 1080P 高码率需 Cookie；容器内有有效 Cookie） |
+
+- 逐项对应（用户 11 条）：
+  1. LogView 去掉「Laravel 业务 / 守护进程」切换按钮，单一日志视图（后端只读一路环形缓冲）。
+  2. 「Horizon 队列积压探针 (抽样前 100000 条)」→「Go 队列积压探针 (go_jobs，抽样前 500 条)」（后端实际抽样上限 500）。
+  3. 补齐缺失静态资源 `web/public/assets/images/{favicon.svg,logo-white.svg,notfound.webp}`（此前 `public/` 只有 `.gitkeep`，logo 与 favicon 全部 404）。
+  4. 关于页系统信息改为 Go 运行时信息（`go_version`/`go_os`/`go_arch`/`num_cpu`/`gomaxprocs` + SQLite 版本），仓库地址改为 `https://github.com/p4ccu/bili-bak`；接口保留旧字段兼容。
+  5. 页面品牌 `Mybili/mybili` → `Bili-bak`（标题、导航栏、关于页、邮件默认发件人名）；`ProgressView` 里失效的 `/horizon` 链接改指向 `/logs`。
+  6. `UpArchiveVideo.item.state` bool 失败：上一轮已用 `FlexInt` 修复（本轮工作区保持），生产镜像待更新。
+  7. Cookie 状态：生产实测 `logged=true`（正常）。
+  8. 生产容器巡检结论见上（健康、无积压、失败任务为旧版遗留）。
+  9. B 站交互全量排查：发现并修复 WBI `-101` 丢 keys 缺陷（弹幕/评论/分P）；核对 fav/subscription/video/tag/card/audio 等 12 个接口参数与 `rules/01_bilibili_client.md` 一致；yt-dlp 参数模板实测可解析。
+  10. 新增测试见 `tests/test-points.md` 对应表；全量回归 12 包通过。
+  11. 日志表述：`FormatLogEntry` 去掉 Laravel `production.` 通道前缀；`horizon_snapshot` 文案改为 `jobs: 队列监控快照已记录（go_jobs）`、定时任务描述改为「记录 go_jobs 队列监控快照」；`stats_send` 文案改为「使用统计上报已跳过（未接入外部统计后端）」。
+- 跳过项：未执行 `-race`（环境无 gcc，沿用既有约定）；未重建/重启生产容器（未获部署授权，按“谨慎修改生产”处理）；未在 4.25TB 媒体上回归入口脚本（本轮未改 `scripts/entrypoint.sh`）。
+- 剩余风险/后续动作：
+  - 生产镜像仍为 `1.0.2`，**需重新构建并部署**才会包含本轮 + 上一轮全部修复（bool 字段、`--fav`、WBI、日志/UI）。
+  - 生产 `go_jobs` 中已 failed 的任务（`run_cli_command`、`update_subscription`、`download_comments`）与 `download_queue` 的 10 条 2026-12-23 遗留 failed 记录不会自动重跑，需要在界面重试/重新触发。
+  - `GetVideoTags` 在业务码非 0 时 Go 仍返回 error（旧版返回 `[]`），会触发任务重试；本轮未改以免影响既有重试语义，如需严格对齐可后续调整。
