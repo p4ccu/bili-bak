@@ -22,8 +22,12 @@ func normalizeVideoID(id string) (bvid, aid string) {
 }
 
 // fetchWbiKeys 通过 nav 接口获取并提取 img_key/sub_key（供 WbiSigner 缓存）。
+//
+// 与旧版 WbiSigner 一致：不判业务码，只要响应体带 data.wbi_img 就提取 keys。
+// B 站在 -101（未登录 / Cookie 过期）时仍会在 data 中返回 wbi_img，若按业务码直接报错，
+// 弹幕（seg.so）、评论（reply/wbi/main）与 WBI 分 P 会在未登录/登录态失效时全部失败。
 func (c *Client) fetchWbiKeys(ctx context.Context) (string, string, error) {
-	info, err := c.GetNavInfo(ctx)
+	info, err := c.getNavInfoForWbi(ctx)
 	if err != nil {
 		return "", "", err
 	}
@@ -38,6 +42,27 @@ func (c *Client) fetchWbiKeys(ctx context.Context) (string, string, error) {
 		return "", "", ErrWBIKeysUnavailable
 	}
 	return imgKey, subKey, nil
+}
+
+// getNavInfoForWbi 获取 nav（允许业务码 -101：未登录时 data.wbi_img 仍可用）。
+// 不用于登录态判断（登录态请用 GetNavInfo / GetCurrentUser / CheckCookie）。
+func (c *Client) getNavInfoForWbi(ctx context.Context) (*NavInfo, error) {
+	data, err := c.doJSONTolerate(ctx, requestSpec{
+		host: c.cfg.APIHost,
+		path: "/x/web-interface/nav",
+		auth: authWeb,
+	}, func(code int) bool { return code == -101 })
+	if err != nil {
+		return nil, err
+	}
+	if isJSONNull(data) {
+		return &NavInfo{}, nil
+	}
+	var info NavInfo
+	if err := json.Unmarshal(data, &info); err != nil {
+		return nil, fmt.Errorf("bilibili: 解析 nav 响应失败: %w", err)
+	}
+	return &info, nil
 }
 
 // GetNavInfo 调用 GET /x/web-interface/nav 获取当前登录态与 WBI keys。

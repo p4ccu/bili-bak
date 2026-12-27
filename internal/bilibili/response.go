@@ -18,6 +18,15 @@ type apiEnvelope struct {
 // doJSON 请求并解析标准 {code,message,ttl,data} 信封。
 // code==0 视为成功并重置熔断器连续计数；code!=0 返回 typed error。
 func (c *Client) doJSON(ctx context.Context, spec requestSpec) (json.RawMessage, error) {
+	return c.doJSONTolerate(ctx, spec, nil)
+}
+
+// doJSONTolerate 与 doJSON 相同，但当 tolerate(code) 为真且响应仍带 data 时返回该 data
+// 而不报错。用于 nav：B 站在 -101（未登录/Cookie 过期）响应里依然返回 data.wbi_img，
+// 旧版 WbiSigner 直接读 data.wbi_img 不判 code；Go 若按业务码丢弃会导致弹幕、评论、
+// WBI 分 P 在未登录/登录态失效时全部失败。
+// 无论是否容忍，仍会执行 handleBusinessCode 的日志 / 熔断 / Cookie 过期通知副作用。
+func (c *Client) doJSONTolerate(ctx context.Context, spec requestSpec, tolerate func(code int) bool) (json.RawMessage, error) {
 	body, err := c.send(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -31,7 +40,11 @@ func (c *Client) doJSON(ctx context.Context, spec requestSpec) (json.RawMessage,
 		return nil, fmt.Errorf("bilibili: 解析 %s 响应失败: %w", spec.path, err)
 	}
 	if env.Code != 0 {
-		return nil, c.handleBusinessCode(ctx, spec, env.Code, env.Message)
+		codeErr := c.handleBusinessCode(ctx, spec, env.Code, env.Message)
+		if tolerate != nil && tolerate(env.Code) && !isJSONNull(env.Data) {
+			return env.Data, nil
+		}
+		return nil, codeErr
 	}
 	c.breaker.RecordSuccess()
 	return env.Data, nil
