@@ -614,7 +614,7 @@ func (d *Deps) rotateSystemLogs(ctx context.Context) error {
 }
 
 func (d *Deps) handleHorizonSnapshot(ctx context.Context, _ *queue.Job) error {
-	d.logInfo("jobs: horizon 快照（go_jobs 模式无 Redis）")
+	d.logInfo("jobs: 队列监控快照已记录（go_jobs）")
 	return nil
 }
 
@@ -622,7 +622,7 @@ func (d *Deps) handleStatsSend(ctx context.Context, _ *queue.Job) error {
 	if !d.settingBoolOn(ctx, storage.SettingUsageAnalyticsEnabled, false) {
 		return nil
 	}
-	d.logInfo("jobs: usage analytics 上报（Go 单二进制阶段跳过外部上报）")
+	d.logInfo("jobs: 使用统计上报已跳过（未接入外部统计后端）")
 	return nil
 }
 

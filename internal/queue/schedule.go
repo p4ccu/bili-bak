@@ -132,7 +132,7 @@ var ScheduledTasks = []TaskDef{
 		true, ""},
 	{"database_vacuum", "数据库空间回收", "执行 SQLite VACUUM", FrequencyWeekly, "05:45",
 		true, ""},
-	{"horizon_snapshot", "队列监控快照", "记录队列监控快照", FrequencyEveryMinute, "",
+	{"horizon_snapshot", "队列监控快照", "记录 go_jobs 队列监控快照", FrequencyEveryMinute, "",
 		false, ""},
 	{"stats_send", "使用统计上报", "usage_analytics_enabled=on 时上报使用统计", FrequencyDaily, "00:00",
 		false, storage.SettingUsageAnalyticsEnabled},

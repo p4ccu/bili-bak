@@ -274,7 +274,7 @@ var scheduledTaskDefs = []scheduledTaskDef{
 	{"rotate_system_logs", "日志瘦身", "日志超过 50MB 时保留末 5000 行", "daily", "03:30"},
 	{"database_analyze", "数据库统计更新", "执行 SQLite ANALYZE", "daily", "03:40"},
 	{"database_vacuum", "数据库空间回收", "执行 SQLite VACUUM", "weekly", "05:45"},
-	{"horizon_snapshot", "队列监控快照", "记录队列监控快照", "everyMinute", ""},
+	{"horizon_snapshot", "队列监控快照", "记录 go_jobs 队列监控快照", "everyMinute", ""},
 	{"stats_send", "使用统计上报", "usage_analytics_enabled=on 时上报使用统计", "daily", "00:00"},
 }
 
