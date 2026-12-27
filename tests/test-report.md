@@ -264,3 +264,52 @@
   - 生产镜像仍为 `1.0.2`，**需重新构建并部署**才会包含本轮 + 上一轮全部修复（bool 字段、`--fav`、WBI、日志/UI）。
   - 生产 `go_jobs` 中已 failed 的任务（`run_cli_command`、`update_subscription`、`download_comments`）与 `download_queue` 的 10 条 2026-12-23 遗留 failed 记录不会自动重跑，需要在界面重试/重新触发。
   - `GetVideoTags` 在业务码非 0 时 Go 仍返回 error（旧版返回 `[]`），会触发任务重试；本轮未改以免影响既有重试语义，如需严格对齐可后续调整。
+
+# 视频/弹幕/评论无法下载排查与修复报告（目标视频 BV17uSnzhEjw）
+
+## 生产只读排查（未修改任何数据/容器）
+
+- 容器：`llllalex/bili-bak`（latest=1.0.3，含上一轮修复）00:29 启动，`healthy`；日志已有新文案（`jobs: 队列监控快照已记录（go_jobs）`）。
+- 目标视频：`videos.id=117852963080733`（`BV17uSnzhEjw`），属收藏夹 `953972086 课程/教程`（不在 `fav_exclude` 的 902721586/3898802686 内）。
+  - `video_downloaded_num=0`、`video_downloaded_at=NULL`、`comments_updated_at=NULL`。
+  - `video_parts` **0 行** → 视频下载与弹幕都以 `video_parts` 为前提，直接无任务可做。
+  - `download_queue` 无该视频任何记录（pending/running/done/failed 全无）。
+  - `comments.sqlite` 中 `comments where video_id=117852963080733` = **0 行**；`go_jobs` 唯一失败任务 `id=548 job_type=download_comments payload.video_id=117852963080733`（23:50 创建视频时派发，3 次均因 `VideoInfo.is_upower_exclusive` bool 反序列化失败，旧镜像缺陷，已修复但未重试）。
+- 对比旧版 PHP 时期同一账号的样本视频（`117858046576434` 等）：video 创建后 ~40-60s 内 `video_parts` 建行，随后 ~40s 内 `download_queue` 入队并完成下载、`danmaku_downloaded_at` 也已写入、评论已抓取（10~13 条）——说明旧版存在事件驱动的「视频保存 → 拉分P → 入队下载/弹幕」链路。
+- `go_jobs` 全量分布证明 Go 侧链路缺失：`scan_video_local_file`、`download_danmaku` 历史 0 条；`pull_video_info` 仅 8 条（均来自订阅/统计路径）。
+- 附带缺陷：`download_cover_image` 已累计 22,367 条（11,316 唯一 payload，最高同一头像重复 210 次，其中 00 点这一小时 20,896 条）——`syncFavoriteVideoItem` 对每个视频的 UP 头像无条件派发，无 `coverables` 判重，每 10 分钟同步都会放大。
+- 其他：`update_subscription` 有一个 seasons 订阅上游返回 `-404 啥都木有`（真实空合集），每次重试 3 次后失败，属既有行为；`default` 队列 pending=1（该订阅），其余队列 0。
+
+## 根因
+
+1. **收藏夹同步不拉分P**：Go `syncFavoriteVideoItem` 只保存 `videos`（+ 封面、仅新视频派发评论），从未像旧版 `VideoUpdated → VideoPartUpdate` 那样派发 `pull_video_info`；订阅路径才会。→ 新收藏视频 `video_parts` 为空。
+2. **分P 建好后不派发下载/弹幕**：`handlePullVideoInfo` 与 `updateNoPartsValidVideo` 只 `upsert video_parts`，缺少旧版 `VideoPartUpdated` 事件副作用（`CheckVideoPartFileToDownloadAction` 入队下载、`VideoPartDanmakuDownload` 自动弹幕）。→ 即使每小时 `no_parts_valid` 补了分P，`go_jobs` 里也不会出现下载/弹幕任务。
+3. **评论**：仅创建视频时派发一次 `download_comments`；本视频首次派发时被旧镜像的 `VideoInfo.is_upower_exclusive` bool bug 打挂，镜像更新后不会自动补跑（要等每日 03:00 `comments_download`：视频 `comments_updated_at IS NULL`，全库仅 17 条 NULL，03:00 批次（按 NULL 优先、上限 255）会覆盖到它；或手动「全量视频评论下载」）。
+4. **UP 头像封面重复派发**（附带）：无 `coverables` 判重导致 2.2 万条冗余任务。
+
+## 修复（Go，未触碰生产数据）
+
+- 新增 `internal/jobs/part_followups.go`：
+  - `enqueuePartFollowUps`：按 `video_parts` 现状对每个分P 派发 `scan_video_local_file{download:true}`（未 `video_download_path`）与 `download_danmaku`（`danmaku_download_enabled=on` 且未抓/超过 7 天）；均带 `unique_key` 去重。
+  - `upperAvatarCovered`：封面关联判重。
+- `internal/jobs/sync_jobs.go`：`syncFavoriteVideoItem` 新增 `pageChanged` 计算；`created || pageChanged`（且 `invalid=0`）派发 `pull_video_info`；UP 头像派发前判重；`handlePullVideoInfo` 建分P后调用 `enqueuePartFollowUps`。
+- `internal/jobs/system_jobs.go`：`updateNoPartsValidVideo` 补建分P后调用 `enqueuePartFollowUps`（兜底链路）。
+- 新增测试 `internal/jobs/part_followups_test.go`（4 个用例，见 test-points）。
+
+## 验证
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `gofmt -l internal cmd web` / `go vet ./...` | 无输出 / rc=0 |
+| 构建 | `go build ./...` | 通过 |
+| 定向测试 | `go test ./internal/jobs -run 'PartFollowUps\|SyncFavoriteVideoItemTriggersPartSync\|PullVideoInfoEnqueuesFollowUps\|UpdateNoPartsValidVideoEnqueuesFollowUps' -v` | 4/4 PASS |
+| 全量回归 | `go test ./... -count=1` | 12 包全部 ok |
+
+## 后续动作（需部署/人工操作）
+
+- 需重建镜像并更新容器使本轮修复生效（当前生产 1.0.3 不含本轮改动）。
+- 部署后：
+  - 目标视频：等下一次整点 `no_parts_valid`（每小时）自动建分P并入队下载/弹幕；或立即执行管理命令 `app:update-no-parts-valid-video --id=117852963080733 --force`（会补分P并触发下载与弹幕）。
+  - 评论：工具箱点「全量视频评论下载」，或等 03:00 `comments_download`（会选中该视频）。
+- 已存在的 22k 条历史 `download_cover_image` 为 done 记录，无 pending 积压；修复后新同步不再重复派发。
+

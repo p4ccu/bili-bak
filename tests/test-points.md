@@ -126,3 +126,14 @@
 | 前端类型检查 | `npx vue-tsc -b` 无新增错误（仅剩 `VideoView.vue` 4 处既有错误） | `web` 目录 |
 | 生产只读巡检（不改数据） | 容器健康、Cookie `exist=true/logged=true`、队列 pending=0、`download_queue` failed=10（均为 2026-12-23 legacy 记录）、`/dev/dri` 存在（GID 18）、`/data` 与媒体挂载可读写 | `docker inspect/logs/exec curl`（见 test-report） |
 | B 站公网只读探针 | 匿名（无 Cookie）下 `GetVideoInfo`/`GetVideoParts`/`GetVideoTags`/`GetDanmaku`（1402 条）/`FetchVideoComments`（20 条）均成功；`yt-dlp 2026.12.12` 以仓库参数 `-f bestvideo+bestaudio/best --playlist-items 1` 模拟解析成功 | 临时探针测试（已删除）+ `docker run --rm bili-bak:local yt-dlp --simulate` |
+
+# 视频/弹幕/评论无法下载修复（自动链路补全 + 头像封面去重）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 分P → 下载/弹幕联动 | `enqueuePartFollowUps`：未下载分P → `scan_video_local_file{download:true}`（slow）；未抓/超过 7 天弹幕 → `download_danmaku`（slow）；已下载且 7 天内抓过弹幕的分P不派发；`unique_key` 形如 `scan_video_local_file:<id>`/`download_danmaku:<id>`；重复调用幂等去重；`danmaku_download_enabled=off` 时仅派发下载检查 | `internal/jobs/part_followups_test.go`（`TestEnqueuePartFollowUps`） |
+| 收藏同步触发拉分P | 收藏夹同步新视频 → 派发 `pull_video_info`（bvid）与 `download_comments`；重复同步不重复派发；`page` 变化 → 重新派发 `pull_video_info`；已有 coverables 的 UP 头像不再重复派发 `download_cover_image` | 同上（`TestSyncFavoriteVideoItemTriggersPartSync`） |
+| `pull_video_info` 联动 | 拉取视频信息建 2 个分P → 自动派发 2 个 `scan_video_local_file` + 2 个 `download_danmaku` | 同上（`TestPullVideoInfoEnqueuesFollowUps`） |
+| `no_parts_valid` 兜底联动 | 每小时补建分P后同样自动派发下载检查与弹幕下载 | 同上（`TestUpdateNoPartsValidVideoEnqueuesFollowUps`） |
+| 生产只读诊断依据 | 目标视频 `BV17uSnzhEjw` 在库中 `video_parts=0`、`download_queue` 无记录、`comments=0`；`go_jobs` 无任何 `scan_video_local_file`/`download_danmaku` 历史；`download_comments`(job 548) 因旧镜像 bool 反序列化 bug 3 次失败；`download_cover_image` 22,367 条（11,316 唯一 payload，最高重复 210 次）确认头像重复派发 | 只读 SQL/接口查询（见 test-report） |
+
