@@ -467,15 +467,17 @@ func (h *SystemToolsHandler) logs(w http.ResponseWriter, r *http.Request) {
 		h.serveLogSSE(w, r, kind, path)
 		return
 	}
-	if data, exists := service.ReadLogTailFile(path, 1000); exists {
-		_ = WriteJSON(w, http.StatusOK, map[string]string{"data": data})
-		return
-	}
+	// Go 单二进制日志的唯一真实来源是进程内环形缓冲（+ stdout）；legacy 的
+	// storage/logs/laravel.log 仅作为启动初期/迁移期的历史回退，避免空文件挡住新日志。
 	if h.sys.Logger() != nil {
 		if lines := formatLogSnapshot(h.sys.Logger(), 1000); lines != "" {
 			_ = WriteJSON(w, http.StatusOK, map[string]string{"data": lines})
 			return
 		}
+	}
+	if data, exists := service.ReadLogTailFile(path, 1000); exists {
+		_ = WriteJSON(w, http.StatusOK, map[string]string{"data": data})
+		return
 	}
 	_ = WriteJSON(w, http.StatusOK, map[string]string{"data": "No logs found for [" + kind + "] at path: " + path})
 }

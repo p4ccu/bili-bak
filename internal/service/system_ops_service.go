@@ -70,10 +70,12 @@ func ReadLogTailFile(path string, maxLines int) (string, bool) {
 	return strings.Join(ring, "\n"), true
 }
 
-// FormatLogEntry 将 logger.Entry 转成兼容原纯文本日志的一行。
+// FormatLogEntry 将 logger.Entry 格式化为单行文本日志：
+// `[2026-12-27 23:57:00] INFO: message key=value ...`
+// （Go 单二进制没有 Laravel 的 production 日志通道，不再输出生产通道前缀）。
 func FormatLogEntry(e logger.Entry) string {
 	ts := e.Time.In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
-	line := fmt.Sprintf("[%s] production.%s: %s", ts, strings.ToUpper(e.Level), e.Message)
+	line := fmt.Sprintf("[%s] %s: %s", ts, strings.ToUpper(e.Level), e.Message)
 	if len(e.Attrs) > 0 {
 		keys := make([]string, 0, len(e.Attrs))
 		for k := range e.Attrs {
@@ -88,22 +90,30 @@ func FormatLogEntry(e logger.Entry) string {
 }
 
 // ClearLogFile 原地截断日志文件并清空 logger 环形缓冲。
+// Go 运行期日志只写环形缓冲（+ stdout），不落 legacy 的 storage/logs/laravel.log；
+// 因此 laravel 类型的清空即使文件不存在也视为成功（只清环形缓冲），其余类型保持 404 语义。
 func (s *SystemService) ClearLogFile(kind string) error {
 	path, known := s.LogFilePath(kind)
 	if !known {
 		return ErrLogFileNotFound
 	}
-	info, err := os.Stat(path)
-	if err != nil || info.IsDir() {
-		return ErrLogFileNotFound
-	}
-	if err := os.WriteFile(path, []byte{}, 0o644); err != nil {
-		return fmt.Errorf("清空失败: %w", err)
+	fileExists := false
+	if info, err := os.Stat(path); err == nil && !info.IsDir() {
+		fileExists = true
+		if err := os.WriteFile(path, []byte{}, 0o644); err != nil {
+			return fmt.Errorf("清空失败: %w", err)
+		}
 	}
 	if s.log != nil {
 		s.log.Clear()
 	}
-	return nil
+	if fileExists {
+		return nil
+	}
+	if kind == "laravel" {
+		return nil
+	}
+	return ErrLogFileNotFound
 }
 
 // QueueStats 统计 go_jobs（默认）或 download_queue（queue=download_queue）积压构成。

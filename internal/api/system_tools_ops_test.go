@@ -388,3 +388,32 @@ func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
 		t.Errorf("取消后不应写入媒体缓存，剩余 %d 行", cnt)
 	}
 }
+
+// TestClearLogsWithoutLegacyFileClearsRingBuffer 回归：Go 不写 legacy laravel.log，
+// 生产环境点「清空日志」曾返回 404「日志文件不存在」；清空后空文件也不应挡住环形缓冲新日志。
+func TestClearLogsWithoutLegacyFileClearsRingBuffer(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	env.logger.Info("before-clear-message")
+	rec := env.request(http.MethodGet, "/api/system/logs", "", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.JSON(t)["data"].(string), "before-clear-message") {
+		t.Fatalf("logs = %d %s", rec.Code, rec.Body)
+	}
+	rec = env.request(http.MethodPost, "/api/system/logs/clear", "application/json", `{"type":"laravel"}`)
+	if rec.Code != http.StatusOK || rec.JSON(t)["success"] != true {
+		t.Fatalf("无 legacy 文件时清空日志应成功: %d %s", rec.Code, rec.Body)
+	}
+	env.logger.Info("after-clear-message")
+	rec = env.request(http.MethodGet, "/api/system/logs", "", "")
+	got, _ := rec.JSON(t)["data"].(string)
+	if !strings.Contains(got, "after-clear-message") {
+		t.Errorf("清空后新日志应可见: %q", got)
+	}
+	if strings.Contains(got, "before-clear-message") {
+		t.Errorf("清空后旧日志不应残留: %q", got)
+	}
+	// supervisor 仍保持既有 404 语义
+	rec = env.request(http.MethodPost, "/api/system/logs/clear", "application/json", `{"type":"supervisor"}`)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("supervisor 清空 = %d, want 404", rec.Code)
+	}
+}
