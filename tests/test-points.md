@@ -137,3 +137,9 @@
 | `no_parts_valid` 兜底联动 | 每小时补建分P后同样自动派发下载检查与弹幕下载 | 同上（`TestUpdateNoPartsValidVideoEnqueuesFollowUps`） |
 | 生产只读诊断依据 | 目标视频 `BV17uSnzhEjw` 在库中 `video_parts=0`、`download_queue` 无记录、`comments=0`；`go_jobs` 无任何 `scan_video_local_file`/`download_danmaku` 历史；`download_comments`(job 548) 因旧镜像 bool 反序列化 bug 3 次失败；`download_cover_image` 22,367 条（11,316 唯一 payload，最高重复 210 次）确认头像重复派发 | 只读 SQL/接口查询（见 test-report） |
 
+# nav 响应字段类型漂移修复（`NavInfo.money` 小数）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| nav 字段兼容 | 登录态 `nav` 返回 `money: 908.2`（小数）与 `email_verified: true` 时 `GetNavInfo`/`GetCurrentUser` 解析成功（Money=908.2、EmailVerified=1） | `internal/bilibili/wbi_nav_test.go`（`TestGetNavInfoToleratesFloatMoney`） |
+| WBI 隔离 | nav 其它字段类型漂移（如 `money:"not-a-number"`）使严格 `GetNavInfo` 报错时，仅解析 `wbi_img` 的 WBI 取键仍成功，`GetCommentMainPage`/`GetDanmaku` 不受影响 | 同上（`TestWBIFetchIsolatesNavFieldDrift`） |

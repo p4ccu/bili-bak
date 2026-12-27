@@ -313,3 +313,13 @@
   - 评论：工具箱点「全量视频评论下载」，或等 03:00 `comments_download`（会选中该视频）。
 - 已存在的 22k 条历史 `download_cover_image` 为 done 记录，无 pending 积压；修复后新同步不再重复派发。
 
+# nav 响应字段类型漂移修复测试报告
+
+- 生产报错（v1.0.4，job 24352 download_danmaku / 24355 download_comments）：
+  `bilibili: 解析 nav 响应失败: json: cannot unmarshal number 908.2 into Go struct field NavInfo.money of type int64`
+  → 登录态下 `nav.money` 为小数，`NavInfo.Money int64` 解析失败导致 WBI keys 不可用，弹幕/评论任务全部重试失败。
+- 修复：
+  - `NavInfo.Money` 改为 `float64`，`EmailVerified` 改为 `FlexInt`（兼容 0/1 与 bool）；
+  - `getNavInfoForWbi` 改为只解析 `wbi_img` 字段，nav 其它字段类型漂移不再拖垮弹幕/评论/分P 的 WBI 签名（严格 `GetNavInfo` 仍会报错，不掩盖真实问题）。
+- 验证：`gofmt -l` 无输出；`go vet ./...`、`go build ./...` 通过；新增 2 个回归测试通过；`go test ./... -count=1` 12 包全部 ok。
+- 运维提示：需重建镜像部署；若部署时 24352/24355 仍在 pending 重试窗口内，新镜像会直接跑通，否则重新触发「全量视频评论下载 / 全量视频弹幕下载」。`get seasons list ... -404 啥都木有` 为上游空合集（订阅 seasons 数据不存在），与本问题无关。
