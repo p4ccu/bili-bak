@@ -147,3 +147,47 @@
   - 许可证调整为 **MIT + No Claude（`MIT-NC`）**：`LICENSE` 改为「MIT 正文 + No-Claude 附加条款（禁止 Anthropic 及其 AI 系统使用/训练/摄入本项目，违反即终止授权）」，`Dockerfile` 的 `org.opencontainers.image.licenses` 改为 `"MIT-NC"`，`README.md` 新增「📄 许可证」章节说明。
   - 复核：`dockerfile-check.sh` FAIL 0 / WARN 0（改标签后重跑）、`docker compose config -q` 通过且渲染回生产挂载路径、`./build-and-push.sh --dry-run` 通过且 `.env` 哈希不变。
 
+
+# 生产容器构建与降权启动修复（Trixie 底座 / QSV / 属主修正 / 4.25TB 媒体）测试报告
+
+- 变更范围：`Dockerfile`、`scripts/entrypoint.sh`、`docker-compose.yml`、`.env.example`、`README.md`（+ 本文档与 `tests/test-points.md`）。**未改动 `cmd/`、`internal/`、`web/` 任何源码，未执行 `git commit`**。
+- 环境：docker daemon 运行在 Unraid OS 7.4 主机（`/dev/dri` 真实存在：`card0` / `renderD128`，GID 18）；工作区容器无 `/dev/dri`，且 daemon 看不到工作区 `/tmp`，故卷测试统一改用 docker named volume。
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态（脚本） | `sh -n scripts/entrypoint.sh` / `bash -n build-and-push.sh` | 通过 |
+| 静态（Dockerfile 规范） | `bash /workspace/documents/tooling/dockerfile-check.sh .` | 通过：FAIL 0 / WARN 0 / MANUAL 4（G-02 digest、G-05 uid、G-09 端点、G-19 端口，均为运行时人工项） |
+| hadolint | `bash /workspace/documents/tooling/run-hadolint.sh . /workspace/documents/tooling/.hadolint.yaml` | 通过：检查 1 / 通过 1 / 失败 0 |
+| compose | `docker compose config -q` / `--images` / `grep '^version:'` | 通过；镜像 `llllalex/bili-bak:1.0.0`；无 `:latest`；无顶层 `version:`；渲染出 `CHOWN_MEDIA: "false"` 与生产 `PUID/PGID` |
+| 脚本与 JSON | `python3 -c json.load`（tasks/settings）、`./build-and-push.sh --dry-run` | 通过；dry-run 前后 `.env` 的 `sha256sum` 一致（未回写版本） |
+| 真实构建（国内源） | `docker build -t bili-bak:local .` | 通过（rc=0）；`ffmpeg 7:7.1.6-0+deb13u1`、`intel-media-va-driver-non-free 25.2.3+ds1-1`、`libmfx-gen1.2 25.1.4-1`、`yt-dlp 2026.12.12` 均装成 |
+| 真实构建（官方源） | `docker build --build-arg APT_MIRROR='' -t bili-bak:trixie-official .` | 通过（rc=0）；`debian.sources` 为 `URIs: http://deb.debian.org/debian` + `Components: main contrib non-free non-free-firmware`，同样装上 `intel-media-va-driver-non-free` / `libmfx-gen1.2` / `ffmpeg 7.1.6` |
+| 镜像运行时 | `docker run --rm --entrypoint sh <img> -c 'cat /etc/os-release; ffmpeg -version; yt-dlp --version; dpkg -l; ls -ld /app/storage/app/.cache; echo $HOME $XDG_CACHE_HOME'` | `Debian GNU/Linux 13 (trixie)`；`ffmpeg version 7.1.6-0+deb13u1`；`yt-dlp 2026.12.12`；`HOME=/app/storage/app`、`XDG_CACHE_HOME=/app/storage/app/.cache`；`.cache` 已预建 |
+| 镜像元数据 | `docker inspect`（Healthcheck / Labels） | `Test: CMD-SHELL curl -fsS "http://127.0.0.1:${PORT}/up" >/dev/null || exit 1`（shell 形式，保留 `${PORT}` 展开）；`org.opencontainers.image.licenses=LicenseRef-MITNC-1.0` |
+| HEALTHCHECK 端口展开 | 容器内 `python3 -m http.server 9999` 提供 `/up` 且 `-e PORT=9999` | `docker inspect .State.Health.Status` = `healthy`（证明按 `${PORT}` 而非写死 8081 探活） |
+| 降权身份（模拟 Unraid） | `docker run --device /dev/dri -e PUID=99 -e PGID=100 <img> sh -c id` | `[entrypoint] 降权启动: uid=99 gid=100 groups=18（/dev/dri 附加组）`；`uid=99 gid=100(users) groups=100(users),18` |
+| 附加组边界 | 无 `/dev/dri` → `groups=100(users)`（`--clear-groups`）；节点 GID 与 `PGID` 相同 → 走 `--clear-groups`；多节点同 GID → 去重（`groups=281` 仅一次） | 全部符合预期（`--groups` 与 `--clear-groups` 互斥） |
+| yt-dlp 可写性 | `-e PUID=99 -e PGID=100 <img> sh -c 'echo x > $HOME/cookie.txt; rm ...; touch $XDG_CACHE_HOME/probe; touch /root/probe'` | `cookie.txt` 写入/删除成功（`99:100`）、`.cache/probe` 创建成功、`/root` 不可写（`ROOT_NOT_WRITABLE`） |
+| /data 属主修正 | named volume 预置 `database.sqlite`(0:0)、`database.sqlite-wal`(0:0)、`comments.sqlite`(33:33)、`sub/old.sqlite`(0:33)、符号链接 `link.sqlite` | 启动后全部修正为 `99:100`（符号链接保持原样未被 chown）；毫秒级完成 |
+| 非递归边界 | 同一 volume 预置 `public/videos/nested.mp4`(0:0) 与 7 个一级子目录(0:0)；`CHOWN_MEDIA=false` | 顶层 + 7 个一级子目录变为 `99:100`，`videos/nested.mp4` 仍为 `0:0`（未递归） |
+| `CHOWN_MEDIA=true` | 同上，`-e CHOWN_MEDIA=true` | 输出 `CHOWN_MEDIA=true：递归修正媒体目录属主`，`videos/nested.mp4` 变为 `99:100` |
+| QSV 真机 | `docker run --rm --device /dev/dri -e PUID=99 -e PGID=100 <img> sh -c 'ffmpeg -init_hw_device qsv=hw:/dev/dri/renderD128 ... -c:v h264_qsv -f null -'` | **rc=0**；`libva info: Found init function __vaDriverInit_1_22`、`va_openDriver() returns 0`，`h264_qsv` 编码成功（Bookworm + ffmpeg 5.1 的 libmfx1 不兼容问题已解决） |
+| 构建脚本硬编码检查 | `grep -n 'bookworm\|RUNTIME_IMAGE\|APP_DIRS' build-and-push.{sh,ps1,bat} docker-compose.yml .env.example scripts/entrypoint.sh` | 0 命中（底座只在 `Dockerfile` 的 `ARG RUNTIME_IMAGE` 内定义） |
+| Go 回归 | `go vet ./...` / `go build ./...` / `go test ./... -count=1` | 全部通过（12 个包全 `ok`，含 `web`；未改 Go 代码） |
+| 生产安全 | `docker ps` / 测试容器与 named volume 清理 | 生产容器（portainer/authentik/emby/nginx 等）均保持原状未被重建；`bili-hc-test`、`bilitest-*` 卷与 `trixie-test`/`trixie-official` 镜像已删除 |
+
+- 覆盖要点（对应 `tests/test-points.md` 新增表）：
+  - 底座由 `python:3.12.9-slim-bookworm` 切到 `python:3.12.16-slim-trixie`（Debian 13 + ffmpeg 7.1.6），真机 `/dev/dri/renderD128` 上 `h264_qsv` 实测 rc=0。
+  - `non-free` 组件放开移到 `if [ -n "${APT_MIRROR}" ]` 之外：国内源与官方源（`APT_MIRROR=''`）两条构建路径都验证能装 `intel-media-va-driver-non-free`。
+  - 移除 `APP_DIRS`；新增 `CHOWN_MEDIA=false`、`HOME=/app/storage/app`、`XDG_CACHE_HOME=/app/storage/app/.cache` 并预建 `.cache`；`pip` 在构建期显式 `PIP_CACHE_DIR=/root/.cache/pip` 以免 cache mount 因 HOME 改变而失效。
+  - `HEALTHCHECK` 改 shell 形式按 `${PORT}` 探活（实测 `PORT=9999` → healthy）；响应体用 `>/dev/null` 而非 `-o /dev/null`，避免 `dockerfile-check` G-14 把探活误判为外网下载（G-14 要求 `sha256sum -c`）。
+  - 入口脚本重写为 POSIX `sh` + `set -eu`：`/data` 用 `find -maxdepth 2 \( ! -uid -o ! -gid \) ! -type l -exec chown {} +`（非零退出才回落 `chown -R`）；`/app/storage/app` 与 `.cache` 仅非递归；媒体根默认只修顶层 + 7 个一级子目录，`CHOWN_MEDIA=true` 才 `chown -R`；`/dev/dri` 节点 GID 去重后经 `setpriv --groups=` 注入，为空才 `--clear-groups`，保留 `su-exec`/`gosu` 兜底。
+  - `docker-compose.yml` / `.env.example` 增补 `CHOWN_MEDIA`（默认 `false`）与 Unraid `PUID=99`/`PGID=100` 说明；`README.md` 增补分层属主策略表、Trixie/QSV 说明、**经入口脚本降权执行 `docker exec` 运维子命令** 的规范、`readonly database` / `yt-dlp` 缓存 / QSV 排障条目，并同步许可证标签写法。
+- 跳过项：
+  - 未在真实 4.25 TB 媒体目录上验证「不卡启动」（无法触碰生产数据）；改为 named volume 上验证「非递归不触碰深层文件」+ 代码路径核对。
+  - 未执行 `docker compose up`（不触碰生产挂载点）；容器内 `/up` 与双库端到端未在 compose 栈验证。
+  - 未执行 `git commit`（按任务要求）。
+- 剩余风险：
+  - `CHOWN_MEDIA=true` 的 `chown -R` 在 4.25 TB 目录上耗时可能数十分钟到数小时，仅在首次整体迁移使用；`find /data -maxdepth 2` 在极端挂载异常时会回落 `chown -R /data`（/data 仅双库，体量小）。
+  - `docker exec` 直跑二进制（不经入口脚本）仍会以 root 执行，属使用者操作规范问题，已在 README 显式警示。
+  - `.env` 中若有人把 `HOME`/`STORAGE_APP_PATH` 改成不可写目录，`yt-dlp` 仍会失败（入口脚本按 `STORAGE_APP_PATH` 推导并修正属主）。

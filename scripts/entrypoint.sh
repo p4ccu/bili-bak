@@ -1,8 +1,14 @@
 #!/bin/sh
 # =====================================================================
 # scripts/entrypoint.sh —— PUID/PGID/UMASK 降权入口
-#   - 镜像默认 1000:1000 + UMASK=002；Unraid/NAS 在 Compose 覆盖为 99:100；
-#   - 需要写 NAS 挂载目录（/data 双库、/app/storage/app/public 视频/图片）才能工作；
+#   - 镜像默认 1000:1000 + UMASK=002；Unraid/NAS 在 Compose 覆盖为 99:100（禁止 0）；
+#   - HOME / XDG_CACHE_HOME 强制指向 /app/storage/app：降权后 /root（0700 root:root）不可读，
+#     否则 yt-dlp 写缓存/临时文件会 Permission denied；
+#   - /data 内做 maxdepth 2 精准属主修正（旧 PHP 迁移遗留的 root/www-data 属主 .sqlite 与
+#     -wal/-shm 会被毫秒级修正，避免 SQLite "attempt to write a readonly database"）；
+#   - /app/storage/app 与 .cache 仅非递归 chown（严禁 -R，否则扫进 public/ 的 4.25TB）；
+#   - 媒体根目录默认只修顶层 + 7 个一级子目录，显式 CHOWN_MEDIA=true 才递归；
+#   - 自动把 /dev/dri 渲染节点 GID 追加进降权后的附加组（Intel QSV 硬件转码）；
 #   - 已由 USER / Compose user: 以非 root 启动时仅补齐目录并直接透传；
 #   - 禁止 PUID=0（以 root 跑业务会产出 root 属主文件，破坏 SMB/qBittorrent 权限）。
 # =====================================================================
@@ -11,13 +17,23 @@ set -eu
 PUID="${PUID:-1000}"
 PGID="${PGID:-1000}"
 UMASK="${UMASK:-002}"
-APP_DIRS="${APP_DIRS:-/data /app/storage/app/public}"
+CHOWN_MEDIA="${CHOWN_MEDIA:-false}"
+
+DATA_PATH="${DATA_PATH:-/data}"
+STORAGE_APP_PATH="${STORAGE_APP_PATH:-/app/storage/app}"
+STORAGE_PUBLIC_PATH="${STORAGE_PUBLIC_PATH:-/app/storage/app/public}"
+CACHE_PATH="${STORAGE_APP_PATH}/.cache"
+MEDIA_SUBDIRS="videos images avatars comments emotes danmaku medias"
+
+# 降权后的业务进程（yt-dlp / ffmpeg / bili-bak）必须以可写目录为 HOME 与缓存根
+export HOME="$STORAGE_APP_PATH"
+export XDG_CACHE_HOME="$CACHE_PATH"
 
 umask "$UMASK"
 
 # 已由 USER / Compose user: 以非 root 启动 → 仅保证目录存在，直接透传
 if [ "$(id -u)" -ne 0 ]; then
-  for d in $APP_DIRS; do
+  for d in "$DATA_PATH" "$STORAGE_APP_PATH" "$CACHE_PATH" "$STORAGE_PUBLIC_PATH"; do
     mkdir -p "$d" 2>/dev/null || true
   done
   exec "$@"
@@ -28,24 +44,77 @@ if [ "$PUID" = "0" ]; then
   exit 1
 fi
 
-for d in $APP_DIRS; do
-  mkdir -p "$d"
-  # 幂等检查：属主一致即跳过递归 chown（4.25TB 媒体目录场景避免每次启动全量 chown）
-  current_owner="$(stat -c '%u:%g' "$d" 2>/dev/null || echo '')"
+# 幂等检查：属主一致即跳过（只改目录/文件自身，不递归）
+fix_owner_nonrecursive() {
+  [ -e "$1" ] || return 0
+  current_owner="$(stat -c '%u:%g' "$1" 2>/dev/null || echo '')"
   if [ "$current_owner" != "${PUID}:${PGID}" ]; then
-    echo "[entrypoint] 修正目录属主: $d (${current_owner:-unknown} -> ${PUID}:${PGID})"
-    chown -R "${PUID}:${PGID}" "$d"
+    echo "[entrypoint] 修正属主(非递归): $1 (${current_owner:-unknown} -> ${PUID}:${PGID})"
+    chown "${PUID}:${PGID}" "$1" 2>/dev/null || true
   fi
-done
+}
 
-if command -v su-exec >/dev/null 2>&1; then
+# ---------- 1. 目录就绪 ----------
+mkdir -p "$DATA_PATH" "$STORAGE_APP_PATH" "$CACHE_PATH" "$STORAGE_PUBLIC_PATH"
+
+# ---------- 2. /data：maxdepth 2 精准修正（旧 PHP 迁移遗留属主）----------
+# 双库（database.sqlite / comments.sqlite）与其 -wal/-shm 都在 /data 顶层或一层子目录内，
+# 只扫两层即毫秒级完成；find/chown 失败（如挂载点不可遍历）才回落 chown -R。
+if ! find "$DATA_PATH" -maxdepth 2 \
+      \( ! -uid "$PUID" -o ! -gid "$PGID" \) ! -type l \
+      -exec chown "${PUID}:${PGID}" {} + 2>/dev/null; then
+  echo "[entrypoint] find 修正 /data 属主失败，回退 chown -R: $DATA_PATH"
+  chown -R "${PUID}:${PGID}" "$DATA_PATH" 2>/dev/null || true
+fi
+fix_owner_nonrecursive "$DATA_PATH"
+
+# ---------- 3. /app/storage/app 与 .cache：仅非递归，供 yt-dlp 落 cookie.txt / 缓存 ----------
+fix_owner_nonrecursive "$STORAGE_APP_PATH"
+fix_owner_nonrecursive "$CACHE_PATH"
+
+# ---------- 4. 媒体根目录：默认只修顶层 + 7 个一级子目录（4.25TB 不卡启动）----------
+fix_owner_nonrecursive "$STORAGE_PUBLIC_PATH"
+for sub in $MEDIA_SUBDIRS; do
+  fix_owner_nonrecursive "${STORAGE_PUBLIC_PATH}/${sub}"
+done
+if [ "$CHOWN_MEDIA" = "true" ]; then
+  echo "[entrypoint] CHOWN_MEDIA=true：递归修正媒体目录属主（4.25TB 场景耗时较长）: $STORAGE_PUBLIC_PATH"
+  chown -R "${PUID}:${PGID}" "$STORAGE_PUBLIC_PATH" 2>/dev/null || true
+fi
+
+# ---------- 5. 收集 /dev/dri 渲染节点 GID（降权后 QSV 需要附加组）----------
+EXTRA_GIDS=""
+if [ -d /dev/dri ]; then
+  for dev in /dev/dri/renderD* /dev/dri/card*; do
+    [ -e "$dev" ] || continue
+    gid="$(stat -c '%g' "$dev" 2>/dev/null || echo '')"
+    case "$gid" in
+      ''|*[!0-9]*) continue ;;
+    esac
+    [ "$gid" = "0" ] && continue
+    [ "$gid" = "$PGID" ] && continue
+    case ",${EXTRA_GIDS}," in
+      *",${gid},"*) continue ;;
+    esac
+    EXTRA_GIDS="${EXTRA_GIDS:+${EXTRA_GIDS},}${gid}"
+  done
+fi
+
+# ---------- 6. 降权 exec ----------
+# setpriv 最高优先级：EXTRA_GIDS 非空用 --groups（携带 /dev/dri 附加组，不能与 --clear-groups 同用），
+# EXTRA_GIDS 为空才用 --clear-groups（容器内无该 UID 的 passwd 条目，禁用 init-groups 模式）。
+if command -v setpriv >/dev/null 2>&1; then
+  if [ -n "$EXTRA_GIDS" ]; then
+    echo "[entrypoint] 降权启动: uid=${PUID} gid=${PGID} groups=${EXTRA_GIDS}（/dev/dri 附加组）"
+    exec setpriv --reuid="$PUID" --regid="$PGID" --groups="$EXTRA_GIDS" "$@"
+  fi
+  echo "[entrypoint] 降权启动: uid=${PUID} gid=${PGID} (clear-groups)"
+  exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"
+elif command -v su-exec >/dev/null 2>&1; then
   exec su-exec "${PUID}:${PGID}" "$@"
 elif command -v gosu >/dev/null 2>&1; then
   exec gosu "${PUID}:${PGID}" "$@"
-elif command -v setpriv >/dev/null 2>&1; then
-  # Debian/Ubuntu：GNU util-linux setpriv；--clear-groups 必需（容器内无该 UID 的 passwd 条目）
-  exec setpriv --reuid="$PUID" --regid="$PGID" --clear-groups "$@"
 else
-  echo "[entrypoint] ERROR: 缺少降权工具 (su-exec / gosu / setpriv)" >&2
+  echo "[entrypoint] ERROR: 缺少降权工具 (setpriv / su-exec / gosu)" >&2
   exit 1
 fi

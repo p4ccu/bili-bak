@@ -36,10 +36,13 @@ services:
 
     environment:
       TZ: "${TZ:-Asia/Shanghai}"
-      # 镜像默认 1000:1000 + UMASK=002；Unraid/NAS 生产改为 PUID=99、PGID=100
+      # 镜像默认 1000:1000 + UMASK=002；Unraid/NAS 生产改为 PUID=99、PGID=100（与 SMB/qBittorrent 对齐）
       PUID: "${PUID:-1000}"
       PGID: "${PGID:-1000}"
       UMASK: "${UMASK:-002}"
+      # 媒体目录属主修正：false=仅顶层 + 7 个一级子目录（4.25TB 目录不卡启动）；
+      # 仅首次整体迁移/属主全乱时置 true（会递归 chown，耗时较长）
+      CHOWN_MEDIA: "${CHOWN_MEDIA:-false}"
 
       # ---------- 服务监听 / 时区 ----------
       PORT: "8081"

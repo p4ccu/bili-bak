@@ -80,3 +80,20 @@
 | 权限与降权 | 索引模式 `100755`；镜像内入口 `COPY --chmod=0755` + `sed` 清洗 CRLF；`PUID=0` 拒绝启动；属主一致跳过递归 `chown`；非 root 启动仅补目录并透传 | `git ls-files -s` + `docker run` 观察 entrypoint 输出 |
 | 脱敏 | 仓库只提交 `.env.example`（`CHANGE_ME` / `<NAS_IP>` / `<PUBLIC_HOST>` 占位）；`.env` 同时被 `.gitignore` 与 `.dockerignore` 排除；README 无真实域名/内网 IP/密钥 | `git check-ignore -v .env` + 全文 grep |
 | 回归安全 | 改动不触碰生产库/媒体目录：不执行 `docker compose up`、不挂生产路径启动测试容器、不写生产数据目录 | 生产容器仍持续运行未被重建；测试容器/卷已清理 |
+
+# 生产容器构建与降权启动修复（Trixie 底座 / QSV / 属主修正 / 4.25TB 媒体）测试点
+
+| 范围 | 测试点 | 验证方式 |
+| --- | --- | --- |
+| 底座与 `non-free` | `RUNTIME_IMAGE=python:3.12.16-slim-trixie`（Debian 13）；`debian.sources` 追加 `contrib non-free non-free-firmware` 位于 `if [ -n "${APT_MIRROR}" ]` 之外，`APT_MIRROR=""` 走官方源也能装 `intel-media-va-driver-non-free` | `dockerfile-check.sh` + 实际 `docker build`（分别用国内源与 `--build-arg APT_MIRROR=""`）+ `dpkg -l` 断言 |
+| 运行时环境 | 移除 `APP_DIRS`；`ENV` 含 `CHOWN_MEDIA=false`、`HOME=/app/storage/app`、`XDG_CACHE_HOME=/app/storage/app/.cache`；镜像内预建 `/app/storage/app/.cache`；`ffmpeg` 为 7.x 且 `libmfx-gen1.2` / `intel-media-va-driver-non-free` 已装 | `docker run --rm --entrypoint sh <img> -c 'env; ls -ld /app/storage/app/.cache; ffmpeg -version; dpkg -l'` |
+| 健康检查 / 标签 | `HEALTHCHECK` 为 shell 形式并按 `${PORT}` 展开（改 `PORT` 后探活仍命中）；`org.opencontainers.image.licenses="LicenseRef-MITNC-1.0"` | `docker inspect` + `dockerfile-check.sh` G-09/G-10 + hadolint |
+| 入口脚本语法 | POSIX `sh -n`；`HOME`/`XDG_CACHE_HOME` 显式 export；`setpriv` 优先、`--groups` 与 `--clear-groups` 互斥；保留 `su-exec`/`gosu` 兜底；`dockerfile-check.sh` G-05（`--clear-groups` 存在、无 `--init-groups`、`PUID != 0`） | `sh -n scripts/entrypoint.sh` + `dockerfile-check.sh` |
+| `/data` 属主修正 | 预置 `root:root` 的 `*.sqlite` / `-wal` / `-shm`（含一层子目录）在启动后被修正为 `PUID:PGID`；`find -maxdepth 2` 失败路径回落 `chown -R` | 临时目录 + `docker run -v` 观察 `stat -c '%u:%g'` |
+| 非递归边界 | `CHOWN_MEDIA=false` 时 `/app/storage/app/public/videos/nested.mp4`（深层文件）属主 **不被** 改动；顶层与 7 个一级子目录被修正；`CHOWN_MEDIA=true` 时才递归 | 临时目录 + `docker run -v` 前后 `stat` 对比 |
+| 降权身份 | Unraid 模拟 `PUID=99`/`PGID=100`：`id` 输出 `uid=99 gid=100`；`/dev/dri` 存在时附加组含渲染节点 GID；`/dev/dri` 不存在时回落 `--clear-groups` | `docker run --user 0 ... id` + 伪 `/dev/dri` 目录（文件 GID != PGID） |
+| yt-dlp 可写性 | 降权后 `HOME=/app/storage/app`，可创建/删除 `/app/storage/app/cookie.txt` 与 `.cache` 下文件；`/root` 不可写（验证不再依赖 `/root`） | `docker run` 内 `sh -c 'echo x > $HOME/cookie.txt && rm $HOME/cookie.txt'` |
+| 硬件转码 | 无 `/dev/dri` 环境：`ffmpeg -init_hw_device qsv` 预期失败（环境限制）；镜像内 ffmpeg/QSV 运行时版本匹配（7.x + `libmfx-gen1.2`）→ 有核显实机可通过 `h264_qsv` | 版本断言 + 记录环境限制 |
+| 部署配置与文档 | `docker-compose.yml` / `.env.example` 含 `CHOWN_MEDIA`（默认 `false`）与 `PUID=99`/`PGID=100` 说明；已清理 `APP_DIRS`；`README.md` 含经入口脚本降权执行 `docker exec` 的运维命令、分层属主策略、Trixie/QSV 与许可证标签说明 | `docker compose config` + `grep` 断言 |
+| 构建脚本 | `build-and-push.{sh,ps1,bat}` 未硬编码 `RUNTIME_IMAGE`/`bookworm`（底座只在 `Dockerfile` 的 `ARG` 内） | `grep -n 'bookworm\|RUNTIME_IMAGE'` |
+| 范围红线 | 未改动 `cmd/`、`internal/`、`web/src/`；未执行 `docker compose up` / 不触碰生产挂载点 | `git status --short` |
