@@ -248,3 +248,50 @@ func TestNormalizeBasePath(t *testing.T) {
 		}
 	}
 }
+
+// TestDistImageAssetsServed 回归：页面左上角 logo 与标签页 favicon 曾因 dist 缺少
+// assets/images/{logo-white.svg,favicon.svg} 而 404；占位图 notfound.webp 同理。
+func TestDistImageAssetsServed(t *testing.T) {
+	for _, name := range []string{"favicon.svg", "logo-white.svg", "notfound.webp"} {
+		if _, err := fs.Stat(DistFS(), "assets/images/"+name); err != nil {
+			t.Errorf("dist/assets/images/%s 缺失（请确认 web/public/assets/images 存在并已 pnpm build）: %v", name, err)
+		}
+	}
+	h := NewSPAHandler(Options{BasePath: "/mybili"})
+	cases := []struct {
+		path      string
+		mediaType string
+	}{
+		{"/assets/images/favicon.svg", "image/svg+xml"},
+		{"/assets/images/logo-white.svg", "image/svg+xml"},
+		{"/assets/images/notfound.webp", "image/webp"},
+		{"/mybili/assets/images/favicon.svg", "image/svg+xml"},
+	}
+	for _, tc := range cases {
+		rec := serve(h, http.MethodGet, tc.path, nil)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", tc.path, rec.Code)
+			continue
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, tc.mediaType) {
+			t.Errorf("GET %s Content-Type = %q, want 前缀 %q", tc.path, ct, tc.mediaType)
+		}
+		if rec.Body.Len() == 0 {
+			t.Errorf("GET %s 响应体为空", tc.path)
+		}
+	}
+}
+
+// TestDistIndexTitleAndBrand 校验构建产物已切换到 Bili-bak 品牌。
+func TestDistIndexTitleAndBrand(t *testing.T) {
+	raw, err := fs.ReadFile(DistFS(), "index.html")
+	if err != nil {
+		t.Fatalf("读取内嵌 index.html 失败: %v", err)
+	}
+	if !strings.Contains(string(raw), "<title>Bili-bak</title>") {
+		t.Errorf("index.html 标题应为 Bili-bak")
+	}
+	if strings.Contains(string(raw), "Mybili") {
+		t.Errorf("index.html 仍残留 Mybili 品牌")
+	}
+}

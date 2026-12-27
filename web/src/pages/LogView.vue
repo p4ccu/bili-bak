@@ -4,16 +4,6 @@
     <div class="flex justify-between items-center mb-4">
       <div class="flex items-center space-x-4">
         <h2 class="text-2xl font-bold text-gray-900">系统日志</h2>
-        <div class="flex bg-gray-200/70 p-1 rounded-lg shadow-inner">
-          <button 
-            @click="switchLogSource('laravel')"
-            :class="['px-4 py-1.5 text-sm font-medium rounded-md transition-all duration-200', currentLogType === 'laravel' ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-800']"
-          >Laravel 业务</button>
-          <button 
-            @click="switchLogSource('supervisor')"
-            :class="['px-4 py-1.5 text-sm font-medium rounded-md transition-all duration-200', currentLogType === 'supervisor' ? 'bg-white text-gray-900 shadow' : 'text-gray-500 hover:text-gray-800']"
-          >守护进程</button>
-        </div>
       </div>
       <div class="flex items-center space-x-0.5">
         <button @click="handleClearLogs" class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded-lg shadow-sm transition-colors text-sm font-medium">清空日志</button>
@@ -24,7 +14,7 @@
     <div class="bg-white rounded-xl shadow-sm border border-gray-100 mb-4 p-4 shrink-0">
       <div class="flex items-center mb-3">
         <svg class="w-5 h-5 mr-2 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 002-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"></path></svg>
-        <h3 class="text-base font-bold text-gray-800">Horizon 队列积压探针 <span class="text-xs font-normal text-gray-400 ml-2">(抽样前 100000 条)</span></h3>
+        <h3 class="text-base font-bold text-gray-800">Go 队列积压探针 <span class="text-xs font-normal text-gray-400 ml-2">(go_jobs，抽样前 500 条)</span></h3>
       </div>
       <div class="inline-flex flex-wrap gap-1 bg-gray-200/70 p-1 rounded-lg shadow-inner mb-3">
         <button 
@@ -229,7 +219,8 @@ import { getSystemLogs, getQueueStats, clearSystemLogs } from '../api/system'
 
 const logs = ref('')
 const logContainer = ref<HTMLElement | null>(null)
-const currentLogType = ref('laravel')
+// Go 单二进制只有一路应用日志（无需再区分 Laravel 业务 / 守护进程）
+const currentLogType = 'laravel'
 let pollInterval: any = null
 let isUserScrolling = false
 
@@ -248,18 +239,10 @@ const handleScroll = () => {
   isUserScrolling = scrollHeight - scrollTop - clientHeight > 50
 }
 
-const switchLogSource = (type: string) => {
-  if (currentLogType.value === type) return
-  currentLogType.value = type
-  logs.value = 'Switching and loading ' + currentLogType.value + ' logs...'
-  isUserScrolling = false
-  fetchLogs()
-}
-
 // 清空日志的处理函数
 const handleClearLogs = async () => {
   try {
-    await clearSystemLogs(currentLogType.value)
+    await clearSystemLogs(currentLogType)
     logs.value = '日志已清空...'
     // 清空后稍微延迟一下再拉取，确保后端文件写入完成
     setTimeout(() => {
@@ -292,7 +275,7 @@ const checkQueue = async (queue: string) => {
 
 const fetchLogs = async () => {
   try {
-    const res: any = await getSystemLogs(currentLogType.value)
+    const res: any = await getSystemLogs(currentLogType)
     logs.value = res.data?.data || res.data || res
     scrollToBottom()
   } catch (error) {

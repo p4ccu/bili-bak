@@ -1,7 +1,7 @@
 <template>
   <div class="max-w-2xl mx-auto px-4 py-16">
     <div class="text-center space-y-4">
-      <h1 class="text-3xl font-bold">mybili</h1>
+      <h1 class="text-3xl font-bold">Bili-bak</h1>
       <p class="text-lg text-gray-600">{{ t('about.subtitle') }}</p>
       
       <div class="mt-8">
@@ -24,7 +24,7 @@
       <div class="mt-8" v-if="!loading">
         <div class="flex flex-col sm:flex-row gap-4 justify-center">
           <a 
-            href="https://github.com/abcdpm/mybili" 
+            href="https://github.com/p4ccu/bili-bak" 
             target="_blank"
             class="inline-flex items-center px-4 py-2 bg-gray-800 hover:bg-gray-700 text-white rounded-lg transition"
           >
@@ -50,13 +50,9 @@
               <h3 class="text-lg font-medium mb-2">{{ t('about.versionInfo') }}</h3>
               <div class="space-y-2 text-gray-600">
                 <p>{{ t('about.appVersion') }}：{{ systemInfo.app_version }}</p>
-                <p>{{ t('about.phpVersion') }}：{{ systemInfo.php_version }}<span
-                    v-if="systemInfo.php_sapi"
-                    class="ml-2 text-xs text-gray-400"
-                >{{ systemInfo.php_sapi }}</span></p>
-                <p v-if="systemInfo.php_cli_version && systemInfo.php_cli_version !== systemInfo.php_version">
-                    {{ t('about.phpVersion') }}（CLI）：{{ systemInfo.php_cli_version }}</p>
-                <p>{{ t('about.laravelVersion') }}：{{ systemInfo.laravel_version }}</p>
+                <p>{{ t('about.goVersion') }}：{{ systemInfo.go_version }}</p>
+                <p>{{ t('about.goPlatform') }}：{{ systemInfo.go_os }}/{{ systemInfo.go_arch }}</p>
+                <p>{{ t('about.goCPU') }}：{{ systemInfo.num_cpu }}（GOMAXPROCS={{ systemInfo.gomaxprocs }}）</p>
                 <p>{{ t('about.databaseVersion') }}：{{ systemInfo.database_version }}</p>
               </div>
             </div>
@@ -114,10 +110,11 @@ interface MediaUsage {
 
 interface SystemInfo {
   app_version: string
-  php_version: string
-  php_sapi?: string
-  php_cli_version?: string
-  laravel_version: string
+  go_version: string
+  go_os: string
+  go_arch: string
+  num_cpu: number
+  gomaxprocs: number
   database_version: string
   timezone: string
   time_now: string
@@ -128,8 +125,11 @@ interface SystemInfo {
 const loading = ref(true)
 const systemInfo = ref<SystemInfo>({
   app_version: '',
-  php_version: '',
-  laravel_version: '',
+  go_version: '',
+  go_os: '',
+  go_arch: '',
+  num_cpu: 0,
+  gomaxprocs: 0,
   database_version: '',
   timezone: '',
   time_now: '',

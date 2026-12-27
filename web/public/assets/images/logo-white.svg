@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="48" height="48" role="img" aria-label="Bili-bak">
+  <g fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M16 9l5 5.5M32 9l-5 5.5" />
+    <rect x="6" y="14.5" width="36" height="25" rx="7.5" />
+    <path d="M17.5 23v5.5M30.5 23v5.5" />
+    <path d="M19.5 32.5c2.8 1.8 6.2 1.8 9 0" stroke-width="2.4" />
+  </g>
+</svg>

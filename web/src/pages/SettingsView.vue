@@ -1091,7 +1091,7 @@ const mailConfig = ref({
     password: '',
     encryption: 'ssl',
     from_address: '',
-    from_name: 'mybili',
+    from_name: 'Bili-bak',
     to: '',
 });
 

@@ -6,7 +6,7 @@
           <!-- Logo -->
           <router-link to="/" class="flex items-center">
             <img :src="withBase('/assets/images/logo-white.svg')" alt="logo" class="w-8 h-8">
-            <span class="ml-2 text-white font-bold text-xl">Mybili</span>
+            <span class="ml-2 text-white font-bold text-xl">Bili-bak</span>
           </router-link>
 
           <!-- Desktop Nav Links -->
