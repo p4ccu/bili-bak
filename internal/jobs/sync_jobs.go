@@ -226,6 +226,8 @@ func (d *Deps) syncFavoriteVideoItem(ctx context.Context, st *jobStore, favID in
 	if bvid == "" {
 		bvid = media.BvID
 	}
+	// 分 P 数量变化（旧版 VideoPartUpdate 监听器负责刷新分 P 并触发下载/弹幕）
+	pageChanged := exists && media.Page > 0 && int64(media.Page) != existing.Page
 	invalid := 0
 	if remoteInvalid {
 		invalid = 1
@@ -311,6 +313,11 @@ func (d *Deps) syncFavoriteVideoItem(ctx context.Context, st *jobStore, favID in
 			Queue: queue.QueueComments, JobType: queue.JobDownloadComments,
 			Payload: downloadCommentsPayload{VideoID: media.ID, Limit: nil, Sleep: 3, QueueName: queue.QueueComments},
 		})
+	}
+	// 新视频 / 分 P 数变化：拉取分 P（随后由 enqueuePartFollowUps 入队下载与弹幕）。
+	// 旧版由 VideoUpdated → VideoPartUpdate 监听器完成；收藏夹同步此前从未派发，导致无分 P、永不下载。
+	if invalid == 0 && (created || pageChanged) {
+		d.enqueuePullVideoInfo(ctx, bvid, media.ID)
 	}
 	return nil
 }
@@ -510,6 +517,10 @@ func (d *Deps) handlePullVideoInfo(ctx context.Context, job *queue.Job) error {
 		if err := st.upsertVideoPart(ctx, id, part, now); err != nil {
 			return err
 		}
+	}
+	// 分 P 创建/更新后按旧版 VideoPartUpdated 语义入队下载检查与弹幕抓取
+	if invalid == 0 {
+		d.enqueuePartFollowUps(ctx, id, parts, nowTime)
 	}
 	if invalid == 0 && info.Pic != "" && info.Pic != oldCover {
 		_, _ = d.enqueue(ctx, queue.EnqueueRequest{

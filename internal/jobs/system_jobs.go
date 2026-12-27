@@ -495,6 +495,8 @@ func (d *Deps) updateNoPartsValidVideo(ctx context.Context, id int64, force bool
 		}
 		if len(parts) > 0 {
 			_, _ = d.DB.MainWrite().ExecContext(ctx, `UPDATE videos SET page = ?, updated_at = ? WHERE id = ?`, len(parts), now, item.id)
+			// 补建分 P 后同样按旧版 VideoPartUpdated 语义入队下载与弹幕
+			d.enqueuePartFollowUps(ctx, item.id, parts, d.now())
 		}
 	}
 	return nil
