@@ -54,3 +54,82 @@ func TestMaintenanceRunCommandUsesCLIRegistry(t *testing.T) {
 		t.Errorf("unknown = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// TestMaintenanceRunCommandNumericParams 回归生产故障：
+// LogView.vue 直接回传 metadata 里的 JSON 数字 favId，服务端曾把 float64 写成
+// "1.24416686e+08" 传给 --fav，导致 run_cli_command 任务失败。
+func TestMaintenanceRunCommandNumericParams(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+
+	cases := []struct {
+		name    string
+		body    string
+		want    []string
+		notWant []string
+	}{
+		{
+			name:    "favId 为 JSON 数字且 page1=true",
+			body:    `{"command":"sync-target","type":"fav","favId":124416686,"page1":true}`,
+			want:    []string{"--fav-videos", "--fav=124416686", "--fav-page=1"},
+			notWant: []string{"e+08", "1.24416686"},
+		},
+		{
+			name:    "favId 为大整数且 page1=false",
+			body:    `{"command":"sync-target","type":"fav","favId":953972086,"page1":false}`,
+			want:    []string{"--fav=953972086"},
+			notWant: []string{"e+08", "--fav-page"},
+		},
+		{
+			name: "favId 为科学计数法字面量（原样透传，CLI 宽松解析）",
+			body: `{"command":"sync-target","type":"fav","favId":1.24416686e+08}`,
+			want: []string{"--fav=1.24416686e+08"},
+		},
+		{
+			name:    "page1 为数字 1（布尔容错）",
+			body:    `{"command":"sync-target","type":"fav","favId":"124416686","page1":1}`,
+			want:    []string{"--fav=124416686", "--fav-page=1"},
+			notWant: []string{"e+08"},
+		},
+		{
+			name:    "type 非 fav 走订阅分支（忽略 favId）",
+			body:    `{"command":"sync-target","type":"sub","favId":124416686}`,
+			want:    []string{"--subscriptions"},
+			notWant: []string{"--fav=", "--fav-videos"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := env.request(http.MethodPost, "/api/system/maintenance/run-command", "application/json", tc.body)
+			if rec.Code != http.StatusOK || rec.JSON(t)["success"] != true {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
+			}
+			var raw string
+			if err := env.db.MainRead().QueryRow(
+				`SELECT payload FROM go_jobs WHERE job_type = 'run_cli_command' ORDER BY id DESC LIMIT 1`).Scan(&raw); err != nil {
+				t.Fatalf("未写入 run_cli_command 任务: %v", err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(raw, want) {
+					t.Errorf("payload 缺少 %s: %s", want, raw)
+				}
+			}
+			for _, bad := range tc.notWant {
+				if strings.Contains(raw, bad) {
+					t.Errorf("payload 不应包含 %s: %s", bad, raw)
+				}
+			}
+		})
+	}
+}
+
+// TestMaintenanceRunCommandInvalidJSON 保持既有错误外壳：非法 JSON → 500 {success:false,message}。
+func TestMaintenanceRunCommandInvalidJSON(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	rec := env.request(http.MethodPost, "/api/system/maintenance/run-command", "application/json", `{bad`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, body=%s", rec.Code, rec.Body)
+	}
+	if rec.JSON(t)["success"] != false || !strings.HasPrefix(rec.JSON(t)["message"].(string), "执行失败: ") {
+		t.Fatalf("body = %s", rec.Body)
+	}
+}

@@ -601,7 +601,8 @@ func (h *SystemToolsHandler) maintenanceMetadata(w http.ResponseWriter, r *http.
 
 func (h *SystemToolsHandler) runMaintenanceCommand(w http.ResponseWriter, r *http.Request) {
 	params := map[string]any{}
-	if err := DecodeJSONBody(r, &params); err != nil {
+	// UseNumber：保留 JSON 数字字面量（如 favId=124416686），避免 float64 科学计数法
+	if err := DecodeJSONBodyUseNumber(r, &params); err != nil {
 		_ = WriteJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": "执行失败: " + err.Error()})
 		return
 	}

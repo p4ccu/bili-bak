@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -157,10 +158,43 @@ func maintenanceStringParam(params map[string]any, key string) string {
 	case json.Number:
 		return x.String()
 	case float64:
-		return fmt.Sprintf("%v", x)
+		// 复刻 PHP json_decode 的整数表现：124416686 不能变成 "1.24416686e+08"
+		return formatScalarFloat(x)
+	case float32:
+		return formatScalarFloat(float64(x))
+	case int:
+		return strconv.Itoa(x)
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case bool:
+		return strconv.FormatBool(x)
 	default:
 		return fmt.Sprintf("%v", x)
 	}
+}
+
+// formatScalarFloat 把 JSON 数字（float64）还原成字符串：
+// 整数值输出十进制整数（无科学计数法），其余用最短浮点表示。
+func formatScalarFloat(x float64) string {
+	if x == 0 {
+		return "0"
+	}
+	if x == math.Trunc(x) && math.Abs(x) < 1e15 {
+		return strconv.FormatInt(int64(x), 10)
+	}
+	return strconv.FormatFloat(x, 'g', -1, 64)
+}
+
+// jsonNumberToFloat 解析 json.Number（整数优先，其次浮点）；非法返回 ok=false。
+func jsonNumberToFloat(n json.Number) (float64, bool) {
+	if i, err := n.Int64(); err == nil {
+		return float64(i), true
+	}
+	f, err := n.Float64()
+	if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+		return 0, false
+	}
+	return f, true
 }
 
 func maintenanceBoolParam(params map[string]any, key string) bool {
@@ -173,6 +207,9 @@ func maintenanceBoolParam(params map[string]any, key string) bool {
 		return x
 	case float64:
 		return x != 0
+	case json.Number:
+		f, ok := jsonNumberToFloat(x)
+		return ok && f != 0
 	case int:
 		return x != 0
 	case int64:
@@ -197,6 +234,11 @@ func maintenanceIntParam(params map[string]any, key string, def int64) int64 {
 	switch x := v.(type) {
 	case float64:
 		return int64(x)
+	case json.Number:
+		if f, ok := jsonNumberToFloat(x); ok {
+			return int64(f)
+		}
+		return 0
 	case int:
 		return int64(x)
 	case int64:

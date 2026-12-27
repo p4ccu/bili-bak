@@ -124,3 +124,102 @@ func TestRunCLICommandAsyncJobHandler(t *testing.T) {
 		t.Errorf("logger 环形缓冲未实时记录 CLI 输出（SSE 无法观察）")
 	}
 }
+
+// TestRunMaintenanceSyncTargetNumericFavID 回归生产故障：
+// LogView.vue 的收藏夹下拉把 metadata 里的 id（JSON 数字）原样回传，
+// 服务端曾把 float64(124416686) 格式化成 "1.24416686e+08" 传给 --fav，导致任务失败。
+func TestRunMaintenanceSyncTargetNumericFavID(t *testing.T) {
+	env := newCLIEnv(t)
+	ctx := context.Background()
+	svc := service.NewSystemService(service.SystemServiceDeps{
+		DB: env.db, Config: env.cfg, Logger: env.log, CLIRegistry: env.reg, StoragePublic: env.public,
+	})
+
+	cases := []struct {
+		name     string
+		favID    any
+		page1    any
+		wantFav  string
+		wantPage bool
+	}{
+		{"float64", float64(124416686), true, "--fav=124416686", true},
+		{"json-number", json.Number("953972086"), json.Number("1"), "--fav=953972086", true},
+		{"json-number-scientific", json.Number("1.24416686e+08"), false, "--fav=1.24416686e+08", false},
+		{"string", "124416686", float64(0), "--fav=124416686", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			env.clearJobs()
+			if err := svc.RunMaintenanceCommand(ctx, map[string]any{
+				"command": "sync-target", "type": "fav", "favId": tc.favID, "page1": tc.page1,
+			}); err != nil {
+				t.Fatalf("RunMaintenanceCommand 失败: %v", err)
+			}
+			p := env.lastJobPayload("run_cli_command")
+			args, _ := p["args"].([]any)
+			got := make([]string, 0, len(args))
+			for _, a := range args {
+				if s, ok := a.(string); ok {
+					got = append(got, s)
+				}
+			}
+			joined := strings.Join(got, " ")
+			if !strings.Contains(joined, tc.wantFav) {
+				t.Errorf("args = %v, 缺少 %s", got, tc.wantFav)
+			}
+			if strings.Contains(joined, "e+08") && !strings.Contains(tc.wantFav, "e+08") {
+				t.Errorf("args 出现科学计数法: %v", got)
+			}
+			hasPage := strings.Contains(joined, "--fav-page=1")
+			if hasPage != tc.wantPage {
+				t.Errorf("args = %v, --fav-page=1 存在=%v, want %v", got, hasPage, tc.wantPage)
+			}
+		})
+	}
+}
+
+// TestSyncMediaAcceptsScientificNotationFav 验证 CLI 也能直接吃科学计数法整数（兼容历史/手工调用）。
+func TestSyncMediaAcceptsScientificNotationFav(t *testing.T) {
+	env := newCLIEnv(t)
+	out := env.mustRun("app:sync-media", "--fav-videos", "--fav=1.24416686e+08", "--fav-page=1")
+	if !strings.Contains(out, "已派发收藏视频同步任务 1 个") {
+		t.Fatalf("输出异常: %s", out)
+	}
+	payload := env.text(`SELECT payload FROM go_jobs WHERE job_type = 'update_fav_videos' ORDER BY id DESC LIMIT 1`)
+	if !strings.Contains(payload, `"fav":124416686`) || !strings.Contains(payload, `"page":1`) {
+		t.Fatalf("update_fav_videos payload = %s", payload)
+	}
+}
+
+// TestRunCLICommandJobAcceptsScientificFav 端到端：run_cli_command 任务携带历史坏参数也能跑通。
+func TestRunCLICommandJobAcceptsScientificFav(t *testing.T) {
+	env := newCLIEnv(t)
+	pool, err := queue.NewPool(env.db, queue.NewRegistry(), queue.PoolOptions{Logger: env.log})
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps := jobs.NewDeps(env.db, env.cfg, env.log)
+	deps.CommandRunner = func(ctx context.Context, command string, args []string, out io.Writer) error {
+		return env.reg.Run(ctx, command, args, out)
+	}
+	if err := jobs.RegisterAll(pool, deps); err != nil {
+		t.Fatal(err)
+	}
+	handler, ok := pool.Registry().Handler(queue.JobRunCLICommand)
+	if !ok {
+		t.Fatal("run_cli_command 处理器未注册")
+	}
+	payload, _ := json.Marshal(map[string]any{
+		"command": "app:sync-media",
+		"args":    []string{"--fav-videos", "--fav=1.24416686e+08", "--fav-page=1"},
+	})
+	if err := handler(context.Background(), &queue.Job{
+		Type: queue.JobRunCLICommand, Payload: payload,
+	}); err != nil {
+		t.Fatalf("run_cli_command 执行失败: %v", err)
+	}
+	got := env.text(`SELECT payload FROM go_jobs WHERE job_type = 'update_fav_videos' ORDER BY id DESC LIMIT 1`)
+	if !strings.Contains(got, `"fav":124416686`) {
+		t.Fatalf("update_fav_videos payload = %s", got)
+	}
+}

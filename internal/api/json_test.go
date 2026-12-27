@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -111,5 +112,60 @@ func TestWriteJSONNoHTMLEscapeAndNoTrailingNewline(t *testing.T) {
 	var back map[string]string
 	if err := json.Unmarshal(rec.Body.Bytes(), &back); err != nil || back["message"] != payload["message"] {
 		t.Errorf("响应不是合法 JSON: %v %v", err, back)
+	}
+}
+
+// TestDecodeJSONBodyUseNumberPreservesNumberLiteral 回归运维工具箱 favId 故障：
+// map[string]any 默认走 float64，124416686 会被格式化成 "1.24416686e+08"；
+// UseNumber 保留原始字面量。
+func TestDecodeJSONBodyUseNumberPreservesNumberLiteral(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/x",
+		strings.NewReader(`{"command":"sync-target","type":"fav","favId":124416686,"page1":true}`))
+	var dst map[string]any
+	if err := DecodeJSONBodyUseNumber(req, &dst); err != nil {
+		t.Fatalf("DecodeJSONBodyUseNumber 失败: %v", err)
+	}
+	n, ok := dst["favId"].(json.Number)
+	if !ok || n.String() != "124416686" {
+		t.Fatalf("favId = %#v, want json.Number(124416686)", dst["favId"])
+	}
+	if dst["page1"] != true || dst["command"] != "sync-target" {
+		t.Fatalf("其它字段解析异常: %#v", dst)
+	}
+
+	// 对照：DecodeJSONBody 仍走 float64（既有契约不改），证明回归点确实在类型选择上
+	req = httptest.NewRequest(http.MethodPost, "/api/x",
+		strings.NewReader(`{"favId":124416686}`))
+	var legacy map[string]any
+	if err := DecodeJSONBody(req, &legacy); err != nil {
+		t.Fatal(err)
+	}
+	if f, ok := legacy["favId"].(float64); !ok || f != 124416686 || fmt.Sprintf("%v", f) != "1.24416686e+08" {
+		t.Fatalf("对照 float64 = %#v（fmt=%v）", legacy["favId"], legacy["favId"])
+	}
+}
+
+// TestDecodeJSONBodyUseNumberEdgeCases 语义与 DecodeJSONBody 对齐：空体/非法/多余内容。
+func TestDecodeJSONBodyUseNumberEdgeCases(t *testing.T) {
+	var dst map[string]any
+	for _, body := range []string{"", "   \n\t ", "\xEF\xBB\xBF"} {
+		dst = nil
+		req := httptest.NewRequest(http.MethodPost, "/api/x", strings.NewReader(body))
+		if err := DecodeJSONBodyUseNumber(req, &dst); err != nil {
+			t.Errorf("空 body %q 应无错误: %v", body, err)
+		}
+		if dst != nil {
+			t.Errorf("空 body 不应修改 dst: %#v", dst)
+		}
+	}
+	if err := DecodeJSONBodyUseNumber(nil, &dst); err != nil {
+		t.Errorf("nil request 应无错误: %v", err)
+	}
+	for _, body := range []string{"{bad", `{"a":1}{"b":2}`} {
+		req := httptest.NewRequest(http.MethodPost, "/api/x", strings.NewReader(body))
+		err := DecodeJSONBodyUseNumber(req, &map[string]any{})
+		if err == nil || !errors.Is(err, ErrInvalidJSON) {
+			t.Errorf("非法 body %q 应包装 ErrInvalidJSON，得到 %v", body, err)
+		}
 	}
 }
