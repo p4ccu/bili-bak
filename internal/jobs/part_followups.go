@@ -15,6 +15,20 @@ import (
 // 已下载且 7 天内不再重复派发弹幕任务。
 const danmakuRefreshWindow = 7 * 24 * time.Hour
 
+// upperAvatarCovered 判断 UP 主头像是否已有封面关联（避免每次收藏同步重复派发）。
+func (d *Deps) upperAvatarCovered(ctx context.Context, mid int64) bool {
+	if d == nil || d.DB == nil || mid <= 0 {
+		return false
+	}
+	var n int
+	if err := d.DB.MainRead().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM coverables WHERE coverable_type = ? AND coverable_id = ?`,
+		storage.CoverableTypeUpper, mid).Scan(&n); err != nil {
+		return false
+	}
+	return n > 0
+}
+
 // enqueuePartFollowUps 复刻旧版「VideoPartUpdated 事件」触发的自动下载副作用：
 // 旧版 PHP 在收藏同步 / PullVideoInfo 创建 video_parts 后 1 分钟内即完成分 P 下载与弹幕抓取；
 // Go 侧此前只写 video_parts，从未派发下载/弹幕任务（go_jobs 中不存在 scan_video_local_file /

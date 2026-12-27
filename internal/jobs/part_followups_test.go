@@ -130,7 +130,7 @@ func TestEnqueuePartFollowUps(t *testing.T) {
 }
 
 // TestSyncFavoriteVideoItemTriggersPartSync 收藏夹同步新视频/分P数变化时必须派发 pull_video_info
-// （旧版由 VideoUpdated → VideoPartUpdate 监听器完成）。
+// （旧版由 VideoUpdated → VideoPartUpdate 监听器完成），并修复 UP 头像重复派发。
 func TestSyncFavoriteVideoItemTriggersPartSync(t *testing.T) {
 	ctx := context.Background()
 	db, _ := newTestDB(t, false)
@@ -186,6 +186,37 @@ func TestSyncFavoriteVideoItemTriggersPartSync(t *testing.T) {
 		t.Errorf("分P 变化后 pull_video_info = %d, want 2", got)
 	}
 
+	// UP 头像：已有 coverables 时不再重复派发
+	var coverID int64
+	if err := db.MainRead().QueryRowContext(ctx, `SELECT id FROM covers LIMIT 1`).Scan(&coverID); err != nil {
+		t.Fatalf("读取样本封面失败: %v", err)
+	}
+	upper := &bilibili.UserInfo{Mid: 424242, Name: "测试UP", Face: "https://example.com/face.jpg"}
+	mediaUpper := bilibili.FavMedia{
+		ID: 991002, Title: "带UP视频A", BVid: "BV1NEW991002", Page: 1, Duration: 30,
+		Link: "bilibili://video/991002", Pubtime: nowTime.Unix(), FavTime: nowTime.Unix(), Upper: upper,
+	}
+	if err := deps.syncFavoriteVideoItem(ctx, st, favID, mediaUpper, nowTime, now); err != nil {
+		t.Fatal(err)
+	}
+	coverJobs := countJobs(t, db, queue.JobDownloadCoverImage)
+	if coverJobs != 1 {
+		t.Fatalf("首次 UP 头像 download_cover_image = %d, want 1", coverJobs)
+	}
+	if _, err := db.MainWrite().ExecContext(ctx,
+		`INSERT INTO coverables (cover_id, coverable_type, coverable_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		coverID, storage.CoverableTypeUpper, upper.Mid, now, now); err != nil {
+		t.Fatalf("插入 coverables: %v", err)
+	}
+	mediaUpper2 := mediaUpper
+	mediaUpper2.ID = 991003
+	mediaUpper2.BVid = "BV1NEW991003"
+	if err := deps.syncFavoriteVideoItem(ctx, st, favID, mediaUpper2, nowTime, now); err != nil {
+		t.Fatal(err)
+	}
+	if got := countJobs(t, db, queue.JobDownloadCoverImage); got != coverJobs {
+		t.Errorf("已有 UP 头像封面时重复派发 download_cover_image: %d -> %d", coverJobs, got)
+	}
 }
 
 // TestPullVideoInfoEnqueuesFollowUps：pull_video_info 建分P后必须自动入队下载检查与弹幕下载。

@@ -301,7 +301,7 @@ func (d *Deps) syncFavoriteVideoItem(ctx context.Context, st *jobStore, favID in
 		if err := st.upsertUpper(ctx, media.Upper.Mid, media.Upper.Name, media.Upper.Face, now); err != nil {
 			return err
 		}
-		if strings.TrimSpace(media.Upper.Face) != "" {
+		if strings.TrimSpace(media.Upper.Face) != "" && !d.upperAvatarCovered(ctx, media.Upper.Mid) {
 			_, _ = d.enqueue(ctx, queue.EnqueueRequest{
 				Queue: queue.QueueDefault, JobType: queue.JobDownloadCoverImage,
 				Payload: downloadCoverPayload{URL: media.Upper.Face, Type: "avatar", ModelType: "upper", ModelID: media.Upper.Mid},
