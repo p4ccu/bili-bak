@@ -374,8 +374,16 @@ type MediaUsageJSON struct {
 }
 
 // SystemInfoResponse 是 GET /api/system/info 响应。
+//   - go_version / go_os / go_arch / num_cpu / gomaxprocs 是 Go 运行时环境信息（单二进制自述）；
+//   - php_version / php_sapi / php_cli_version / laravel_version 为兼容旧版字段保留
+//     （旧前端与外部调用方仍会读取），新前端已改用 Go 环境信息展示。
 type SystemInfoResponse struct {
 	AppVersion      string            `json:"app_version"`
+	GoVersion       string            `json:"go_version"`
+	GoOS            string            `json:"go_os"`
+	GoArch          string            `json:"go_arch"`
+	NumCPU          int               `json:"num_cpu"`
+	GoMaxProcs      int               `json:"gomaxprocs"`
 	PHPVersion      string            `json:"php_version"`
 	PHPSAPI         string            `json:"php_sapi"`
 	PHPCliVersion   string            `json:"php_cli_version"`
@@ -436,6 +444,11 @@ func (s *SystemService) GetSystemInfo(ctx context.Context) (*SystemInfoResponse,
 	}
 	return &SystemInfoResponse{
 		AppVersion:      appVersion,
+		GoVersion:       runtime.Version(),
+		GoOS:            runtime.GOOS,
+		GoArch:          runtime.GOARCH,
+		NumCPU:          runtime.NumCPU(),
+		GoMaxProcs:      runtime.GOMAXPROCS(0),
 		PHPVersion:      runtime.Version(),
 		PHPSAPI:         "go",
 		PHPCliVersion:   runtime.Version(),
