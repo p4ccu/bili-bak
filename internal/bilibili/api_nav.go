@@ -44,7 +44,9 @@ func (c *Client) fetchWbiKeys(ctx context.Context) (string, string, error) {
 	return imgKey, subKey, nil
 }
 
-// getNavInfoForWbi 获取 nav（允许业务码 -101：未登录时 data.wbi_img 仍可用）。
+// getNavInfoForWbi 获取 nav 中的 wbi_img（允许业务码 -101：未登录时 data.wbi_img 仍可用）。
+// 只解析 wbi_img 字段：nav 的其它字段（money/email_verified 等）发生类型漂移时，
+// 不应连带拖垮依赖 WBI 的弹幕/评论/分P 抓取。
 // 不用于登录态判断（登录态请用 GetNavInfo / GetCurrentUser / CheckCookie）。
 func (c *Client) getNavInfoForWbi(ctx context.Context) (*NavInfo, error) {
 	data, err := c.doJSONTolerate(ctx, requestSpec{
@@ -58,11 +60,13 @@ func (c *Client) getNavInfoForWbi(ctx context.Context) (*NavInfo, error) {
 	if isJSONNull(data) {
 		return &NavInfo{}, nil
 	}
-	var info NavInfo
-	if err := json.Unmarshal(data, &info); err != nil {
-		return nil, fmt.Errorf("bilibili: 解析 nav 响应失败: %w", err)
+	var payload struct {
+		WbiImg *WbiImg `json:"wbi_img"`
 	}
-	return &info, nil
+	if err := json.Unmarshal(data, &payload); err != nil {
+		return nil, fmt.Errorf("bilibili: 解析 nav wbi_img 失败: %w", err)
+	}
+	return &NavInfo{WbiImg: payload.WbiImg}, nil
 }
 
 // GetNavInfo 调用 GET /x/web-interface/nav 获取当前登录态与 WBI keys。

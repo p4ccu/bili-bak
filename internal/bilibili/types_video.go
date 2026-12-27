@@ -91,13 +91,15 @@ type VideoTag struct {
 }
 
 // NavInfo 对应 GET /x/web-interface/nav 的 data。
+// 注意：登录态下 B 站 `money` 会返回小数（如 908.2），故用 float64；
+// `email_verified` 可能是 0/1 也可能是 bool，用 FlexInt 容错。
 type NavInfo struct {
 	IsLogin       bool            `json:"isLogin"`
-	EmailVerified int             `json:"email_verified"`
+	EmailVerified FlexInt         `json:"email_verified"`
 	Face          string          `json:"face"`
 	Mid           int64           `json:"mid"`
 	Uname         string          `json:"uname"`
-	Money         int64           `json:"money"`
+	Money         float64         `json:"money"`
 	LevelInfo     json.RawMessage `json:"level_info"`
 	WbiImg        *WbiImg         `json:"wbi_img"`
 }

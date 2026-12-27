@@ -134,3 +134,71 @@ func TestGetNavInfoAndCheckCookieStayStrict(t *testing.T) {
 		t.Fatalf("CheckCookie 应为 (false, nil)，实际 (%v, %v)", logged, err)
 	}
 }
+
+// TestGetNavInfoToleratesFloatMoney 回归生产日志：
+// bilibili: 解析 nav 响应失败: json: cannot unmarshal number 908.2 into Go struct field NavInfo.money of type int64
+// （登录态下 money 是小数，email_verified 也可能是 bool）。
+func TestGetNavInfoToleratesFloatMoney(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/x/web-interface/nav" {
+			writeJSON(w, `{"code":0,"message":"0","data":{"isLogin":true,"email_verified":true,"face":"f.jpg","mid":42,`+
+				`"uname":"tester","money":908.2,"level_info":{"current_level":5},"wbi_img":{`+
+				`"img_url":"https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",`+
+				`"sub_url":"https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}`)
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+	client, _, _ := newClientForServer(t, srv.URL, testOptions{})
+	ctx := context.Background()
+
+	info, err := client.GetNavInfo(ctx)
+	if err != nil {
+		t.Fatalf("GetNavInfo 解析 float money 失败: %v", err)
+	}
+	if !info.IsLogin || info.Mid != 42 || info.Money != 908.2 || info.EmailVerified != 1 {
+		t.Fatalf("NavInfo 解析异常: %+v", info)
+	}
+	user, err := client.GetCurrentUser(ctx)
+	if err != nil || user == nil || user.Mid != 42 {
+		t.Fatalf("GetCurrentUser = %+v, err=%v", user, err)
+	}
+}
+
+// TestWBIFetchIsolatesNavFieldDrift nav 其它字段类型漂移（解析 NavInfo 会失败）时，
+// 只要 wbi_img 可读，弹幕/评论（依赖 WBI）仍必须可用。
+func TestWBIFetchIsolatesNavFieldDrift(t *testing.T) {
+	const driftedNav = `{"code":-101,"message":"账号未登录","data":{"isLogin":false,"money":"not-a-number",` +
+		`"wbi_img":{"img_url":"https://i0.hdslb.com/bfs/wbi/7cd084941338484aae1ad9425b84077c.png",` +
+		`"sub_url":"https://i0.hdslb.com/bfs/wbi/4932caff0ff746eab6f01bf08b70ac45.png"}}}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/x/web-interface/nav":
+			writeJSON(w, driftedNav)
+		case "/x/v2/reply/wbi/main":
+			writeJSON(w, `{"code":0,"message":"0","data":{"replies":[],"cursor":{"is_end":true,"next":0},"all_count":0}}`)
+		case "/x/v2/dm/wbi/web/seg.so":
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = w.Write([]byte{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	client, _, _ := newClientForServer(t, srv.URL, testOptions{ignoreCookies: true})
+	ctx := context.Background()
+
+	// 严格 nav 解析仍应报错（不掩盖问题）
+	if _, err := client.GetNavInfo(ctx); err == nil {
+		t.Fatal("GetNavInfo 应因 money 类型异常报错")
+	}
+	// WBI 只读 wbi_img → 弹幕/评论不受影响
+	if _, err := client.GetCommentMainPage(ctx, 80433022, "0"); err != nil {
+		t.Fatalf("nav 字段漂移不应导致评论失败: %v", err)
+	}
+	if _, err := client.GetDanmaku(ctx, 137649199, 1); err != nil {
+		t.Fatalf("nav 字段漂移不应导致弹幕失败: %v", err)
+	}
+}
