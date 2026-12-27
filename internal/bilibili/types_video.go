@@ -60,7 +60,7 @@ type VideoInfo struct {
 	Ctime             int64           `json:"ctime"`
 	Desc              string          `json:"desc"`
 	DescV2            json.RawMessage `json:"desc_v2"`
-	State             int             `json:"state"`
+	State             FlexInt         `json:"state"`
 	Duration          int             `json:"duration"`
 	MissionID         int64           `json:"mission_id"`
 	Rights            json.RawMessage `json:"rights"`
@@ -70,24 +70,24 @@ type VideoInfo struct {
 	Cid               int64           `json:"cid"`
 	Dimension         *Dimension      `json:"dimension"`
 	Pages             []VideoPart     `json:"pages"`
-	IsUnionVideo      int             `json:"is_union_video"`
-	IsUpowerExclusive int             `json:"is_upower_exclusive"`
+	IsUnionVideo      FlexInt         `json:"is_union_video"`      // 上游可能返回 true/false
+	IsUpowerExclusive FlexInt         `json:"is_upower_exclusive"` // 上游可能返回 true/false
 	FestivalJumpURL   string          `json:"festival_jump_url"`
 	RedirectURL       string          `json:"redirect_url"`
 }
 
 // VideoTag 对应 GET /x/web-interface/view/detail/tag 的 data 元素。
 type VideoTag struct {
-	TagID        int64  `json:"tag_id"`
-	TagName      string `json:"tag_name"`
-	TagType      string `json:"tag_type"`
-	JumpURL      string `json:"jump_url"`
-	Cover        string `json:"cover"`
-	Content      string `json:"content"`
-	ShortContent string `json:"short_content"`
-	Type         int    `json:"type"`
-	State        int    `json:"state"`
-	Ctime        int64  `json:"ctime"`
+	TagID        int64   `json:"tag_id"`
+	TagName      string  `json:"tag_name"`
+	TagType      string  `json:"tag_type"`
+	JumpURL      string  `json:"jump_url"`
+	Cover        string  `json:"cover"`
+	Content      string  `json:"content"`
+	ShortContent string  `json:"short_content"`
+	Type         int     `json:"type"`
+	State        FlexInt `json:"state"`
+	Ctime        int64   `json:"ctime"`
 }
 
 // NavInfo 对应 GET /x/web-interface/nav 的 data。
@@ -141,15 +141,15 @@ type UpperCard struct {
 
 // AudioInfo 对应音频信息接口的 data。
 type AudioInfo struct {
-	SID      int64  `json:"sid"`
-	ID       int64  `json:"id"`
-	Title    string `json:"title"`
-	Cover    string `json:"cover"`
-	Author   string `json:"author"`
-	Duration int    `json:"duration"`
-	Type     int    `json:"type"`
-	State    int    `json:"state"`
-	Ctime    int64  `json:"ctime"`
-	Ptime    int64  `json:"ptime"`
-	Schema   string `json:"schema"`
+	SID      int64   `json:"sid"`
+	ID       int64   `json:"id"`
+	Title    string  `json:"title"`
+	Cover    string  `json:"cover"`
+	Author   string  `json:"author"`
+	Duration int     `json:"duration"`
+	Type     int     `json:"type"`
+	State    FlexInt `json:"state"`
+	Ctime    int64   `json:"ctime"`
+	Ptime    int64   `json:"ptime"`
+	Schema   string  `json:"schema"`
 }

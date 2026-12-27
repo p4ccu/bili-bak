@@ -17,7 +17,7 @@ type ArchiveVideo struct {
 	Duration    int        `json:"duration"`
 	Pubdate     int64      `json:"pubdate"`
 	Ctime       int64      `json:"ctime"`
-	State       int        `json:"state"`
+	State       FlexInt    `json:"state"`
 	Videos      int        `json:"videos"`
 	Tid         int        `json:"tid"`
 	Tname       string     `json:"tname"`
@@ -47,19 +47,19 @@ type SeasonsArchivesPage struct {
 
 // SeriesInfo 是系列元数据（兼容 data.series.id / series_id 等字段命名）。
 type SeriesInfo struct {
-	ID          int64  `json:"id"`
-	SeriesID    int64  `json:"series_id"`
-	Mid         int64  `json:"mid"`
-	Name        string `json:"name"`
-	Title       string `json:"title"`
-	Description string `json:"description"`
-	Cover       string `json:"cover"`
-	Total       int64  `json:"total"`
-	Ctime       int64  `json:"ctime"`
-	Mtime       int64  `json:"mtime"`
-	State       int    `json:"state"`
-	Creator     string `json:"creator"`
-	LastUpdated int64  `json:"last_updated"`
+	ID          int64   `json:"id"`
+	SeriesID    int64   `json:"series_id"`
+	Mid         int64   `json:"mid"`
+	Name        string  `json:"name"`
+	Title       string  `json:"title"`
+	Description string  `json:"description"`
+	Cover       string  `json:"cover"`
+	Total       int64   `json:"total"`
+	Ctime       int64   `json:"ctime"`
+	Mtime       int64   `json:"mtime"`
+	State       FlexInt `json:"state"`
+	Creator     string  `json:"creator"`
+	LastUpdated int64   `json:"last_updated"`
 }
 
 // SeriesMeta 对应 GET /x/series/series 的 data。
@@ -76,7 +76,7 @@ type SeriesMeta struct {
 	Total       int64          `json:"total"`
 	Ctime       int64          `json:"ctime"`
 	Mtime       int64          `json:"mtime"`
-	State       int            `json:"state"`
+	State       FlexInt        `json:"state"`
 	LastUpdated int64          `json:"last_updated"`
 	Archives    []ArchiveVideo `json:"archives"`
 	Page        *PageInfo      `json:"page"`
@@ -102,7 +102,7 @@ type UpArchiveVideo struct {
 	Pubdate  int64      `json:"pubdate"`
 	PubTime  int64      `json:"pub_time"`
 	Ctime    int64      `json:"ctime"`
-	State    int        `json:"state"`
+	State    FlexInt    `json:"state"` // 上游可能是 0/1 或 true/false
 	Videos   int        `json:"videos"`
 	Tid      int        `json:"tid"`
 	Tname    string     `json:"tname"`

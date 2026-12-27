@@ -11,7 +11,7 @@ type FavFolder struct {
 	MediaCount int       `json:"media_count"`
 	Ctime      int64     `json:"ctime"`
 	Mtime      int64     `json:"mtime"`
-	State      int       `json:"state"`
+	State      FlexInt   `json:"state"`
 	Upper      *UserInfo `json:"upper"`
 }
 
@@ -27,7 +27,7 @@ type FavFolderInfo struct {
 	MediaCount int       `json:"media_count"`
 	Ctime      int64     `json:"ctime"`
 	Mtime      int64     `json:"mtime"`
-	State      int       `json:"state"`
+	State      FlexInt   `json:"state"`
 	Upper      *UserInfo `json:"upper"`
 	Intro      string    `json:"intro"`
 }
