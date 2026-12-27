@@ -323,3 +323,23 @@
   - `getNavInfoForWbi` 改为只解析 `wbi_img` 字段，nav 其它字段类型漂移不再拖垮弹幕/评论/分P 的 WBI 签名（严格 `GetNavInfo` 仍会报错，不掩盖真实问题）。
 - 验证：`gofmt -l` 无输出；`go vet ./...`、`go build ./...` 通过；新增 2 个回归测试通过；`go test ./... -count=1` 12 包全部 ok。
 - 运维提示：需重建镜像部署；若部署时 24352/24355 仍在 pending 重试窗口内，新镜像会直接跑通，否则重新触发「全量视频评论下载 / 全量视频弹幕下载」。`get seasons list ... -404 啥都木有` 为上游空合集（订阅 seasons 数据不存在），与本问题无关。
+
+# Dockerfile 构建缓存优化记录
+
+- 问题：旧 Dockerfile 把「每次发布都会变化」的 `ENV APP_VERSION=${APP_VERSION}` 放在 apt/pip 重层之前，且 apt 与 pip 合并为同一个 532MB RUN；
+  因此 `build-and-push.sh` 每次 bump 版本（`--build-arg APP_VERSION`）或改 `YTDLP_VERSION` 都会整层重装 ffmpeg/QSV 依赖（实测 ~68s）。
+- 调整：
+  - web 阶段：`npm i -g pnpm` 单独成层（只随 PNPM_VERSION 变），依赖装/构建层保持不变；
+  - runtime 阶段：apt 层（仅随 `APT_MIRROR` 变，新增 `/var/cache/apt` deb 缓存挂载）与 pip 层（仅随 `YTDLP_VERSION`/`PIP_INDEX_URL` 变）拆开；
+  - `APP_VERSION`/`VCS_REF` 的 ARG/ENV/LABEL 全部移到镜像末尾；`COPY --from=build` 业务二进制也移到依赖层之后；
+  - 移除 Go 阶段未使用的 `ARG APP_VERSION=dev`；`PIP_INDEX_URL/YTDLP_VERSION` 的 ARG 放在两次 RUN 之间（同时避开 hadolint DL3059）。
+- 实测（本地 BuildKit，同一镜像内容/大小仍 666MB）：
+
+| 场景 | 优化前 | 优化后 |
+| --- | --- | --- |
+| 全缓存重建（no-op） | 7s | **4s** |
+| 发版 bump `APP_VERSION` | 整层重建（≈68s 量级） | **6s**（apt/pip 全部 CACHED） |
+| 改 `YTDLP_VERSION`/`PIP_INDEX_URL` | **68s**（apt+pip 合并层重跑） | **10s**（仅 pip 层重建） |
+| 首次改造后构建 | — | 69s（一次性） |
+
+- 校验：`dockerfile-check.sh` FAIL 0/WARN 0；`run-hadolint.sh` 通过；`docker compose config -q` 通过；镜像内 `APP_VERSION`/`/app/VERSION`、yt-dlp 2026.12.12、ffmpeg 7.1.6、HOME/XDG 与入口降权均正常；`--build-arg APP_VERSION=9.9.9` 产物 `/app/VERSION=9.9.9`。
