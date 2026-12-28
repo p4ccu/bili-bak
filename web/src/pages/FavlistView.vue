@@ -1,8 +1,8 @@
 <template>
-    <div class="m-4">
+    <div class="m-3 sm:m-4">
         <Breadcrumbs :items="breadcrumbItems">
             <template #actions>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <!-- 第18项：排序 -->
                     <select v-model="sortKey"
                         class="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-600 focus:ring-2 focus:ring-blue-400">
@@ -54,7 +54,7 @@
             </div>
         </div>
 
-        <div v-else class="grid grid-cols-1 md:grid-cols-5 w-full gap-4 mt-4">
+        <div v-else class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 w-full gap-3 sm:gap-4 mt-4">
             <div 
                 class="flex flex-col relative transition-all duration-300" 
                 v-for="item in displayedVideoList" 

@@ -1,22 +1,21 @@
 <template>
     <div class="w-full flex justify-center">
         <div class="container mx-auto justify-center" id="main">
-            <div class="m-4">
-                <div class="flex justify-between items-center">
-                    <h1 class="my-8 text-2xl">
+            <div class="m-3 sm:m-4">
+                <div class="mb-5 flex items-center gap-3">
+                    <button type="button" @click="goBack"
+                        class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white"
+                        :aria-label="t('common.back')" :title="t('common.back')">
+                        <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 19l-7-7 7-7" />
+                        </svg>
+                    </button>
+                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
                         {{ t('videoManagement.title') }}
                     </h1>
-                    <div class="flex items-center gap-3 text-sm">
-                        <RouterLink to="/progress" class="text-blue-600 hover:text-blue-800">
-                            {{ t('navigation.progress') }}
-                        </RouterLink>
-                        <RouterLink to="/download-queue" class="text-blue-600 hover:text-blue-800">
-                            下载队列
-                        </RouterLink>
-                    </div>
                 </div>
 
-                <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+                <div class="bg-white rounded-lg shadow-md p-4 mb-6 dark:bg-gray-900 dark:border dark:border-gray-800 sm:p-6">
                     <div class="mb-4">
                         <div class="relative">
                             <input v-model="searchQuery" type="text"
@@ -238,44 +237,49 @@
             </div>
         </div>
 
-        <Teleport to="body">
-            <div v-if="showDeleteDialog"
-                class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4"
-                @click.self="showDeleteDialog = false">
-                <div class="bg-white rounded-lg p-6 max-w-md w-full">
-                    <h3 class="text-lg font-semibold mb-4">{{ t('videoManagement.confirmDeleteTitle') }}</h3>
-                    <p class="text-gray-600 mb-6">
-                        {{ deleteTarget ? t('videoManagement.confirmDeleteMessage') :
-                            t('videoManagement.confirmBatchDeleteMessage', { count: selectedVideos.size }) }}
-                    </p>
-                    <div v-if="deleteTarget" class="mb-4 p-3 bg-gray-50 rounded">
-                        <p class="text-sm font-medium line-clamp-2">{{ deleteTarget.title }}</p>
-                    </div>
-                    <div class="flex gap-3 justify-end">
-                        <button @click="showDeleteDialog = false"
-                            class="px-4 py-2 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors">
-                            {{ t('common.cancel') }}
-                        </button>
-                        <button @click="handleDelete"
-                            class="px-4 py-2 bg-red-500 hover:bg-red-600 text-white rounded-lg transition-colors">
-                            {{ t('common.confirm') }}
-                        </button>
-                    </div>
-                </div>
+        <BaseModal v-model="showDeleteDialog" max-width-class="max-w-md">
+            <h3 class="mb-4 text-base font-semibold text-gray-900 dark:text-gray-100">
+                {{ t('videoManagement.confirmDeleteTitle') }}
+            </h3>
+            <p class="mb-5 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+                {{ deleteTarget ? t('videoManagement.confirmDeleteMessage') :
+                    t('videoManagement.confirmBatchDeleteMessage', { count: selectedVideos.size }) }}
+            </p>
+            <div v-if="deleteTarget" class="mb-5 rounded-lg bg-gray-50 p-3 dark:bg-gray-800/60">
+                <p class="text-sm font-medium line-clamp-2 text-gray-800 dark:text-gray-200">{{ deleteTarget.title }}</p>
             </div>
-        </Teleport>
+            <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" @click="showDeleteDialog = false"
+                    class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">
+                    {{ t('common.cancel') }}
+                </button>
+                <button type="button" @click="handleDelete"
+                    class="inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 text-sm font-medium text-white transition-colors hover:bg-red-700">
+                    {{ t('common.confirm') }}
+                </button>
+            </div>
+        </BaseModal>
     </div>
 </template>
 
 <script lang="ts" setup>
 import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import Image from '@/components/Image.vue'
+import BaseModal from '@/components/BaseModal.vue'
 import { formatTimestamp } from '../lib/helper'
 import { deleteVideo, getVideoList } from '@/api/video'
 import { getFavList, type Favorite, type Video as VideoType } from '@/api/fav'
+import { useToast } from '@/composables/toast'
 
 const { t } = useI18n()
+const router = useRouter()
+const toast = useToast()
+const goBack = () => {
+    if (window.history.length > 1) router.back()
+    else router.push('/progress')
+}
 
 const videoList = ref<VideoType[]>([])
 const loading = ref(true)
@@ -376,9 +380,10 @@ const handleDelete = async () => {
         selectedVideos.value.clear()
         deleteTarget.value = null
         showDeleteDialog.value = false
-        alert(t('videoManagement.deleteSuccess'))
+        toast.success(t('videoManagement.deleteSuccess'))
     } catch (error) {
         console.error('Delete failed:', error)
+        toast.error(t('video.deleteFailed'))
     }
 }
 

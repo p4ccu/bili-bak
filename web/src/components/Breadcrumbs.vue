@@ -1,7 +1,7 @@
 <template>
-    <div class="flex items-center justify-between my-8 mt-4 md:mt-0">
-        <nav aria-label="Breadcrumb" class="min-w-0">
-            <ol class="flex items-center space-x-1 md:space-x-2 overflow-hidden">
+    <div class="my-4 flex flex-wrap items-center justify-between gap-2 md:my-6 md:mt-0">
+        <nav aria-label="Breadcrumb" class="min-w-0 max-w-full">
+            <ol class="flex items-center space-x-1 overflow-hidden md:space-x-2">
                 <li v-for="(item, index) in items" :key="index" class="flex items-center">
                     <!-- Separator -->
                     <svg v-if="index > 0" class="w-3 h-3 text-gray-400 mx-1 flex-shrink-0" aria-hidden="true"
@@ -25,7 +25,7 @@
             </ol>
         </nav>
         <!-- Actions Slot -->
-        <div class="flex items-center gap-2 flex-shrink-0">
+        <div class="flex max-w-full flex-wrap items-center justify-end gap-2">
             <slot name="actions"></slot>
         </div>
     </div>

@@ -701,6 +701,40 @@ func (r *VideoRepo) ListProgress(ctx context.Context, chunk bool, limit, offset 
 	return out, nil
 }
 
+// ListProgressPlaylist 读取进度页连播清单：
+//   - 仅包含至少已下载视频/音频的视频（进度页自动连播不夹带未下载项）；
+//   - 按最近下载时间倒序（video_downloaded_at DESC），同时间回退 updated_at/id。
+func (r *VideoRepo) ListProgressPlaylist(ctx context.Context) ([]LightweightVideoRow, error) {
+	query := lightweightVideoSelect + lightweightVideoJoins + `
+		WHERE v.deleted_at IS NULL
+		  AND (v.video_downloaded_num > 0 OR v.audio_downloaded_num > 0)
+		ORDER BY CASE WHEN v.video_downloaded_at IS NULL OR v.video_downloaded_at = '' THEN 1 ELSE 0 END,
+			v.video_downloaded_at DESC, v.updated_at DESC, v.id DESC`
+	rows, err := r.db.mainRead.QueryContext(ctx, query, CoverableTypeVideo)
+	if err != nil {
+		return nil, fmt.Errorf("storage: 查询进度连播清单失败: %w", err)
+	}
+	defer rows.Close()
+
+	out := make([]LightweightVideoRow, 0)
+	for rows.Next() {
+		var row LightweightVideoRow
+		if err := rows.Scan(
+			&row.ID, &row.Title, &row.Bvid, &row.Pubtime, &row.FavTime, &row.Page,
+			&row.VideoDownloadedNum, &row.AudioDownloadedNum, &row.Frozen, &row.Invalid,
+			&row.Cover, &row.CreatedAt, &row.Duration, &row.View,
+			&row.UpperID, &row.UpperName, &row.DanmakuCount, &row.CoverPath,
+		); err != nil {
+			return nil, fmt.Errorf("storage: 扫描进度连播清单行失败: %w", err)
+		}
+		out = append(out, row)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: 遍历进度连播清单失败: %w", err)
+	}
+	return out, nil
+}
+
 // CountVideos 返回未软删除视频总数（/api/progress 分块模式 total）。
 func (r *VideoRepo) CountVideos(ctx context.Context) (int64, error) {
 	var n int64

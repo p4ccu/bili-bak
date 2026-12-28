@@ -133,3 +133,97 @@ func TestMaintenanceRunCommandInvalidJSON(t *testing.T) {
 		t.Fatalf("body = %s", rec.Body)
 	}
 }
+
+// TestMaintenanceRunCommandExpandedTools 覆盖运维工具箱新增常用命令的参数透传与白名单。
+func TestMaintenanceRunCommandExpandedTools(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+
+	queuedCases := []struct {
+		name string
+		body string
+		want []string
+	}{
+		{
+			name: "sync-target 订阅指定 ID + 全量拉取",
+			body: `{"command":"sync-target","type":"sub","subId":42,"pullAll":true}`,
+			want: []string{"app:sync-media", "--subscriptions", "--subscription=42", "--pull-all"},
+		},
+		{
+			name: "sync-all-subs 全量拉取",
+			body: `{"command":"sync-all-subs","pullAll":true}`,
+			want: []string{"app:sync-media", "--subscriptions", "--pull-all"},
+		},
+		{
+			name: "scan-cover 指定 ID",
+			body: `{"command":"scan-cover","target":"video","id":"12345"}`,
+			want: []string{"app:scan-cover-image", "--target=video", "--id=12345"},
+		},
+		{
+			name: "scan-video-file",
+			body: `{"command":"scan-video-file"}`,
+			want: []string{"app:scan-video-file"},
+		},
+		{
+			name: "sync-mobile-videos",
+			body: `{"command":"sync-mobile-videos"}`,
+			want: []string{"app:sync-mobile-videos"},
+		},
+		{
+			name: "optimize-images",
+			body: `{"command":"optimize-images"}`,
+			want: []string{"app:optimize-images"},
+		},
+		{
+			name: "fix-freeze-status",
+			body: `{"command":"fix-freeze-status"}`,
+			want: []string{"app:fix-freeze-status"},
+		},
+		{
+			name: "process-download-queue",
+			body: `{"command":"process-download-queue"}`,
+			want: []string{"app:process-download-queue"},
+		},
+		{
+			name: "update-no-parts 指定 ID + force",
+			body: `{"command":"update-no-parts","id":9988,"force":true}`,
+			want: []string{"app:update-no-parts-valid-video", "--id=9988", "--force"},
+		},
+	}
+	for _, tc := range queuedCases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := env.request(http.MethodPost, "/api/system/maintenance/run-command", "application/json", tc.body)
+			if rec.Code != http.StatusOK || rec.JSON(t)["success"] != true {
+				t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
+			}
+			var raw string
+			if err := env.db.MainRead().QueryRow(
+				`SELECT payload FROM go_jobs WHERE job_type = 'run_cli_command' ORDER BY id DESC LIMIT 1`).Scan(&raw); err != nil {
+				t.Fatalf("未写入 run_cli_command 任务: %v", err)
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(raw, want) {
+					t.Errorf("payload 缺少 %s: %s", want, raw)
+				}
+			}
+		})
+	}
+
+	// 白名单校验：非法 ID 在入队前拒绝。
+	rec := env.request(http.MethodPost, "/api/system/maintenance/run-command", "application/json",
+		`{"command":"scan-cover","target":"video","id":"abc"}`)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.JSON(t)["message"].(string), "非法的扫描目标 ID") {
+		t.Errorf("scan-cover 非法 id = %d %s", rec.Code, rec.Body)
+	}
+	rec = env.request(http.MethodPost, "/api/system/maintenance/run-command", "application/json",
+		`{"command":"sync-target","type":"sub","subId":"bad"}`)
+	if rec.Code != http.StatusInternalServerError || !strings.Contains(rec.JSON(t)["message"].(string), "非法的订阅 ID") {
+		t.Errorf("sync-target 非法 subId = %d %s", rec.Code, rec.Body)
+	}
+
+	// 同步执行类命令：仅验证可执行（不修改业务数据/不返回未知命令）。
+	rec = env.request(http.MethodPost, "/api/system/maintenance/run-command", "application/json",
+		`{"command":"download-diagnose"}`)
+	if rec.Code != http.StatusOK || rec.JSON(t)["success"] != true {
+		t.Errorf("download-diagnose = %d %s", rec.Code, rec.Body)
+	}
+}

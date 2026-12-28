@@ -25,7 +25,17 @@ import (
 
 const queueNamePattern = `^[a-zA-Z0-9_-]+$`
 
-var queueNameRE = regexp.MustCompile(queueNamePattern)
+var (
+	queueNameRE  = regexp.MustCompile(queueNamePattern)
+	digitsOnlyRE = regexp.MustCompile(`^[0-9]+$`)
+)
+
+func appendPullAllArg(args []string, params map[string]any) []string {
+	if maintenanceBoolParam(params, "pullAll") {
+		return append(args, "--pull-all")
+	}
+	return args
+}
 
 // LogFilePath 解析日志类型到绝对/相对路径；未知类型返回 known=false。
 func (s *SystemService) LogFilePath(kind string) (path string, known bool) {
@@ -338,13 +348,28 @@ func (s *SystemService) RunMaintenanceCommand(ctx context.Context, params map[st
 			if maintenanceBoolParam(params, "page1") {
 				args = append(args, "--fav-page=1")
 			}
+			args = appendPullAllArg(args, params)
 			return enqueueCLI("app:sync-media", args...)
 		}
-		return enqueueCLI("app:sync-media", "--subscriptions")
+		args := []string{"--subscriptions"}
+		subID := strings.TrimSpace(maintenanceStringParam(params, "subId"))
+		if subID == "" {
+			subID = strings.TrimSpace(maintenanceStringParam(params, "subscriptionId"))
+		}
+		if subID != "" {
+			if !digitsOnlyRE.MatchString(subID) {
+				return fmt.Errorf("非法的订阅 ID subId=%q", subID)
+			}
+			args = append(args, "--subscription="+subID)
+		}
+		args = appendPullAllArg(args, params)
+		return enqueueCLI("app:sync-media", args...)
 	case "sync-all-favs":
 		return enqueueCLI("app:sync-media", "--fav-videos")
 	case "sync-all-subs":
-		return enqueueCLI("app:sync-media", "--subscriptions")
+		args := []string{"--subscriptions"}
+		args = appendPullAllArg(args, params)
+		return enqueueCLI("app:sync-media", args...)
 	case "scan-cover":
 		target := strings.ToLower(strings.TrimSpace(maintenanceStringParam(params, "target")))
 		switch target {
@@ -352,7 +377,14 @@ func (s *SystemService) RunMaintenanceCommand(ctx context.Context, params map[st
 		default:
 			return fmt.Errorf("非法的扫描目标 target=%q（可选 favorite|subscription|video|upper）", target)
 		}
-		return enqueueCLI("app:scan-cover-image", "--target="+target)
+		args := []string{"--target=" + target}
+		if id := strings.TrimSpace(maintenanceStringParam(params, "id")); id != "" {
+			if !digitsOnlyRE.MatchString(id) {
+				return fmt.Errorf("非法的扫描目标 ID id=%q", id)
+			}
+			args = append(args, "--id="+id)
+		}
+		return enqueueCLI("app:scan-cover-image", args...)
 	case "make-readable":
 		return runSync("app:make-human-readable-names")
 	case "transcode-all":
@@ -365,6 +397,44 @@ func (s *SystemService) RunMaintenanceCommand(ctx context.Context, params map[st
 		return enqueueCLI("app:danmaku-download")
 	case "update-stats":
 		return enqueueCLI("app:update-video-stats")
+	case "scan-video-file":
+		return enqueueCLI("app:scan-video-file")
+	case "sync-mobile-videos":
+		return enqueueCLI("app:sync-mobile-videos")
+	case "optimize-images":
+		return enqueueCLI("app:optimize-images")
+	case "fix-freeze-status":
+		return enqueueCLI("app:fix-freeze-status")
+	case "process-download-queue":
+		return enqueueCLI("app:process-download-queue")
+	case "update-no-parts":
+		args := []string{}
+		if id := strings.TrimSpace(maintenanceStringParam(params, "id")); id != "" {
+			if !digitsOnlyRE.MatchString(id) {
+				return fmt.Errorf("非法的视频 ID id=%q", id)
+			}
+			args = append(args, "--id="+id)
+		}
+		if maintenanceBoolParam(params, "force") {
+			args = append(args, "--force")
+		}
+		return enqueueCLI("app:update-no-parts-valid-video", args...)
+	case "download-diagnose":
+		args := []string{}
+		if maintenanceBoolParam(params, "pruneInvalid") {
+			args = append(args, "--prune-invalid")
+		}
+		if maintenanceBoolParam(params, "resetStale") {
+			staleHours := maintenanceIntParam(params, "staleHours", 6)
+			if staleHours < 1 {
+				staleHours = 6
+			}
+			if staleHours > 720 {
+				staleHours = 720
+			}
+			args = append(args, "--reset-stale", "--stale-hours="+strconv.FormatInt(staleHours, 10))
+		}
+		return runSync("app:download-diagnose", args...)
 	case "clear-queue":
 		queueName := maintenanceStringParam(params, "queue")
 		if queueName == "" || !queueNameRE.MatchString(queueName) {
@@ -378,9 +448,20 @@ func (s *SystemService) RunMaintenanceCommand(ctx context.Context, params map[st
 		return runSync("app:calculate-system-stats")
 	case "danmaku-migrate":
 		limit := maintenanceIntParam(params, "limit", 200)
-		return runSync("app:danmaku-migrate-to-files", "--limit="+strconv.FormatInt(limit, 10))
+		if limit < 0 {
+			limit = 0
+		}
+		args := []string{"--limit=" + strconv.FormatInt(limit, 10)}
+		if maintenanceBoolParam(params, "dryRun") {
+			args = append(args, "--dry-run")
+		}
+		return runSync("app:danmaku-migrate-to-files", args...)
 	case "comments-backfill":
-		return runSync("app:comments-backfill-users")
+		batch := maintenanceIntParam(params, "batch", 500)
+		if batch < 50 {
+			batch = 500
+		}
+		return runSync("app:comments-backfill-users", "--batch="+strconv.FormatInt(batch, 10))
 	case "comments-reclaim":
 		vacuum := maintenanceBoolParam(params, "vacuum")
 		return runSync("app:comments-reclaim-space", "--vacuum="+strconv.FormatBool(vacuum))

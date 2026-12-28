@@ -1,11 +1,20 @@
 <template>
     <div class="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
         <header class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div>
-                <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">下载队列</h1>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">视频下载与后台任务进度</p>
+            <div class="flex items-center gap-3">
+                <button type="button" @click="goBack"
+                    class="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white"
+                    :aria-label="t('common.back')" :title="t('common.back')">
+                    <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 19l-7-7 7-7" />
+                    </svg>
+                </button>
+                <div>
+                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">下载队列</h1>
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">视频下载与后台任务进度</p>
+                </div>
             </div>
-            <div class="flex items-center gap-2">
+            <div class="flex flex-wrap items-center gap-2">
                 <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
                     <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>自动刷新
                 </span>
@@ -213,11 +222,20 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import {
     getQueueList, cancelQueueItem, retryQueueItem, setQueuePriority, getJobTaskList,
     type QueueItem, type QueueStat, type QueueStatus, type JobTaskItem, type JobTaskCategory, type JobTaskStat,
 } from '@/api/downloadQueue'
 import { getActiveDownloads } from '@/api/video'
+
+const router = useRouter()
+const { t } = useI18n()
+const goBack = () => {
+    if (window.history.length > 1) router.back()
+    else router.push('/progress')
+}
 
 type TaskCategory = 'video' | JobTaskCategory
 type StatusTab = 'active' | 'done' | 'failed' | 'all'

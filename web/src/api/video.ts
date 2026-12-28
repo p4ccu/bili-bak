@@ -1,4 +1,4 @@
-import type { Video } from "./fav";
+import type { FavVideo, Video } from "./fav";
 
 export interface ActiveDownloadItem {
     video_id: number;
@@ -19,6 +19,15 @@ export async function getActiveDownloads(): Promise<ActiveDownloadsResponse> {
     const response = await fetch('/api/progress/downloads');
     if (!response.ok) {
         return { list: [], running: 0, pending: 0 };
+    }
+    return response.json();
+}
+
+/** 进度页连播清单：仅已下载视频，按最近下载时间倒序（结构与收藏夹清单一致） */
+export async function getProgressPlaylist(): Promise<FavVideo[]> {
+    const response = await fetch('/api/progress/playlist');
+    if (!response.ok) {
+        return [];
     }
     return response.json();
 }

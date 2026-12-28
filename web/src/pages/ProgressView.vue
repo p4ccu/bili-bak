@@ -4,61 +4,53 @@
         <div class="h-full bg-blue-600 transition-[width] duration-300 ease-out" :style="{ width: loadingPercent + '%' }"></div>
     </div>
 
-    <div class="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
-        <header class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div>
-                <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
-                    {{ t('progress.title') }}
-                </h1>
-                <p class="mt-1 text-sm tabular-nums text-gray-500 dark:text-gray-400">
-                    {{ stat.downloaded.toLocaleString() }} / {{ stat.count.toLocaleString() }} · {{ progress }}%
-                </p>
-            </div>
-            <div class="flex items-center gap-2">
+    <div class="mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-4 sm:py-6 md:px-8 md:py-8">
+        <header class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+            <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+                {{ t('progress.title') }}
+            </h1>
+            <div class="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:gap-2.5">
+                <div class="min-w-[160px] flex-1 sm:flex-initial lg:w-60">
+                    <SearchBar
+                        ref="searchBarRef"
+                        :model-value="searchQuery"
+                        :placeholder="t('progress.searchPlaceholder')"
+                        :result-count="searchResults.length"
+                        :current-index="currentSearchIndex"
+                        :result-found-text="t('progress.searchResultsFound', { count: searchResults.length })"
+                        :navigate-hint-text="t('progress.searchNavigateHint')"
+                        :no-result-text="t('progress.searchNoResults')"
+                        @update:model-value="searchQuery = $event"
+                        @enter="navigateToNextResult"
+                        @esc="clearSearch"
+                        @clear="clearSearch"
+                    />
+                </div>
                 <RouterLink to="/videos"
-                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
                     {{ t('navigation.videoManagement') }}
                 </RouterLink>
                 <RouterLink to="/download-queue"
-                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
                     下载队列
                 </RouterLink>
                 <RouterLink to="/scheduled-tasks"
-                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
                     {{ t('navigation.scheduledTasks') }}
                 </RouterLink>
             </div>
         </header>
 
-        <section class="mt-6">
-            <div class="flex items-center gap-3">
-                <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
-                    <div class="h-full rounded-full bg-blue-600 transition-[width] duration-300" :style="{ width: progress + '%' }"></div>
-                </div>
-                <span class="w-12 text-right text-sm tabular-nums text-gray-600 dark:text-gray-300">{{ progress }}%</span>
-            </div>
-            <div class="mt-4 max-w-xl">
-                <SearchBar
-                    ref="searchBarRef"
-                    :model-value="searchQuery"
-                    :placeholder="t('progress.searchPlaceholder')"
-                    :result-count="searchResults.length"
-                    :current-index="currentSearchIndex"
-                    :result-found-text="t('progress.searchResultsFound', { count: searchResults.length })"
-                    :navigate-hint-text="t('progress.searchNavigateHint')"
-                    :no-result-text="t('progress.searchNoResults')"
-                    @update:model-value="searchQuery = $event"
-                    @enter="navigateToNextResult"
-                    @esc="clearSearch"
-                    @clear="clearSearch"
-                />
+        <section class="mt-5">
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
+                <div class="h-full rounded-full bg-blue-600 transition-[width] duration-300" :style="{ width: progress + '%' }"></div>
             </div>
         </section>
 
-        <div class="mt-5 flex flex-wrap items-center justify-between gap-3 border-b border-gray-200 dark:border-gray-800">
-            <div class="flex items-center gap-5 overflow-x-auto">
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-gray-200 dark:border-gray-800">
+            <div class="flex min-w-0 max-w-full items-center gap-4 overflow-x-auto sm:gap-5">
                 <button v-for="tab in filterTabs" :key="tab.key ?? 'all'" type="button"
-                    class="relative whitespace-nowrap pb-2.5 text-sm transition-colors"
+                    class="relative shrink-0 whitespace-nowrap pb-2.5 text-sm transition-colors"
                     :class="filter.class === tab.key
                         ? 'font-medium text-gray-900 dark:text-white'
                         : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'"
@@ -68,16 +60,21 @@
                     <span v-if="filter.class === tab.key" class="absolute inset-x-0 bottom-0 h-0.5 bg-gray-900 dark:bg-white"></span>
                 </button>
             </div>
-            <button type="button" role="switch" :aria-checked="showCachedOnly"
-                class="mb-2 flex items-center gap-2 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
-                @click="showCachedOnly = !showCachedOnly">
-                <span class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
-                    :class="showCachedOnly ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-700'">
-                    <span class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
-                        :class="showCachedOnly ? 'translate-x-[18px]' : 'translate-x-[3px]'"></span>
+            <div class="mb-2 flex shrink-0 items-center gap-3">
+                <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                    {{ stat.downloaded.toLocaleString() }} / {{ stat.count.toLocaleString() }} · {{ progress }}%
                 </span>
-                {{ t('progress.showCachedOnly') }}
-            </button>
+                <button type="button" role="switch" :aria-checked="showCachedOnly"
+                    class="flex items-center gap-2 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                    @click="showCachedOnly = !showCachedOnly">
+                    <span class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
+                        :class="showCachedOnly ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-700'">
+                        <span class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
+                            :class="showCachedOnly ? 'translate-x-[18px]' : 'translate-x-[3px]'"></span>
+                    </span>
+                    {{ t('progress.showCachedOnly') }}
+                </button>
+            </div>
         </div>
 
         <div v-if="!loading && displayedVideos.length === 0" class="flex flex-col items-center justify-center py-24 text-gray-400">

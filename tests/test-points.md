@@ -235,3 +235,17 @@
 | 定时任务运行态快照 | 调度器记录 running/startedAt/lastStatus/lastMessage/lastRunAt/lastFinishedAt/lastDuration/计数；成功、失败、禁用、闸门关闭、重复触发、无执行器路径均正确 | `internal/queue/scheduler_test.go`（`TestSchedulerSnapshotRuntimeStatus` + 并发快照断言） |
 | 定时任务进度接口 | `GET /api/system/scheduled-tasks/progress` 返回 18 项任务、summary（total/enabled/running/failed_last）、周期/cron/next_run/next_run_in_seconds、当前状态/耗时、最近结果/错误/耗时/计数；未注入 scheduler 时 `scheduler_available=false` 且仍返回 18 项与兜底 cron；路由总数 51 | `internal/api/system_tools_ops_test.go`（`TestScheduledTasksProgressEndpoint`）、`internal/api/router_routes_test.go` |
 | 进度页入口与定时任务进度页 | 进度页头部新增「定时任务进度」按钮；页面展示 18 项任务的执行状态、当前进度条/耗时、周期+时间+cron、下次执行（含倒计时）、最近执行、次数统计与错误信息；每 3 秒自动刷新 | `web/src/pages/ProgressView.vue`、`new ScheduledTasksProgressView.vue`、Playwright 实测点击进入 18 项任务页面并展示数据 |
+
+## 2026-12-28 追加：深色模式/移动端、连播入口清单、进度布局、统一弹窗、运维工具箱命令
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 深色模式白底修复 | 日志队列标签/运维工具箱按钮、设置页评论/通知渐变卡片、订阅 UP 主背景、缺省封面占位图、视频页 UP 主卡片/访问空间、收藏夹/订阅已下载/已失效开关均随深色主题压暗；无大面积亮色表面 | 全局 `web/src/css/app.css` + `button.css` 覆盖；`Image.vue` 对 `notfound.webp` 占位图深色 `filter: brightness(.16)`；Playwright 深色遍历 20 条路由检测 `luminance > 175` 背景为 0（ArtPlayer 控件除外），订阅页 6 张占位图滤镜生效 |
+| 进度页布局 | 搜索栏与「视频管理」同排并位于其左侧；`已下载/总数 · 百分比` 位于「已下载」开关左侧；不新起一行 | Playwright 1440px 坐标断言：`search.x < manage.x` 且同一 top；`pct.x < switch.x` 且同一 top |
+| 视频管理 / 下载队列返回 | 视频管理左上角返回按钮、右侧无「进度」「下载队列」入口；下载队列左上角返回按钮 | Playwright DOM 断言 `backButton=true`，`#main a` 不存在 `/progress`、`/download-queue` |
+| 首页/订阅主页面标题 | 首页删除「收藏夹列表」「进度」；订阅主页面删除「首页-订阅」面包屑与「所有订阅」标题；订阅目录内部保留原面包屑 | Playwright 断言首页/订阅主页面 `h1,h2` 为空；`/fav/:id`、`/subscription/:id` 保留原结构 |
+| 自动连播入口清单 | 进度页 `/video/:id` 右侧清单按最近下载时间倒序（仅已下载视频）；收藏夹按内部排序；订阅按内部排序；侧栏显示来源标识 | `internal/api/video_handler_test.go`（新增接口排序测试）；Playwright 三入口实测清单来源/首项与 API 顺序一致，点击下一项路由与高亮切换正常 |
+| 进度连播接口 | `GET /api/progress/playlist` 返回与 `/api/fav/{id}/videos` 对齐的数组；排除未下载视频；按 `video_downloaded_at DESC`；路由总数 52 | 生效路由数 `router_routes_test.go`；Playwright 三入口验证 |
+| 统一弹窗 | 页面无 `window.confirm`/`alert`/`prompt`；确认框统一 `AppDialog`，表单/删除弹窗统一 `BaseModal`；深色适配、移动端不溢出、Esc/遮罩关闭 | 全局 grep 无原生弹窗；Playwright 点击日志 `数据库 VACUUM`、订阅创建弹窗验证深色面板 `rgb(23,26,32)`、圆角 16px、390px 宽屏完整显示并可关闭 |
+| 运维工具箱常用命令 | 新增媒体扫描/移动端回填/图片优化/冻结状态/无分P/按ID封面/下载诊断/评论回填/空间回收/弹幕迁移/VACUUM/孤儿清理/处理下载队列；参数校验与确认弹窗 | `internal/api/system_maintenance_cli_test.go` 新增命令参数透传与非法 ID 拒绝测试；Playwright 深色页面渲染按钮与输入框 |
+| iOS / iPad 兼容 | 390×844、820×1180、1024×768 无横向溢出；iPad 竖屏切为抽屉导航；输入框/下拉框字号 ≥16px 避免自动放大；弹窗不超出视口 | Playwright 三种尺寸遍历主要内容页 `scrollWidth <= innerWidth`，输入框字体全为 16px；iPad 竖屏 `desktopNav=display:none`、菜单按钮可见且抽屉深色可展开 |

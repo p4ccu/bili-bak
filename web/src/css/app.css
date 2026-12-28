@@ -163,3 +163,186 @@ html.dark .shadow-xl,
 html.dark .shadow-2xl {
     box-shadow: none;
 }
+
+/* 深色主题补充覆盖：半透明背景 / 浅色 200-300 级背景 / 渐变 / 边框 */
+html.dark .bg-white\/70,
+html.dark .bg-white\/80 {
+    background-color: #171a20;
+}
+html.dark .bg-gray-50\/50,
+html.dark .bg-gray-50\/80,
+html.dark .bg-gray-100\/70 {
+    background-color: #12151a;
+}
+html.dark .bg-gray-200\/60,
+html.dark .bg-gray-200\/70 {
+    background-color: #252a33;
+}
+html.dark .bg-gray-300,
+html.dark .bg-slate-50,
+html.dark .bg-slate-100 {
+    background-color: #1e2229;
+}
+html.dark .bg-slate-200,
+html.dark .bg-slate-300 {
+    background-color: #2a2f38;
+}
+html.dark .bg-blue-200,
+html.dark .bg-sky-200 {
+    background-color: rgba(59, 130, 246, 0.2);
+}
+html.dark .bg-emerald-200,
+html.dark .bg-green-200 {
+    background-color: rgba(16, 185, 129, 0.2);
+}
+html.dark .bg-orange-200,
+html.dark .bg-amber-200,
+html.dark .bg-yellow-200 {
+    background-color: rgba(245, 158, 11, 0.2);
+}
+html.dark .bg-orange-300,
+html.dark .bg-amber-300 {
+    background-color: rgba(245, 158, 11, 0.26);
+}
+html.dark .bg-red-200,
+html.dark .bg-rose-200 {
+    background-color: rgba(239, 68, 68, 0.2);
+}
+html.dark .bg-purple-200,
+html.dark .bg-pink-200,
+html.dark .bg-indigo-200,
+html.dark .bg-teal-200 {
+    background-color: rgba(139, 92, 246, 0.22);
+}
+html.dark .bg-indigo-100 {
+    background-color: rgba(99, 102, 241, 0.2);
+}
+html.dark .bg-emerald-50\/95 {
+    background-color: rgba(16, 185, 129, 0.16);
+}
+html.dark .bg-red-50\/95 {
+    background-color: rgba(239, 68, 68, 0.16);
+}
+html.dark .hover\:bg-blue-300:hover {
+    background-color: rgba(59, 130, 246, 0.3);
+}
+html.dark .hover\:bg-emerald-300:hover {
+    background-color: rgba(16, 185, 129, 0.3);
+}
+html.dark .hover\:bg-orange-300:hover,
+html.dark .hover\:bg-orange-400:hover {
+    background-color: rgba(245, 158, 11, 0.34);
+}
+html.dark .hover\:bg-gray-200:hover,
+html.dark .hover\:bg-gray-300:hover {
+    background-color: #2a2f38;
+}
+html.dark .border-gray-50,
+html.dark .border-gray-100,
+html.dark .border-gray-200,
+html.dark .border-gray-300,
+html.dark .border-slate-200,
+html.dark .border-slate-300 {
+    border-color: #2b3038;
+}
+html.dark .border-blue-100,
+html.dark .border-blue-200,
+html.dark .border-blue-300 {
+    border-color: rgba(59, 130, 246, 0.35);
+}
+html.dark .border-emerald-200,
+html.dark .border-emerald-300 {
+    border-color: rgba(16, 185, 129, 0.35);
+}
+html.dark .border-orange-200,
+html.dark .border-orange-300 {
+    border-color: rgba(245, 158, 11, 0.35);
+}
+html.dark .text-gray-200 {
+    color: #d5dae2;
+}
+html.dark .text-indigo-700,
+html.dark .text-indigo-600 {
+    color: #a5b4fc;
+}
+html.dark .text-orange-700,
+html.dark .text-orange-800 {
+    color: #fdba74;
+}
+html.dark .text-green-700,
+html.dark .text-green-800 {
+    color: #86efac;
+}
+html.dark .text-emerald-600,
+html.dark .text-blue-800 {
+    color: #93c5fd;
+}
+
+/* 浅色渐变卡片在深色下替换为深蓝/深灰渐变 */
+html.dark .from-blue-50 {
+    --tw-gradient-from: rgba(59, 130, 246, 0.16) var(--tw-gradient-from-position);
+    --tw-gradient-to: rgb(59 130 246 / 0) var(--tw-gradient-to-position);
+    --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+html.dark .to-indigo-50 {
+    --tw-gradient-to: rgba(99, 102, 241, 0.16) var(--tw-gradient-to-position);
+}
+html.dark .from-gray-50 {
+    --tw-gradient-from: #1c2027 var(--tw-gradient-from-position);
+    --tw-gradient-to: rgb(28 32 39 / 0) var(--tw-gradient-to-position);
+    --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+html.dark .to-gray-100 {
+    --tw-gradient-to: #232831 var(--tw-gradient-to-position);
+}
+html.dark .from-purple-50 {
+    --tw-gradient-from: rgba(139, 92, 246, 0.16) var(--tw-gradient-from-position);
+    --tw-gradient-to: rgb(139 92 246 / 0) var(--tw-gradient-to-position);
+    --tw-gradient-stops: var(--tw-gradient-from), var(--tw-gradient-to);
+}
+html.dark .to-pink-50 {
+    --tw-gradient-to: rgba(236, 72, 153, 0.14) var(--tw-gradient-to-position);
+}
+
+/* 订阅卡片 UP 主头像底色：浅色使用柔和主色，深色自动压暗 */
+.subscription-up-bg {
+    background-color: var(--subscription-tint, #f3f4f6);
+}
+html.dark .subscription-up-bg {
+    background-color: var(--subscription-tint-dark, #1e2229);
+}
+
+/* 弹窗打开时锁定页面滚动 */
+body.dialog-open,
+body.modal-open {
+    overflow: hidden;
+}
+
+/* 移动端 / iOS / iPad 基础兼容 */
+html {
+    -webkit-text-size-adjust: 100%;
+}
+body {
+    overflow-x: hidden;
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+}
+#app {
+    min-height: 100dvh;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+}
+button,
+a,
+[role='button'] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+}
+/* 避免 iOS Safari（含 iPad 竖屏）在输入框聚焦时自动放大页面（字号需 >= 16px） */
+@media (max-width: 1023px) {
+    input:not([type='checkbox']):not([type='radio']):not([type='range']),
+    select,
+    textarea {
+        font-size: 16px !important;
+    }
+}

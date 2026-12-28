@@ -1086,6 +1086,57 @@ func (s *VideoService) Progress(ctx context.Context, chunk bool, offset, limit i
 	return res, nil
 }
 
+// ProgressPlaylist 实现 GET /api/progress/playlist：进度页自动连播清单，
+// 仅含已下载视频并按最近下载时间倒序，返回结构与 /api/fav/{id}/videos 对齐。
+func (s *VideoService) ProgressPlaylist(ctx context.Context) ([]LightweightVideo, error) {
+	if s.repo == nil {
+		return nil, errors.New("service: video repo 未初始化")
+	}
+	rows, err := s.repo.ListProgressPlaylist(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]LightweightVideo, 0, len(rows))
+	for _, r := range rows {
+		var coverURL *string
+		if r.CoverPath.Valid && r.CoverPath.String != "" {
+			u := s.storageURL(r.CoverPath.String)
+			coverURL = &u
+		}
+		var upperID *int64
+		if r.UpperID.Valid {
+			v := r.UpperID.Int64
+			upperID = &v
+		}
+		var upperName *string
+		if r.UpperName.Valid {
+			v := r.UpperName.String
+			upperName = &v
+		}
+		out = append(out, LightweightVideo{
+			ID:                 r.ID,
+			Title:              r.Title,
+			Bvid:               r.Bvid,
+			Pubtime:            unixPtr(r.Pubtime),
+			FavTime:            unixPtr(r.FavTime),
+			Page:               r.Page,
+			VideoDownloadedNum: r.VideoDownloadedNum,
+			AudioDownloadedNum: r.AudioDownloadedNum,
+			Frozen:             r.Frozen,
+			Invalid:            r.Invalid,
+			Cover:              r.Cover,
+			CreatedAt:          r.CreatedAt,
+			Duration:           r.Duration,
+			View:               r.View,
+			UpperID:            upperID,
+			UpperName:          upperName,
+			DanmakuCount:       r.DanmakuCount,
+			CoverImageURL:      coverURL,
+		})
+	}
+	return out, nil
+}
+
 // DeleteVideos 实现 DELETE /api/videos/{id}：
 //   - 两种模式都先删除本地视频/哈希/音频文件并重置分 P 与音频下载状态；
 //   - permanent=true：清理弹幕文件/索引/遗留行、经 CommentWriteDB() 删评论、

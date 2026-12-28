@@ -1316,3 +1316,12 @@ php_server { root ../public; index frankenphp-worker.php; try_files {path} frank
 11. **契约基准文件缺失**：任务引用的 `docs/refactor/api_contract.md` 与「重点覆盖表」在仓库中不存在；本文件按「字段要求 + 现有源码/schema 实测」补齐，若后续补入总契约请复核鉴权白名单与统一错误体约定是否与本文件 §1 一致。
 12. **`settings` 不在本模块响应中**：已按「若涉及 settings」要求记录其 JSON 编解码形态与本模块间接依赖键（§1.5），接口层不返回 settings。
 
+## 4.6 Go 扩展：`GET /api/progress/playlist`（进度页自动连播清单）
+
+> 该端点为 Go 重写后的 UI 扩展接口（不在旧 PHP 契约中），用于「进度页进入视频 → 自动连播」时提供按最近下载时间排序的播放清单；前端仅在 `video.id` 路由（进度页/直链）加载。
+
+- **请求**：`GET /api/progress/playlist`，无参数、无鉴权差异（与 `/api/progress` 同级）。
+- **响应**：数组，元素结构对齐 `GET /api/fav/{id}/videos` 的 `LightweightVideo`（`id,title,bvid,pubtime,fav_time,page,video_downloaded_num,audio_downloaded_num,frozen,invalid,cover,created_at,duration,view,upper_id,upper_name,danmaku_count,cover_image_url`）。
+- **筛选与排序**：仅返回 `deleted_at IS NULL` 且 `video_downloaded_num > 0 OR audio_downloaded_num > 0` 的视频；`video_downloaded_at DESC`（空值排最后），同时间按 `updated_at DESC, id DESC`。前端仍按既有习惯过滤 `invalid === 1`。
+- **路由计数**：Go API 路由数 51 → 52（`internal/api/router_routes_test.go`）。
+

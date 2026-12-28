@@ -1,17 +1,8 @@
 <template>
-    <div class="m-4">
-        <div class="flex justify-between">
-            <h1 class="my-8 text-2xl mt-4 md:mt-0">
-                {{ t('home.favoriteList') }}
-            </h1>
-            <h1 class="my-8 text-2xl mt-4 md:mt-0">
-                {{ t('navigation.progress') }}
-            </h1>
-        </div>
-        
-        <div class="grid grid-cols-1 md:grid-cols-5 w-full gap-4" @dragover.prevent @drop="onDragEnd">
+    <div class="m-3 sm:m-4">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 w-full gap-3 sm:gap-4" @dragover.prevent @drop="onDragEnd">
             
-            <div class="flex flex-col relative bg-white p-2 rounded-lg transition-transform duration-200 cursor-move select-none" 
+            <div class="flex flex-col relative bg-white dark:bg-gray-900 dark:border dark:border-gray-800 p-2 rounded-lg transition-transform duration-200 cursor-move select-none"
                  v-for="(item, index) in favList" :key="item.id"
                  draggable="true"
                  @dragstart="onDragStart(index, $event)" 
@@ -34,9 +25,9 @@
                     </div>
                 </RouterLink>
                 
-                <span class="mt-4 text-center font-sans" :title="item.title">{{ item.title }}</span>
+                <span class="mt-2 sm:mt-4 text-center font-sans text-sm sm:text-base line-clamp-2" :title="item.title">{{ item.title }}</span>
                 
-                <div class="mt-2 flex justify-between text-xs text-gray-400 px-1">
+                <div class="mt-2 flex flex-wrap justify-between gap-x-2 text-[11px] sm:text-xs text-gray-400 px-1">
                     <span>{{ t('home.created') }}: {{ formatTimestamp(item.ctime, "yyyy.mm.dd") }}</span>
                     <span>{{ t('home.updated') }}: {{ formatTimestamp(item.mtime, "yyyy.mm.dd") }}</span>
                 </div>

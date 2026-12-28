@@ -1,8 +1,6 @@
 <template>
-    <div class="m-4">
-        <Breadcrumbs :items="breadcrumbItems">
-            <template #actions>
-                <div class="flex items-center gap-3">
+    <div class="m-3 sm:m-4">
+        <div class="mb-5 flex flex-wrap items-center justify-end gap-2 sm:gap-3">
                     <!-- 删除模式切换按钮 -->
                     <button @click="deleteMode = !deleteMode"
                         :class="deleteMode ? 'bg-red-600 hover:bg-red-700' : 'bg-gray-600 hover:bg-gray-700'"
@@ -27,32 +25,26 @@
                         </svg>
                         <span class="hidden md:inline">{{ t('subscription.createSubscription') }}</span>
                     </button>
-                </div>
-            </template>
-        </Breadcrumbs>
+        </div>
 
         <!-- 订阅列表 -->
         <div class="mb-12">
-            <h2 class="text-2xl font-bold mb-6 text-gray-800 border-b border-gray-200 pb-3 flex items-center gap-3">
-                <svg class="w-6 h-6 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
-                        d="M4 6h16M4 10h16M4 14h16M4 18h16" />
-                </svg>
-                {{ t('subscription.allSubscriptions') }}
-            </h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 w-full gap-6">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 w-full gap-4 sm:gap-6">
                 <div v-for="subscription in subscriptionList" :key="subscription.id"
-                    class="bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300">
+                    class="bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300 dark:bg-gray-900 dark:border dark:border-gray-800">
 
                     <!-- 图片/头像区域 - 统一高度 -->
-                    <div class="relative h-48">
+                    <div class="relative h-48 bg-gray-100 dark:bg-gray-800">
                         <!-- UP主类型 - 圆形头像 + 主色背景 -->
                         <div v-if="subscription.type === 'up'"
-                            class="w-full h-full flex items-center justify-center transition-colors duration-300"
-                            :style="{ backgroundColor: getDominantColor(subscription) }">
+                            class="subscription-up-bg w-full h-full flex items-center justify-center transition-colors duration-300"
+                            :style="{
+                                '--subscription-tint': getDominantColor(subscription, false),
+                                '--subscription-tint-dark': getDominantColor(subscription, true),
+                            }">
                             <RouterLink :to="{ name: 'subscription-id', params: { id: subscription.id } }"
                                 class="block hover:opacity-90 transition-opacity duration-200">
-                                <div class="w-32 h-32 rounded-full overflow-hidden border-4 border-white shadow-lg">
+                                <div class="w-32 h-32 rounded-full overflow-hidden border-4 border-gray-100 shadow-lg dark:border-gray-800">
                                     <Image :src="subscription.cover_info?.image_url || '/assets/images/notfound.webp'"
                                         :title="subscription.name"
                                         class="w-full h-full object-cover select-none pointer-events-none" />
@@ -143,46 +135,44 @@
         </div>
 
         <!-- 创建订阅模态框 -->
-        <div v-if="showCreateModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
-            <div class="bg-white rounded-lg p-6 w-full max-w-md mx-4">
-                <h2 class="text-xl font-semibold mb-4 text-gray-800">{{ t('subscription.createNewSubscription') }}</h2>
+        <BaseModal v-model="showCreateModal" max-width-class="max-w-md">
+            <h2 class="mb-5 text-lg font-semibold text-gray-900 dark:text-gray-100">{{ t('subscription.createNewSubscription') }}</h2>
 
-                <form @submit.prevent="createSubscription">
-                    <div class="mb-4">
-                        <label class="block text-sm font-medium text-gray-700 mb-2">{{
-                            t('subscription.subscriptionType')
-                            }}</label>
-                        <select v-model="newSubscription.type"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent">
-                            <option value="up">{{ t('subscription.upMaster') }}</option>
-                            <option value="series">{{ t('subscription.series') }}</option>
-                            <option value="seasons">{{ t('subscription.seasons') }}</option>
-                            <option value="favorite">{{ t('subscription.favorite') }}</option>
-                        </select>
-                    </div>
+            <form @submit.prevent="createSubscription">
+                <div class="mb-4">
+                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                        {{ t('subscription.subscriptionType') }}
+                    </label>
+                    <select v-model="newSubscription.type"
+                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-gray-700">
+                        <option value="up">{{ t('subscription.upMaster') }}</option>
+                        <option value="series">{{ t('subscription.series') }}</option>
+                        <option value="seasons">{{ t('subscription.seasons') }}</option>
+                        <option value="favorite">{{ t('subscription.favorite') }}</option>
+                    </select>
+                </div>
 
-                    <div class="mb-6">
-                        <label class="block text-sm font-medium text-gray-700 mb-2">{{
-                            t('subscription.subscriptionLink')
-                            }}</label>
-                        <input v-model="newSubscription.url" type="url" required
-                            :placeholder="t('subscription.enterSubscriptionLink')"
-                            class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-transparent" />
-                    </div>
+                <div class="mb-6">
+                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                        {{ t('subscription.subscriptionLink') }}
+                    </label>
+                    <input v-model="newSubscription.url" type="url" required
+                        :placeholder="t('subscription.enterSubscriptionLink')"
+                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-gray-700" />
+                </div>
 
-                    <div class="flex gap-3">
-                        <button type="button" @click="showCreateModal = false"
-                            class="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors duration-200">
-                            {{ t('common.cancel') }}
-                        </button>
-                        <button type="submit"
-                            class="flex-1 px-4 py-2 bg-purple-600 text-white rounded-lg hover:bg-purple-700 transition-colors duration-200">
-                            {{ t('subscription.createNewSubscription') }}
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
+                <div class="flex flex-col-reverse gap-2 sm:flex-row">
+                    <button type="button" @click="showCreateModal = false"
+                        class="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">
+                        {{ t('common.cancel') }}
+                    </button>
+                    <button type="submit"
+                        class="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-purple-600 px-4 text-sm font-medium text-white transition-colors hover:bg-purple-700">
+                        {{ t('subscription.createNewSubscription') }}
+                    </button>
+                </div>
+            </form>
+        </BaseModal>
         <div class="m-4 relative">
             <transition 
                 enter-active-class="transition duration-300 ease-out"
@@ -195,7 +185,7 @@
                 <button 
                     v-if="showBackToTop" 
                     @click="scrollToTop"
-                    class="fixed bottom-20 right-6 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group"
+                    class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800 sm:right-6"
                     aria-label="Back to Top"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -208,14 +198,17 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, onMounted, onUnmounted } from 'vue';
 import { useI18n } from 'vue-i18n';
-import Breadcrumbs from '@/components/Breadcrumbs.vue';
 import Image from '@/components/Image.vue';
+import BaseModal from '@/components/BaseModal.vue';
 import { createNewSubscription, getSubscriptionList, removeSubscription, updateSubscription, type Subscription } from '@/api/subscription';
 import { RouterLink } from 'vue-router';
+import { confirmDialog } from '@/composables/dialog';
+import { useToast } from '@/composables/toast';
 
 const { t } = useI18n();
+const toast = useToast();
 
 // 响应式数据
 const subscriptionList = ref<Subscription[]>([]);
@@ -226,25 +219,19 @@ const newSubscription = ref({
     url: ''
 });
 
-// 面包屑导航
-const breadcrumbItems = computed(() => [
-    { text: t('navigation.home'), to: '/' },
-    { text: t('subscription.title') }
-]);
-
 // 创建订阅
 const createSubscription = async () => {
     if (!newSubscription.value.url.trim()) {
-        alert(t('subscription.enterSubscriptionLink'));
+        toast.error(t('subscription.enterSubscriptionLink'));
         return;
     }
     try {
         await createNewSubscription(newSubscription.value);
     } catch (error) {
         console.error(error);
-        alert(t('subscription.createSubscriptionFailed'));
+        toast.error(t('subscription.createSubscriptionFailed'));
+        return;
     }
-
 
     refreshSubscriptionList();
     // 重置表单并关闭模态框
@@ -254,21 +241,21 @@ const createSubscription = async () => {
 
 // 删除订阅
 const deleteSubscription = async (id: number) => {
-    if (confirm(t('subscription.confirmDelete'))) {
-        try {
-            await removeSubscription(id);
-
-            // 从列表中移除
-            const index = subscriptionList.value.findIndex(sub => sub.id === id);
-            if (index > -1) {
-                subscriptionList.value.splice(index, 1);
-            }
-
-            console.log('删除订阅成功:', id);
-        } catch (error) {
-            console.error('删除订阅失败:', error);
-            alert(t('subscription.deleteSubscriptionFailed'));
+    const ok = await confirmDialog({
+        title: t('subscription.delete'),
+        message: t('subscription.confirmDelete'),
+        danger: true,
+    });
+    if (!ok) return;
+    try {
+        await removeSubscription(id);
+        const index = subscriptionList.value.findIndex(sub => sub.id === id);
+        if (index > -1) {
+            subscriptionList.value.splice(index, 1);
         }
+    } catch (error) {
+        console.error('删除订阅失败:', error);
+        toast.error(t('subscription.deleteSubscriptionFailed'));
     }
 };
 
@@ -290,32 +277,37 @@ const toggleStatus = async (id: number, currentStatus: number) => {
     }
 };
 
-// 获取并处理主色调（增加亮度使其柔和）
-const getDominantColor = (subscription: any): string => {
+// 获取并处理主色调：浅色模式提亮柔和，深色模式压暗避免大片亮白背景
+const getDominantColor = (subscription: any, dark = false): string => {
     const dominantColor = subscription.dominant_color;
-    
-    // 如果后端没有返回颜色，使用默认灰色
     if (!dominantColor) {
-        return '#f3f4f6';
+        return dark ? '#1b2028' : '#f3f4f6';
     }
 
     try {
-        // 解析 hex 颜色
         const hex = dominantColor.replace('#', '');
         const r = parseInt(hex.substring(0, 2), 16);
         const g = parseInt(hex.substring(2, 4), 16);
         const b = parseInt(hex.substring(4, 6), 16);
-        
-        // 使颜色更柔和（增加亮度）
+        if ([r, g, b].some(n => Number.isNaN(n))) {
+            return dark ? '#1b2028' : '#f3f4f6';
+        }
+
+        if (dark) {
+            const newR = Math.min(255, r * 0.26 + 14);
+            const newG = Math.min(255, g * 0.26 + 14);
+            const newB = Math.min(255, b * 0.26 + 14);
+            return `rgb(${Math.round(newR)}, ${Math.round(newG)}, ${Math.round(newB)})`;
+        }
+
         const lighten = 0.5;
         const newR = Math.min(255, r + (255 - r) * lighten);
         const newG = Math.min(255, g + (255 - g) * lighten);
         const newB = Math.min(255, b + (255 - b) * lighten);
-        
         return `rgb(${Math.round(newR)}, ${Math.round(newG)}, ${Math.round(newB)})`;
     } catch (error) {
         console.error('处理颜色失败:', error);
-        return '#f3f4f6';
+        return dark ? '#1b2028' : '#f3f4f6';
     }
 };
 

@@ -30,7 +30,7 @@
                             <path stroke-linecap="round" stroke-width="1.8" d="M12 11v6m0-10h.01"></path>
                         </svg>
                     </span>
-                    <p class="min-w-0 flex-1 text-sm leading-relaxed">
+                    <p class="min-w-0 flex-1 whitespace-pre-line text-sm leading-relaxed">
                         {{ item.message }}
                     </p>
                     <button
@@ -61,11 +61,11 @@ const regionLabel = computed(() => t('common.notifications'));
 function toastClass(type: ToastType): string {
     switch (type) {
         case 'success':
-            return 'border-emerald-200/90 bg-emerald-50/95 text-emerald-950';
+            return 'border-emerald-200/90 bg-emerald-50/95 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100';
         case 'error':
-            return 'border-red-200/90 bg-red-50/95 text-red-950';
+            return 'border-red-200/90 bg-red-50/95 text-red-950 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-100';
         default:
-            return 'border-slate-200/90 bg-white/95 text-slate-900';
+            return 'border-slate-200/90 bg-white/95 text-slate-900 dark:border-gray-700 dark:bg-gray-900/95 dark:text-gray-100';
     }
 }
 

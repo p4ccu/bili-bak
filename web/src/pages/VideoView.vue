@@ -44,16 +44,16 @@
                                 </div>
                             </div>
                             <!-- 标题右侧：UP 主信息 -->
-                            <div v-if="videoInfo.upper" class="flex items-center space-x-3 bg-gradient-to-r from-gray-50 to-gray-100 rounded-lg border border-gray-200/50 px-3 py-2 flex-shrink-0">
+                            <div v-if="videoInfo.upper" class="flex items-center space-x-3 rounded-lg border border-gray-200/50 bg-gray-50 px-3 py-2 flex-shrink-0 dark:border-gray-700/60 dark:bg-gray-800/60">
                                 <div class="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 bg-gradient-to-br from-pink-400 to-purple-500">
                                     <img :src="videoInfo.upper.cover_info?.image_url" alt="UP主头像" class="w-full h-full object-cover">
                                 </div>
                                 <div class="min-w-0 cursor-pointer" @click="openUpperSpace(videoInfo.upper.mid)">
-                                    <h3 class="font-semibold text-gray-800 truncate">{{ videoInfo.upper.name }}</h3>
-                                    <span class="text-xs text-gray-500">UID: {{ videoInfo.upper.mid }}</span>
+                                    <h3 class="font-semibold text-gray-800 truncate dark:text-gray-100">{{ videoInfo.upper.name }}</h3>
+                                    <span class="text-xs text-gray-500 dark:text-gray-400">UID: {{ videoInfo.upper.mid }}</span>
                                 </div>
                                 <a :href="upperSpaceUrl(videoInfo.upper.mid)" target="_blank" rel="noopener noreferrer"
-                                    class="hidden md:inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:bg-gray-800 flex-shrink-0">
+                                    class="hidden md:inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-transparent px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-600 dark:text-gray-200 dark:hover:border-gray-500 dark:hover:bg-gray-700 flex-shrink-0">
                                     <span>{{ t('video.visitSpace') }}</span>
                                     <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
@@ -183,10 +183,11 @@
                     <!-- 同收藏夹播放清单（平铺展示：不设内嵌滚轮，随页面滚动自动加载；
                          起点=当前视频前 2 条；封面+标题+UP主，播放量/弹幕以图标标识，不显示总数） -->
                     <div v-if="playlist.length > 0"
-                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3">
-                        <h3 class="text-lg font-semibold mb-2 text-gray-800 flex items-center">
+                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3 dark:border-gray-700/60 dark:bg-gray-900/85">
+                        <h3 class="text-lg font-semibold mb-2 text-gray-800 flex items-center dark:text-gray-100">
                             <span class="w-2 h-2 bg-gradient-to-r from-amber-400 to-orange-500 rounded-full mr-2"></span>
                             {{ t('video.playlist') }}
+                            <span class="ml-1.5 text-xs font-normal text-gray-400 dark:text-gray-500">{{ playlistSourceLabel }}</span>
                         </h3>
                         <div ref="playlistListRef" class="space-y-2">
                             <button v-for="item in displayedPlaylist" :key="item.id"
@@ -194,11 +195,11 @@
                                 @click="navigateToVideo(item.id)"
                                 class="w-full flex gap-2.5 p-1.5 rounded-lg transition-all duration-200 text-left"
                                 :class="item.id === videoInfo?.id
-                                    ? 'bg-amber-50 ring-1 ring-amber-300 shadow-sm'
-                                    : 'hover:bg-gray-50'">
+                                    ? 'bg-amber-50 ring-1 ring-amber-300 shadow-sm dark:bg-amber-500/10 dark:ring-amber-500/40'
+                                    : 'hover:bg-gray-50 dark:hover:bg-gray-800/70'">
                                 <!-- 封面（右下角时长角标，照搬B站样式） -->
                                 <div class="relative w-[112px] flex-shrink-0">
-                                    <div class="w-full aspect-video rounded-md overflow-hidden bg-gray-100">
+                                    <div class="w-full aspect-video rounded-md overflow-hidden bg-gray-100 dark:bg-gray-800">
                                         <img v-if="item.cover_image_url || item.cover" :src="item.cover_image_url || item.cover"
                                             loading="lazy" class="w-full h-full object-cover" alt="">
                                         <div v-else class="w-full h-full flex items-center justify-center text-gray-300 text-xs">无封面</div>
@@ -209,8 +210,8 @@
                                 </div>
                                 <!-- 标题 + UP主 + 播放量·弹幕（图标标识） -->
                                 <div class="flex-1 min-w-0 flex flex-col justify-between py-0.5">
-                                    <h4 class="text-[13px] font-medium text-gray-800 leading-snug line-clamp-2"
-                                        :class="item.id === videoInfo?.id ? 'text-amber-700' : ''">
+                                    <h4 class="text-[13px] font-medium text-gray-800 leading-snug line-clamp-2 dark:text-gray-100"
+                                        :class="item.id === videoInfo?.id ? 'text-amber-700 dark:text-amber-300' : ''">
                                         {{ item.title }}
                                     </h4>
                                     <div class="text-[11px] text-gray-500 space-y-0.5">
@@ -264,7 +265,7 @@
                 <button 
                     v-if="showBackToTop" 
                     @click="scrollToTop"
-                    class="fixed bottom-20 right-6 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group"
+                    class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800 sm:right-6"
                     aria-label="Back to Top"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-pink-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -274,63 +275,39 @@
             </transition>
         </div>
 
-        <transition
-            enter-active-class="transition duration-300 ease-out transform"
-            enter-from-class="translate-y-[-1rem] opacity-0"
-            enter-to-class="translate-y-0 opacity-100"
-            leave-active-class="transition duration-200 ease-in transform"
-            leave-from-class="translate-y-0 opacity-100"
-            leave-to-class="translate-y-[-1rem] opacity-0"
-        >
-            <div v-if="showToast" class="fixed top-6 right-6 z-[60] bg-white border border-green-200 rounded-lg shadow-xl p-4 w-80 overflow-hidden">
-                <div class="flex items-start space-x-3 relative z-10">
-                    <div class="flex-shrink-0 text-green-500 mt-0.5">
-                        <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    </div>
-                    <div class="flex-1">
-                        <h4 class="text-sm font-bold text-gray-800">信息提示</h4>
-                        <p class="text-sm text-gray-600 mt-1">{{ toastMsg }}</p>
-                    </div>
-                </div>
-                <div class="absolute bottom-0 left-0 h-1 bg-green-500 animate-shrink" style="width: 100%"></div>
+        <BaseModal :model-value="showDeleteModal" max-width-class="max-w-md" @update:model-value="onDeleteModalChange">
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ t('video.deleteVideoTitle') }}</h3>
+            <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
+                {{ t('video.deleteVideoDescription') }}
+            </p>
+
+            <div class="mt-4 space-y-3">
+                <label class="flex items-start gap-2 cursor-pointer">
+                    <input type="checkbox" class="mt-0.5" v-model="deletePermanent" @change="onPermanentChange" />
+                    <span class="text-sm text-gray-700 dark:text-gray-300">
+                        {{ t('video.deletePermanentLabel') }}
+                    </span>
+                </label>
+
+                <label class="flex items-start gap-2 cursor-pointer">
+                    <input type="checkbox" class="mt-0.5" v-model="deleteAndRequeue" :disabled="deletePermanent" />
+                    <span class="text-sm text-gray-700 dark:text-gray-300" :class="{ 'opacity-50': deletePermanent }">
+                        {{ t('video.deleteRequeueLabel') }}
+                    </span>
+                </label>
             </div>
-        </transition>
 
-        <div v-if="showDeleteModal" class="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 px-4">
-            <div class="w-full max-w-md rounded-xl bg-white shadow-2xl border border-gray-200 p-5">
-                <h3 class="text-lg font-semibold text-gray-900">{{ t('video.deleteVideoTitle') }}</h3>
-                <p class="text-sm text-gray-600 mt-2">
-                    {{ t('video.deleteVideoDescription') }}
-                </p>
-
-                <div class="mt-4 space-y-3">
-                    <label class="flex items-start gap-2 cursor-pointer">
-                        <input type="checkbox" class="mt-0.5" v-model="deletePermanent" @change="onPermanentChange" />
-                        <span class="text-sm text-gray-700">
-                            {{ t('video.deletePermanentLabel') }}
-                        </span>
-                    </label>
-
-                    <label class="flex items-start gap-2 cursor-pointer">
-                        <input type="checkbox" class="mt-0.5" v-model="deleteAndRequeue" :disabled="deletePermanent" />
-                        <span class="text-sm text-gray-700" :class="{ 'opacity-50': deletePermanent }">
-                            {{ t('video.deleteRequeueLabel') }}
-                        </span>
-                    </label>
-                </div>
-
-                <div class="mt-5 flex justify-end gap-2">
-                    <button class="px-3 py-2 rounded border border-gray-300 text-gray-700 hover:bg-gray-50"
-                        :disabled="deletingVideo" @click="closeDeleteModal">
-                        {{ t('video.deleteCancel') }}
-                    </button>
-                    <button class="px-3 py-2 rounded bg-red-600 text-white hover:bg-red-700 disabled:opacity-60"
-                        :disabled="deletingVideo" @click="confirmDeleteVideo">
-                        {{ deletingVideo ? t('video.deleting') : t('video.deleteConfirm') }}
-                    </button>
-                </div>
+            <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                <button type="button" class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+                    :disabled="deletingVideo" @click="closeDeleteModal">
+                    {{ t('video.deleteCancel') }}
+                </button>
+                <button type="button" class="inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:opacity-60"
+                    :disabled="deletingVideo" @click="confirmDeleteVideo">
+                    {{ deletingVideo ? t('video.deleting') : t('video.deleteConfirm') }}
+                </button>
             </div>
-        </div>
+        </BaseModal>
     </div>
 </template>
 
@@ -342,9 +319,11 @@ import { useI18n } from 'vue-i18n';
 import { formatTimestamp } from '../lib/helper';
 import Player from '../components/Player.vue';
 import Breadcrumbs from '../components/Breadcrumbs.vue';
+import BaseModal from '@/components/BaseModal.vue';
 import type { FavVideo, Video, VideoPartType } from '@/api/fav';
 import { getFavVideos } from '@/api/fav';
-import { getVideoDanmaku, getVideoInfo, getVideoTags, triggerUpdateDanmaku, triggerUpdateComments, triggerUpdateStats, deleteVideo } from '@/api/video';
+import { getSubscriptionDetail } from '@/api/subscription';
+import { getVideoDanmaku, getVideoInfo, getVideoTags, getProgressPlaylist, triggerUpdateDanmaku, triggerUpdateComments, triggerUpdateStats, deleteVideo } from '@/api/video';
 import VideoComments from '@/components/VideoComments.vue';
 
 const { t } = useI18n();
@@ -355,11 +334,13 @@ const sidebarHeight = ref('auto')
 
 const route = useRoute()
 
-const videoId = ref(route.params.id)
-
-if (route.name == "subscription-video-id" || route.name == "favlist-video-id") {
-    videoId.value = route.params.video_id
+const readRouteVideoId = (): string => {
+    if (route.name === 'subscription-video-id' || route.name === 'favlist-video-id') {
+        return String(route.params.video_id ?? '');
+    }
+    return String(route.params.id ?? '');
 }
+const videoId = ref(readRouteVideoId())
 
 const breadcrumbItems = computed(() => {
     if (route.name == "subscription-video-id") {
@@ -478,21 +459,9 @@ const downloadCover = () => {
     console.log('Download cover clicked for:', videoInfo.value?.bvid)
 }
 
-// --- 新增：通知状态管理 ---
-const toastMsg = ref('');
-const showToast = ref(false);
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
-
 const showNotification = (msg: string) => {
-    toastMsg.value = msg;
-    showToast.value = false;
-    nextTick(() => {
-        showToast.value = true;
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => {
-            showToast.value = false;
-        }, 5000);
-    });
+    if (!msg) return;
+    toast.info(msg);
 };
 
 const handleUpdateDanmaku = async () => {
@@ -582,8 +551,24 @@ const autoPlayNext = ref(localStorage.getItem(AUTOPLAY_STORAGE_KEY) === '1')
 watch(autoPlayNext, (value) => {
     localStorage.setItem(AUTOPLAY_STORAGE_KEY, value ? '1' : '0')
 })
-const playlist = ref<FavVideo[]>([])        // 同收藏夹播放清单（隐藏已失效）
+const playlist = ref<FavVideo[]>([])        // 当前入口上下文的播放清单（隐藏已失效）
 const playlistFavId = ref<string>('')    // 清单所属收藏夹 ID
+type PlaylistContext = 'fav' | 'subscription' | 'progress'
+const playlistContext = computed<PlaylistContext>(() => {
+    if (route.name === 'favlist-video-id') return 'fav'
+    if (route.name === 'subscription-video-id') return 'subscription'
+    return 'progress'
+})
+const playlistSourceLabel = computed(() => {
+    if (playlistContext.value === 'subscription') return t('video.playlistSourceSubscription')
+    if (playlistContext.value === 'progress') return t('video.playlistSourceProgress')
+    return t('video.playlistSourceFav')
+})
+const autoplayContextLabel = computed(() => {
+    if (playlistContext.value === 'subscription') return t('video.autoplaySubscription')
+    if (playlistContext.value === 'progress') return t('video.autoplayProgress')
+    return t('video.autoplayFav')
+})
 const titleHeaderRef = ref<HTMLElement | null>(null)
 const leftColRef = ref<HTMLElement | null>(null)
 const rightColRef = ref<HTMLElement | null>(null)
@@ -608,7 +593,7 @@ const playlistIndex = computed(() => {
     return playlist.value.findIndex(v => v.id === id)
 })
 
-/** 胶囊标签：显示当前连播范围（分P优先于收藏夹） */
+/** 胶囊标签：显示当前连播范围（分P优先于入口清单） */
 const autoPlayScopeLabel = computed(() => {
     if (!autoPlayNext.value) return t('video.autoplayOff')
     const parts = videoInfo.value?.video_parts ?? []
@@ -617,33 +602,82 @@ const autoPlayScopeLabel = computed(() => {
         return t('video.autoplayPart', { current: idx + 1, total: parts.length })
     }
     if (playlist.value.length > 1 && playlistIndex.value >= 0 && playlistIndex.value < playlist.value.length - 1) {
-        return t('video.autoplayFav')
+        return autoplayContextLabel.value
     }
     return t('video.autoplayIdle')
 })
 
-/** 加载同收藏夹播放清单（隐藏已失效视频）。
- *  收藏夹上下文用路由收藏夹 ID；其它上下文（进度页/直链/订阅打开）回退视频自身所属收藏夹，
- *  保证"连播"在任何入口都生效（修复：进度页打开视频时连播不工作）。 */
-const fetchPlaylist = (favId: number) => {
+/** 收藏夹上下文：按收藏夹内部排序加载（隐藏已失效视频）。 */
+const fetchFavPlaylist = (favId: number) => {
     getFavVideos(favId).then((list) => {
         playlist.value = (list ?? []).filter((v: any) => v?.invalid !== 1)
         resetPlaylistWindow()
     })
 }
 
+/** 订阅上下文：按订阅详情内部排序加载（pubtime DESC），侧栏显示连播清单。 */
+const fetchSubscriptionPlaylist = (subId: number) => {
+    getSubscriptionDetail(subId).then((detail) => {
+        const list: FavVideo[] = ((detail?.videos ?? []) as any[])
+            .filter((v) => v?.invalid !== 1)
+            .map((v) => ({
+                id: v.id,
+                title: v.title,
+                bvid: v.bvid ?? '',
+                pubtime: v.pubtime ?? 0,
+                fav_time: v.fav_time ?? 0,
+                page: v.page ?? 1,
+                video_downloaded_num: v.video_downloaded_num ?? 0,
+                audio_downloaded_num: v.audio_downloaded_num ?? 0,
+                frozen: v.frozen ?? 0,
+                invalid: v.invalid ?? 0,
+                cover: v.cover ?? '',
+                cover_image_url: v.cover_info?.image_url ?? v.cover_image?.[0]?.image_url ?? null,
+                created_at: v.created_at ?? '',
+                duration: v.duration ?? 0,
+                view: v.view ?? 0,
+                upper_name: detail?.name ?? null,
+                danmaku_count: v.danmaku_count ?? 0,
+            }))
+        playlist.value = list
+        resetPlaylistWindow()
+    }).catch(() => {
+        playlist.value = []
+        resetPlaylistWindow()
+    })
+}
+
+/** 进度页上下文：按最近下载时间倒序加载已下载视频。 */
+const fetchProgressPlaylist = () => {
+    getProgressPlaylist()
+        .then((list) => {
+            playlist.value = (list ?? []).filter((v: any) => v?.invalid !== 1)
+            resetPlaylistWindow()
+        })
+        .catch(() => {
+            playlist.value = []
+            resetPlaylistWindow()
+        })
+}
+
+/** 自动连播范围完全由进入播放页的入口决定：
+ *  - 收藏夹播放页 → 收藏夹内部排序
+ *  - 订阅播放页 → 订阅内部排序
+ *  - 进度页 / 直链 → 进度页最近下载顺序 */
 const loadPlaylist = () => {
-    if (route.name === 'favlist-video-id') {
+    if (playlistContext.value === 'fav') {
         const favId = route.params.id as string
         playlistFavId.value = favId
-        fetchPlaylist(parseInt(favId))
+        fetchFavPlaylist(parseInt(favId))
         return
     }
-    const fallbackFavId = videoInfo.value?.favorite?.[0]?.id
-    if (fallbackFavId) {
-        playlistFavId.value = String(fallbackFavId)
-        fetchPlaylist(fallbackFavId)
+    if (playlistContext.value === 'subscription') {
+        playlistFavId.value = ''
+        fetchSubscriptionPlaylist(Number(route.params.id))
+        return
     }
+    playlistFavId.value = ''
+    fetchProgressPlaylist()
 }
 
 /** 播放清单下一项（跳过已失效，已过滤；末尾返回 null） */
@@ -808,6 +842,11 @@ const closeDeleteModal = () => {
     showDeleteModal.value = false
 }
 
+const onDeleteModalChange = (value: boolean) => {
+    if (value) showDeleteModal.value = true
+    else closeDeleteModal()
+}
+
 const onPermanentChange = () => {
     if (deletePermanent.value) {
         deleteAndRequeue.value = false
@@ -878,8 +917,6 @@ onMounted(() => {
     getVideoInfo(parseInt(videoId.value as string)).then(async (data) => {
         if (data) {
             videoInfo.value = data
-            // 连播清单：非收藏夹上下文在此回退加载（进度页/直链等入口）
-            loadPlaylist()
             // 数据渲染完成后：标题与窗口顶部齐平（此前在模板渲染前调用无效）
             scrollTitleToTop()
             updateSidebarHeight()
@@ -894,7 +931,7 @@ onMounted(() => {
             })
         }
     })
-    // 第21项：加载同收藏夹播放清单（仅收藏夹上下文）
+    // 按进入入口加载自动连播清单
     loadPlaylist()
     window.addEventListener('scroll', handleScroll);
     // 清单平铺随页面滚动自动加载（超前填充）
@@ -902,19 +939,23 @@ onMounted(() => {
     window.addEventListener('resize', maybeLoadMorePlaylist);
 })
 
-// 第21项：收藏夹连播跳转时路由参数变化但组件被复用 —— 重新加载视频与首分P
-watch(() => route.params.video_id, (newId) => {
-    if ((route.name === 'favlist-video-id' || route.name === 'subscription-video-id') && newId) {
-        videoId.value = newId as string
-        getVideoInfo(parseInt(newId as string)).then((data) => {
-            if (data) {
-                videoInfo.value = data
-                playPart(data.video_parts?.[0]?.id ?? 0)
-                resetPlaylistWindow()
-                scrollTitleToTop()
-            }
-        })
+// 自动连播跳转时路由参数变化但组件被复用 —— 重新加载视频与首分P（覆盖收藏夹/订阅/进度页三种路由）
+watch(() => [route.name as string, readRouteVideoId()] as const, (current, previous) => {
+    const [currentName, newId] = current
+    const [previousName, oldId] = previous
+    if (!newId || (newId === oldId && currentName === previousName)) return
+    videoId.value = newId
+    if (currentName !== previousName) {
+        loadPlaylist()
     }
+    getVideoInfo(parseInt(newId)).then((data) => {
+        if (data) {
+            videoInfo.value = data
+            playPart(data.video_parts?.[0]?.id ?? 0)
+            resetPlaylistWindow()
+            scrollTitleToTop()
+        }
+    })
 })
 
 onUnmounted(() => {

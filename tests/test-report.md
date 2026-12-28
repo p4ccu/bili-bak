@@ -598,3 +598,27 @@
 | 前端 | `cd web && npm run typecheck && npm run build` | 通过 |
 | 浏览器实测 | 隔离样本库本地实例 Playwright：`/settings` 无 Cookie 同步分组；`/cookie` 自定义密钥保存后接口回读成功；`/progress` 点击「定时任务进度」进入 `/scheduled-tasks`，渲染 18 项任务并显示周期、cron、下次执行（倒计时）、当前状态/进度与最近结果 | 符合预期 |
 | 接口实测 | `GET /api/system/scheduled-tasks/progress` → 200，`scheduler_available=true`，summary `{total:18, enabled:18, running:0, failed_last:0}`，含 next_run/cron | 符合预期 |
+
+# 追加：深色模式/移动端、连播入口清单、进度布局、统一弹窗、运维工具箱命令（2026-12-28）
+
+## 改动概要
+
+- 深色模式：补齐半透明/200-300 级背景、浅色渐变与边框覆盖；订阅 UP 主内联背景在深色下按主色压暗；缺省封面占位图 `notfound.webp` 在深色下压暗（`Image.vue` → `filter: brightness(0.16) contrast(1.15)`）；收藏夹/订阅自定义开关补深色样式；日志页重写为深色友好语义样式。
+- 布局：进度页搜索栏移入头部（视频管理按钮左侧同排），下载计数与百分比移至已下载开关左侧；视频管理/下载队列新增返回按钮，视频管理移除右侧进度/下载队列入口；首页与订阅主页面移除顶部标题（订阅目录内部不变）；导航在 `<lg` 使用抽屉避免 iPad 竖屏溢出；输入框移动端字号强制 16px。
+- 连播：新增 `GET /api/progress/playlist`（仅已下载视频，按 `video_downloaded_at DESC`，路由 51→52）；`VideoView` 按入口选择清单（收藏夹内部排序 / 订阅内部排序 / 进度页最近下载顺序），订阅播放页新增右侧播放清单与来源标识，路由参数监听覆盖 `/video/:id`。
+- 弹窗：新增全局 `AppDialog` 与 `BaseModal`，新增 `confirmDialog`/`alertDialog`；移除所有原生 `confirm`/`alert`；日志/设置/视频页本地 Toast 统一到全局 `ToastContainer`；日志页确认框、订阅创建/删除、视频管理删除、视频详情删除统一交互与深色样式。
+- 运维工具箱：新增媒体文件/失效状态/封面统计/评论弹幕数据库维护/下载队列诊断等按钮与输入项；后端支持 `scan-video-file`、`sync-mobile-videos`、`optimize-images`、`fix-freeze-status`、`process-download-queue`、`update-no-parts`、`download-diagnose`、指定订阅同步、`scan-cover --id`、`danmaku-migrate --dry-run`、`comments-backfill --batch`。
+
+## 验证结果
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| Go 静态/构建/测试 | `go vet ./...`、`go build ./...`、`go test ./... -count=1` | 通过（全部 12 包 ok；含新增播放清单排序与运维命令参数测试） |
+| Go race（相关包） | `CGO_ENABLED=1 go test -race ./internal/api ./internal/service -run 'TestVideoHandlerProgressPlaylistOrderedByDownloadedAt|TestMaintenanceRunCommandExpandedTools|TestMaintenanceRunCommandNumericParams|TestRouterMountsAllRoutes' -count=1` | 通过（internal/api ok 1.495s） |
+| 前端 | `cd web && npx vue-tsc --noEmit`、`npm run build` | 通过 |
+| 深色模式 | Playwright 深色遍历首页/进度/视频管理/下载队列/订阅/收藏/视频详情/设置全部标签/会话/关于/日志；检测背景亮度 >175 的元素 | 0 处（仅 ArtPlayer 控件与导航高亮除外）；日志/设置/订阅/收藏开关/视频 UP 主卡片实测为深色 |
+| 布局断言 | Playwright 1440px 坐标断言 | 搜索栏与视频管理同排且居左；百分比与已下载开关同排且居左；首页/订阅主页面标题为空；视频管理/下载队列有返回按钮且视频管理正文无进度/下载队列链接 |
+| 连播清单 | Playwright 实测 `/video/:id`、`/subscription/3/video/:id`、`/fav/124416686/video/:id`；点击第二项验证路由与 selected 高亮 | 进度清单标题 `Playlist Recent Downloads`（首项「第一女明星」），订阅 `Playlist Subscription`（20 项），收藏 `Playlist Favorites`（6 项）；`/video` 切换后 URL 与 active=1 正确，订阅切换 URL 正确 |
+| 统一弹窗 | 全局 grep + Playwright 点击 `数据库 VACUUM`、订阅创建 | 无原生弹窗调用；深色弹窗 `rgb(23,26,32)`、16px 圆角；390×844 下弹窗宽 366 且完整在视口内；Cancel/Esc 关闭 |
+| 响应式 | Playwright 390×844、820×1180、1024×768 遍历 10 个主要页面 | 全部 `scrollWidth == innerWidth` 无横向溢出；iPhone/iPad 表单控件字号全部 16px；iPad 竖屏隐藏桌面导航并显示抽屉（深色背景 `rgb(23,26,32)`） |
+| 剩余风险 | 样本库媒体文件缺失导致浏览器 console 媒体 404；`-race` 仅覆盖改动相关包；真实设备 iOS Safari 未实机测试（以视口/字号/溢出规则模拟） | 均不影响本次功能与类型 |

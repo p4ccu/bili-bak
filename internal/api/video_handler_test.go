@@ -54,6 +54,50 @@ func apiCopyFile(t *testing.T, src, dst string) {
 	}
 }
 
+func TestVideoHandlerProgressPlaylistOrderedByDownloadedAt(t *testing.T) {
+	fx := newVideoAPIFixture(t, true, false)
+
+	// 显式设定三个已下载视频的下载时间，以及一个“时间更新但未下载”的干扰项。
+	updates := []string{
+		`UPDATE videos SET video_downloaded_num = 1, audio_downloaded_num = 0, video_downloaded_at = '2031-01-01 00:00:00' WHERE id = 116164537687686`,
+		`UPDATE videos SET video_downloaded_num = 1, audio_downloaded_num = 0, video_downloaded_at = '2031-01-03 00:00:00' WHERE id = 116228408475668`,
+		`UPDATE videos SET video_downloaded_num = 1, audio_downloaded_num = 0, video_downloaded_at = '2031-01-02 00:00:00' WHERE id = 116187555962381`,
+		`UPDATE videos SET video_downloaded_num = 0, audio_downloaded_num = 0, video_downloaded_at = '2031-01-04 00:00:00' WHERE id = 116191683151306`,
+	}
+	for _, q := range updates {
+		if _, err := fx.db.MainWrite().ExecContext(context.Background(), q); err != nil {
+			t.Fatalf("准备样本失败: %v", err)
+		}
+	}
+
+	rec := doRequest(fx.handler, http.MethodGet, "/api/progress/playlist", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/progress/playlist = %d %s", rec.Code, rec.Body.String())
+	}
+	list := apiSlice(t, apiDecode(t, rec.Body.Bytes()))
+	if len(list) == 0 {
+		t.Fatal("进度连播清单为空")
+	}
+	gotOrder := make([]string, 0, 3)
+	for i := 0; i < len(list) && len(gotOrder) < 3; i++ {
+		item := apiMap(t, list[i])
+		id := apiNum(t, item["id"])
+		gotOrder = append(gotOrder, id)
+		if id == "116191683151306" {
+			t.Error("未下载视频不应进入进度连播清单")
+		}
+		for _, key := range []string{"id", "title", "bvid", "cover", "cover_image_url", "upper_name", "duration", "view", "danmaku_count"} {
+			if _, ok := item[key]; !ok {
+				t.Errorf("进度连播清单元素缺少键 %s", key)
+			}
+		}
+	}
+	wantOrder := []string{"116228408475668", "116187555962381", "116164537687686"}
+	if strings.Join(gotOrder, ",") != strings.Join(wantOrder, ",") {
+		t.Errorf("进度连播清单排序 = %v, want 最新下载顺序 %v", gotOrder, wantOrder)
+	}
+}
+
 func newVideoAPIFixture(t *testing.T, withMarker, readOnly bool) *videoAPIFixture {
 	t.Helper()
 	dir := t.TempDir()

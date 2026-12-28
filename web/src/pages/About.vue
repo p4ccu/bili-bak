@@ -90,6 +90,7 @@
 import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { getSystemInfo } from '@/api/system'
+import { useToast } from '@/composables/toast'
 
 const { t } = useI18n();
 
@@ -148,11 +149,12 @@ const systemInfo = ref<SystemInfo>({
   }
 })
 
+const toast = useToast()
+
 const copyToClipboard = async (text: string) => {
   try {
     await navigator.clipboard.writeText(text)
-    // 这里可以添加一个提示，比如 toast 通知
-    alert(t('about.copiedToClipboard'))
+    toast.success(t('about.copiedToClipboard'))
   } catch (err) {
     console.error('复制失败:', err)
     // 降级方案：使用传统的复制方法
@@ -162,7 +164,7 @@ const copyToClipboard = async (text: string) => {
     textArea.select()
     document.execCommand('copy')
     document.body.removeChild(textArea)
-    alert(t('about.copiedToClipboard'))
+    toast.success(t('about.copiedToClipboard'))
   }
 }
 

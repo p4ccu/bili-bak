@@ -244,6 +244,7 @@ import { useI18n } from 'vue-i18n';
 import { withBase } from '@/lib/url';
 import { getCookieExist, getCookieStatus, uploadCookieFile } from '@/api/cookie';
 import { getCookiePushKey, saveCookiePushKey, rotateCookiePushKey } from '@/api/settings';
+import { confirmDialog } from '@/composables/dialog';
 
 const { t } = useI18n();
 
@@ -474,7 +475,12 @@ const saveCookiePushKeyHandler = async () => {
 };
 
 const rotateCookiePushKeyHandler = async () => {
-    if (!window.confirm(t('settings.cookieSync.keyRotateConfirm'))) return;
+    const ok = await confirmDialog({
+        title: t('settings.cookieSync.keyRotate'),
+        message: t('settings.cookieSync.keyRotateConfirm'),
+        danger: true,
+    });
+    if (!ok) return;
     cookiePushKeyLoading.value = true;
     try {
         const data = await rotateCookiePushKey();

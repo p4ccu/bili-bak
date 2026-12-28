@@ -1,5 +1,5 @@
 <template>
-    <div class="m-4">
+    <div class="m-3 sm:m-4">
         <Breadcrumbs :items="breadcrumbItems">
             <template #actions>
                 <div class="flex items-center gap-2">
@@ -12,7 +12,7 @@
             </template>
         </Breadcrumbs>
 
-        <div class="grid grid-cols-1 md:grid-cols-5 w-full gap-4 mt-4">
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 w-full gap-3 sm:gap-4 mt-4">
             <div class="flex flex-col relative" v-for="item in displayedVideoList" :key="item.id">
                 <RouterLink :to="{ name: 'subscription-video-id', params: { id: id, video_id: item.id } }">
                     <div class="rounded-lg overflow-hidden aspect-video w-full bg-gray-100 relative group">

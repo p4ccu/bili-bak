@@ -2,6 +2,7 @@
     <img
         ref="imgEle"
         class="bg-gray-200"
+        :class="{ 'image-placeholder': isPlaceholder }"
         :src="src"
         :data-src="resolvedSrc"
         :alt="props.title"
@@ -38,6 +39,8 @@ const resolvedMode = computed(() => {
 
 // withBase：子路径部署（/mybili）补前缀；绝对地址/data URI 原样透传（根部署零变化）
 const resolvedSrc = computed(() => withBase(props.originalSrc ?? props.src ?? ''));
+// 缺省封面占位图为浅色图片；深色主题下压暗，避免订阅/进度等卡片出现大片亮白
+const isPlaceholder = computed(() => /\/assets\/images\/notfound\.webp(?:$|[?#])/.test(resolvedSrc.value));
 const resolvedRootMargin = computed(() => resolvedMode.value === 'observer-preload' ? '800px 0px' : '0px');
 const resolvedThreshold = computed(() => resolvedMode.value === 'observer-preload' ? 0 : 0.1);
 
@@ -171,3 +174,10 @@ onUnmounted(() => {
     clearFallbackTimer();
 });
 </script>
+
+<style scoped>
+/* 深色主题：将浅色缺省封面占位图压暗为深灰，避免卡片大片亮白 */
+html.dark .image-placeholder {
+    filter: brightness(0.16) contrast(1.15);
+}
+</style>

@@ -30,12 +30,14 @@ func NewVideoHandler(svc *service.VideoService) *VideoHandler {
 	return &VideoHandler{svc: svc}
 }
 
-// Register 将 5 条端点注册到给定 chi.Router（路径含 /api 前缀）：
+// Register 将 6 条端点注册到给定 chi.Router（路径含 /api 前缀）：
 //   - GET    /api/videos
 //   - GET    /api/videos/{id}
 //   - DELETE /api/videos/{id}
 //   - GET    /api/videos/{id}/tags
 //   - GET    /api/progress
+//   - GET    /api/progress/downloads
+//   - GET    /api/progress/playlist
 func (h *VideoHandler) Register(r chi.Router) {
 	r.Get("/api/videos", h.list)
 	r.Get("/api/videos/{id}", h.show)
@@ -43,6 +45,7 @@ func (h *VideoHandler) Register(r chi.Router) {
 	r.Get("/api/videos/{id}/tags", h.tags)
 	r.Get("/api/progress", h.progress)
 	r.Get("/api/progress/downloads", h.progressDownloads)
+	r.Get("/api/progress/playlist", h.progressPlaylist)
 }
 
 // RegisterVideoRoutes 导出给主分支统一挂载：按默认配置（环境变量）懒初始化依赖。
@@ -207,6 +210,23 @@ func (h *VideoHandler) progressDownloads(w http.ResponseWriter, r *http.Request)
 		res.List = make([]service.ProgressDownloadItem, 0)
 	}
 	_ = WriteJSON(w, http.StatusOK, res)
+}
+
+// progressPlaylist 处理 GET /api/progress/playlist：进度页连播清单（按最近下载时间倒序）。
+func (h *VideoHandler) progressPlaylist(w http.ResponseWriter, r *http.Request) {
+	if h == nil || h.svc == nil {
+		writeServerError(w)
+		return
+	}
+	list, err := h.svc.ProgressPlaylist(r.Context())
+	if err != nil {
+		writeServerError(w)
+		return
+	}
+	if list == nil {
+		list = make([]service.LightweightVideo, 0)
+	}
+	_ = WriteJSON(w, http.StatusOK, list)
 }
 
 // deleteVideoOptions 是 DELETE /api/videos/{id} 的已校验 body。

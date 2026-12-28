@@ -1,16 +1,16 @@
 <template>
-  <div class="min-h-screen bg-gray-50">
+  <div class="min-h-[100dvh] bg-gray-50">
     <div class="container mx-auto md:px-4 md:py-4">
       <nav class="bg-gradient-to-r from-purple-500 to-pink-500 md:rounded-lg shadow-lg md:mb-6">
-        <div class="flex items-center justify-between p-4">
+        <div class="flex items-center justify-between gap-3 p-3 sm:p-4">
           <!-- Logo -->
-          <router-link to="/" class="flex items-center">
-            <img :src="withBase('/assets/images/logo-white.svg')" alt="logo" class="w-8 h-8">
-            <span class="ml-2 text-white font-bold text-xl">Bili-bak</span>
+          <router-link to="/" class="flex min-w-0 shrink-0 items-center">
+            <img :src="withBase('/assets/images/logo-white.svg')" alt="logo" class="h-8 w-8">
+            <span class="ml-2 whitespace-nowrap text-lg font-bold text-white sm:text-xl">Bili-bak</span>
           </router-link>
 
-          <!-- Desktop Nav Links -->
-          <div class="hidden md:flex items-center space-x-2 md:space-x-6">
+          <!-- Desktop Nav Links (lg+：避免 iPad 竖屏导航溢出) -->
+          <div class="hidden lg:flex items-center space-x-1 lg:space-x-3 xl:space-x-6">
             <router-link 
               v-for="(link, index) in navLinks" 
               :key="index"
@@ -71,7 +71,7 @@
           </div>
 
           <!-- Mobile Menu Button -->
-          <div class="md:hidden flex items-center space-x-2">
+          <div class="flex items-center space-x-1 lg:hidden sm:space-x-2">
             <!-- Mobile Theme Toggle -->
             <button
               type="button"
@@ -126,13 +126,13 @@
 
       <!-- Drawer Overlay -->
       <transition name="fade">
-        <div v-if="isDrawerOpen" @click="isDrawerOpen = false" class="fixed inset-0 bg-black bg-opacity-50 z-50 md:hidden"></div>
+        <div v-if="isDrawerOpen" @click="isDrawerOpen = false" class="fixed inset-0 z-50 bg-black/50 lg:hidden"></div>
       </transition>
 
       <!-- Drawer Menu -->
       <transition name="slide">
-        <div v-if="isDrawerOpen" class="fixed top-0 left-0 h-full w-64 bg-white z-[60] shadow-lg p-6 md:hidden">
-          <h2 class="text-xl font-bold mb-6">{{ t('navigation.menu') }}</h2>
+        <div v-if="isDrawerOpen" class="fixed left-0 top-0 z-[60] h-full w-64 overflow-y-auto bg-white p-5 shadow-lg dark:bg-gray-900 sm:p-6 lg:hidden">
+          <h2 class="mb-6 text-xl font-bold text-gray-900 dark:text-gray-100">{{ t('navigation.menu') }}</h2>
           <nav class="flex flex-col space-y-4">
             <router-link
               v-for="(link, index) in navLinks"
@@ -148,6 +148,7 @@
       </transition>
 
       <ToastContainer />
+      <AppDialog />
 
       <main class="bg-white md:rounded-lg shadow-lg p-2 md:p-6">
         <router-view v-slot="{ Component }">
@@ -165,6 +166,7 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ToastContainer from './components/ToastContainer.vue';
+import AppDialog from './components/AppDialog.vue';
 import { withBase } from './lib/url';
 
 const { t, locale } = useI18n();
@@ -237,7 +239,7 @@ let touchStartX = 0;
 let touchStartY = 0;
 let touchActive = false;
 
-const isMobileViewport = () => window.innerWidth < 768;
+const isMobileViewport = () => window.innerWidth < 1024;
 
 const handleTouchStart = (event: TouchEvent) => {
   if (!isMobileViewport() || isDrawerOpen.value) return;

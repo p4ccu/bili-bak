@@ -1,8 +1,8 @@
 <template>
-    <div class="min-h-screen bg-gray-100 p-6">
+    <div class="min-h-screen bg-gray-100 p-3 sm:p-6">
         
         <div class="max-w-4xl mx-auto">
-            <h1 class="text-3xl font-bold mb-8 text-gray-800 text-center">{{ t('settings.title') }}</h1>
+            <h1 class="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8 text-gray-800 text-center">{{ t('settings.title') }}</h1>
 
             <!-- 设置分组导航（第13项：分组化设置页） -->
             <div class="flex flex-wrap justify-center gap-2 mb-8">
@@ -394,7 +394,7 @@
 
                 <div class="space-y-6">
                     <!-- Telegram Bot 启用/禁用 -->
-                    <div class="bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl p-6 border border-blue-100">
+                    <div class="bg-blue-50 rounded-xl p-6 border border-blue-100">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center space-x-3">
                                 <div class="p-2 bg-blue-500 rounded-lg">
@@ -490,7 +490,7 @@
                         </div>
 
                         <!-- 测试连接 -->
-                        <div class="bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-xl p-6">
+                        <div class="bg-blue-50 border border-blue-200 rounded-xl p-6">
                             <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0">
                                 <div class="flex items-center space-x-3">
                                     <div class="p-2 bg-blue-500 rounded-lg">
@@ -625,7 +625,7 @@
 
                 <div class="space-y-5">
                     <!-- 智能模式 -->
-                    <div class="flex items-center justify-between p-4 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-xl border border-blue-200/50">
+                    <div class="flex items-center justify-between p-4 bg-blue-50 rounded-xl border border-blue-200/50">
                         <div>
                             <h3 class="font-semibold text-gray-800">{{ t('settings.comments.autoUpdate') }}</h3>
                             <p class="text-sm text-gray-500">{{ t('settings.comments.autoUpdateDesc') }}</p>
@@ -846,28 +846,6 @@
             </div>
         </div>
 
-        <transition
-            enter-active-class="transition duration-300 ease-out transform"
-            enter-from-class="translate-y-[-1rem] opacity-0"
-            enter-to-class="translate-y-0 opacity-100"
-            leave-active-class="transition duration-200 ease-in transform"
-            leave-from-class="translate-y-0 opacity-100"
-            leave-to-class="translate-y-[-1rem] opacity-0"
-        >
-            <div v-if="showToast" :class="['fixed top-6 right-6 z-[60] bg-white border rounded-lg shadow-xl p-4 w-80 overflow-hidden', isError ? 'border-red-200' : 'border-green-200']">
-                <div class="flex items-start space-x-3 relative z-10">
-                    <div :class="['flex-shrink-0 mt-0.5', isError ? 'text-red-500' : 'text-green-500']">
-                        <svg v-if="!isError" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                        <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
-                    </div>
-                    <div class="flex-1">
-                        <h4 class="text-sm font-bold text-gray-800">{{ isError ? '错误提示' : '操作成功' }}</h4>
-                        <p class="text-sm text-gray-600 mt-1">{{ toastMsg }}</p>
-                    </div>
-                </div>
-                <div :class="['absolute bottom-0 left-0 h-1 animate-shrink', isError ? 'bg-red-500' : 'bg-green-500']" style="width: 100%"></div>
-            </div>
-        </transition>
     </div>
 </template>
 
@@ -875,33 +853,21 @@
 import { getFavList } from '@/api/fav';
 import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getSecurityStatus, changePasswordLogin as changePasswordLoginAPI, getApiKey, rotateApiKey } from '@/api/settings';
 import { withBase } from '@/lib/url';
-import { onMounted, ref, nextTick } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
+import { confirmDialog } from '@/composables/dialog';
+import { useToast } from '@/composables/toast';
 
 const { t } = useI18n();
 const route = useRoute();
-
-// --- 新增：通知状态管理 ---
-const toastMsg = ref('');
-const showToast = ref(false);
-const isError = ref(false);
-let toastTimer: ReturnType<typeof setTimeout> | null = null;
+const toast = useToast();
 
 const showNotification = (msg: string, error = false) => {
-    toastMsg.value = msg;
-    isError.value = error;
-    showToast.value = false; // 先重置状态，以重置进度条动画
-    
-    nextTick(() => {
-        showToast.value = true;
-        if (toastTimer) clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => {
-            showToast.value = false;
-        }, 5000); // 5秒后自动消失
-    });
+    if (!msg) return;
+    if (error) toast.error(msg);
+    else toast.success(msg);
 };
-// -----------------------
 
 interface Collection {
     id: number;
@@ -1079,7 +1045,12 @@ const copyApiKey = async () => {
 };
 
 const rotateApiKeyHandler = async () => {
-    if (!window.confirm(t('settings.security.apiKeyRotateConfirm'))) return;
+    const ok = await confirmDialog({
+        title: t('common.confirm'),
+        message: t('settings.security.apiKeyRotateConfirm'),
+        danger: true,
+    });
+    if (!ok) return;
     apiKeyLoading.value = true;
     try {
         const data = await rotateApiKey();
