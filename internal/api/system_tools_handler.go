@@ -186,11 +186,16 @@ func (h *SystemToolsHandler) cookieExist(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *SystemToolsHandler) cookieStatus(w http.ResponseWriter, r *http.Request) {
-	logged := false
-	if content, ok, err := h.sys.CookieContent(r.Context()); err == nil && ok {
-		logged = h.sys.CheckCookieValid(r.Context(), content)
+	content, ok, err := h.sys.CookieContent(r.Context())
+	if err != nil {
+		writeServerError(w)
+		return
 	}
-	_ = WriteJSON(w, http.StatusOK, map[string]bool{"logged": logged})
+	if !ok || strings.TrimSpace(content) == "" {
+		_ = WriteJSON(w, http.StatusOK, service.CookieValidationResult{Reason: "尚未上传或推送 Cookie"})
+		return
+	}
+	_ = WriteJSON(w, http.StatusOK, h.sys.ValidateCookieContent(r.Context(), content))
 }
 
 func (h *SystemToolsHandler) cookieUpload(w http.ResponseWriter, r *http.Request) {
@@ -224,16 +229,26 @@ func (h *SystemToolsHandler) cookieUpload(w http.ResponseWriter, r *http.Request
 		writeServerError(w)
 		return
 	}
-	valid := h.sys.CheckCookieValid(r.Context(), content)
-	if valid {
+	validation := h.sys.ValidateCookieContent(r.Context(), content)
+	if validation.Logged {
 		if err := h.sys.EnqueueUpdateFavList(r.Context()); err != nil && h.log != nil {
 			h.log.Warn("Cookie 有效但入队收藏夹同步失败", "error", err)
 		}
 	}
 	_ = WriteJSON(w, http.StatusOK, struct {
-		Success bool `json:"success"`
-		Valid   bool `json:"valid"`
-	}{true, valid})
+		Success      bool   `json:"success"`
+		Valid        bool   `json:"valid"`
+		FormatValid  bool   `json:"format_valid"`
+		CookieCount  int    `json:"cookie_count"`
+		HasSESSDATA  bool   `json:"has_sessdata"`
+		Suspended    bool   `json:"suspended"`
+		SuspendUntil string `json:"suspend_until,omitempty"`
+		Reason       string `json:"reason,omitempty"`
+	}{
+		Success: true, Valid: validation.Logged, FormatValid: validation.FormatValid,
+		CookieCount: validation.CookieCount, HasSESSDATA: validation.HasSESSDATA,
+		Suspended: validation.Suspended, SuspendUntil: validation.SuspendUntil, Reason: validation.Reason,
+	})
 }
 
 func (h *SystemToolsHandler) getSettings(w http.ResponseWriter, r *http.Request) {

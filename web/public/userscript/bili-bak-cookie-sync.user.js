@@ -372,13 +372,27 @@
             GM_setValue(CFG_LAST_HASH, hash);
             GM_setValue(CFG_LAST_PUSH, now);
             const timeText = new Date(now).toLocaleTimeString();
-            setButtonStatus(`已同步 ${timeText}`, 4000);
+            if (data.suspended) {
+                setButtonStatus('已保存，风控暂停', 4000);
+            } else {
+                setButtonStatus(`已同步 ${timeText}`, 4000);
+            }
             if (manual) {
-                const detail = data.unchanged
-                    ? '服务端 Cookie 未变化'
-                    : data.valid
-                        ? 'Cookie 已更新且登录校验有效'
-                        : 'Cookie 已更新，但登录校验未通过';
+                const countText = data.cookie_count ? `（${data.cookie_count} 项）` : '';
+                let detail;
+                if (data.unchanged) {
+                    detail = data.suspended
+                        ? `服务端 Cookie 未变化；B 站风控暂停中，暂未进行登录校验${data.suspend_until ? `（预计 ${data.suspend_until} 恢复）` : ''}`
+                        : '服务端 Cookie 未变化';
+                } else if (data.suspended) {
+                    detail = `Cookie 格式有效${countText}，已保存；B 站风控暂停中，暂未进行登录校验` +
+                        (data.suspend_until ? `（预计 ${data.suspend_until} 恢复）` : '');
+                } else if (data.valid) {
+                    detail = `Cookie 已更新，格式有效${countText}，登录校验通过`;
+                } else {
+                    detail = `Cookie 已更新，格式有效${countText}，但 B 站登录校验未通过` +
+                        (data.reason ? `：${data.reason}` : '');
+                }
                 notify('Cookie 同步成功', detail);
             }
         } catch (e) {

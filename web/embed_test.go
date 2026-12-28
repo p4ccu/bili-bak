@@ -305,6 +305,8 @@ func TestDistCookieSyncUserscriptServed(t *testing.T) {
 		"配置 bili-bak 推送地址",
 		"配置 Cookie 推送密钥",
 		"const pushUrl = cfg.server;",
+		"已保存，风控暂停",
+		"Cookie 格式有效",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("userscript 缺少预期片段 %q", want)

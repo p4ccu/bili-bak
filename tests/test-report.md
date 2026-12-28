@@ -536,6 +536,15 @@
   - `const pushUrl = cfg.server` 直接 POST；404 报错提示确认该地址为完整推送地址（通常以 `/api/cookie/push` 结尾）且脚本不会自动追加路径；
   - 会话页/设置页说明与步骤统一为“直接粘贴完整推送地址，原样发送、不追加路径”。
 - 验证：`node --check`、`npm run typecheck` / `npm run build`、`go test ./web ./internal/api -count=1`（`web/embed_test.go` 断言 `configurePushUrl`、`配置 bili-bak 推送地址`、`const pushUrl = cfg.server;`）通过。
+
+## 追加：Cookie 校验反馈区分“格式内容正确”与“风控暂停未校验”
+
+- 生产现象：`/api/cookie/status` 在 `bilibili:suspend` 生效期间被门禁拦截（日志 `bilibili suspend active`、`duration_ms=0`），旧实现只返回 `{logged:false}`，页面显示“无效”，用户误以为收到的 Cookie 格式/内容有问题。
+- 修复：
+  - `SystemService.ValidateCookieContent` 拆分格式/内容检查与 B 站登录校验，返回 `CookieValidationResult{format_valid,cookie_count,has_sessdata,logged,suspended,suspend_until,reason}`；`CookieSuspendUntil` 读取 `go_cache bilibili:suspend`；暂停期间不调用 B 站、仍如实返回格式检查结果；旧 `CheckCookieValid` 兼容保留；
+  - `/api/cookie/status` 返回完整结构；`/api/cookie/upload`、`/api/cookie/push` 追加同样字段（保留 `success/valid/unchanged`）；暂停期间推送有效 Cookie 不入队 `update_fav_list`；日志追加 `format_valid/cookie_count/suspended`；
+  - 会话页新增“内容检查”行（格式有效/缺少 SESSDATA/格式无效），“登录状态”在暂停时显示“风控暂停 + 预计恢复时间”，上传/检查提示区分格式有效与登录校验；油猴脚本按响应提示“Cookie 格式有效（N 项），已保存；B 站风控暂停中，暂未进行登录校验（预计 XX 恢复）”。
+- 验证：`go test ./internal/service ./internal/api -count=1`、`npm run typecheck`、`npm run build`、`node --check` 通过。
 | 备注 | 未在本轮执行真实 B 站账号的油猴端到端推送（需用户在浏览器安装脚本并配置密钥）；接口/加密/UI 均由上述自动化覆盖 | 剩余验证需部署后人工确认 |
 
 

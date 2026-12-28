@@ -27,7 +27,9 @@
                 leave-to-class="-translate-y-2 opacity-0">
                 <div v-if="notice" :class="[
                     'mb-5 flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm shadow-sm',
-                    notice.error ? 'bg-red-50 border-red-200 text-red-700' : 'bg-green-50 border-green-200 text-green-700'
+                    notice.error ? 'bg-red-50 border-red-200 text-red-700'
+                        : notice.warning ? 'bg-amber-50 border-amber-200 text-amber-800'
+                            : 'bg-green-50 border-green-200 text-green-700'
                 ]">
                     <span class="leading-relaxed">{{ notice.text }}</span>
                     <button @click="notice = null" class="text-current opacity-60 hover:opacity-100 transition">✕</button>
@@ -59,18 +61,34 @@
                                     {{ exist === true ? t('cookie.exist') : exist === false ? t('cookie.notExist') : '—' }}
                                 </span>
                             </div>
+                            <!-- Cookie 格式/内容检查（与登录态分离，风控暂停时也能反馈格式内容是否正确） -->
+                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg">
+                                <div>
+                                    <div class="text-sm font-medium text-gray-700">{{ t('cookie.contentStatus') }}</div>
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        <span v-if="formatValid === true && hasSessdata === true">{{ t('cookie.contentValidDesc', { count: cookieCount }) }}</span>
+                                        <span v-else-if="formatValid === true && hasSessdata === false">{{ t('cookie.contentMissingSess') }}</span>
+                                        <span v-else-if="formatValid === false">{{ validationReason || t('cookie.contentInvalidDesc') }}</span>
+                                        <span v-else>{{ t('cookie.uncheckedDesc') }}</span>
+                                    </div>
+                                </div>
+                                <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold', formatValid === true && hasSessdata === true ? 'bg-green-100 text-green-700' : formatValid === false || hasSessdata === false ? 'bg-red-100 text-red-700' : 'bg-gray-200 text-gray-600']">
+                                    {{ formatValid === true && hasSessdata === true ? t('cookie.contentValid') : formatValid === true && hasSessdata === false ? t('cookie.contentIncomplete') : formatValid === false ? t('cookie.contentInvalid') : t('cookie.unchecked') }}
+                                </span>
+                            </div>
                             <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg">
                                 <div>
                                     <div class="text-sm font-medium text-gray-700">{{ t('cookie.cookieStatus') }}</div>
                                     <div class="text-xs text-gray-500 mt-1">
-                                        <span v-if="valid === true">{{ t('cookie.validDesc') }}</span>
-                                        <span v-else-if="valid === false">{{ t('cookie.invalidDesc') }}</span>
+                                        <span v-if="suspended">{{ t('cookie.suspendedDesc') }}<span v-if="suspendUntil"> · {{ t('cookie.suspendedUntil', { time: suspendUntil }) }}</span></span>
+                                        <span v-else-if="valid === true">{{ t('cookie.validDesc') }}</span>
+                                        <span v-else-if="valid === false">{{ validationReason || t('cookie.invalidDesc') }}</span>
                                         <span v-else>{{ t('cookie.uncheckedDesc') }}</span>
                                         <span v-if="lastChecked"> · {{ t('cookie.lastChecked') }} {{ lastChecked }}</span>
                                     </div>
                                 </div>
-                                <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold', valid === true ? 'bg-green-100 text-green-700' : valid === false ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700']">
-                                    {{ valid === true ? t('cookie.valid') : valid === false ? t('cookie.invalid') : t('cookie.unchecked') }}
+                                <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold', suspended ? 'bg-sky-100 text-sky-700' : valid === true ? 'bg-green-100 text-green-700' : valid === false ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700']">
+                                    {{ suspended ? t('cookie.suspended') : valid === true ? t('cookie.valid') : valid === false ? t('cookie.invalid') : t('cookie.unchecked') }}
                                 </span>
                             </div>
                             <div class="flex flex-wrap gap-3 pt-1">
@@ -177,6 +195,12 @@ const { t } = useI18n();
 
 const exist = ref<boolean | null>(null);
 const valid = ref<boolean | null>(null);
+const formatValid = ref<boolean | null>(null);
+const cookieCount = ref(0);
+const hasSessdata = ref<boolean | null>(null);
+const suspended = ref(false);
+const suspendUntil = ref('');
+const validationReason = ref('');
 const configured = ref<boolean | null>(null);
 const checking = ref(false);
 const uploading = ref(false);
@@ -184,19 +208,48 @@ const refreshing = ref(false);
 const dragActive = ref(false);
 const lastChecked = ref('');
 const fileInput = ref<HTMLInputElement | null>(null);
-const notice = ref<{ text: string; error: boolean } | null>(null);
+const notice = ref<{ text: string; error: boolean; warning?: boolean } | null>(null);
 let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
 const endpoint = computed(() => `${window.location.origin}${withBase('/api/cookie/push')}`);
 const userscriptUrl = computed(() => withBase('/userscript/bili-bak-cookie-sync.user.js'));
 const steps = computed(() => [t('cookie.step1'), t('cookie.step2'), t('cookie.step3')]);
 
-const showNotice = (text: string, error = false) => {
-    notice.value = { text, error };
+const showNotice = (text: string, error = false, warning = false) => {
+    notice.value = { text, error, warning };
     if (noticeTimer) clearTimeout(noticeTimer);
     noticeTimer = setTimeout(() => {
         notice.value = null;
     }, 6000);
+};
+
+const resetValidation = () => {
+    valid.value = null;
+    formatValid.value = null;
+    cookieCount.value = 0;
+    hasSessdata.value = null;
+    suspended.value = false;
+    suspendUntil.value = '';
+    validationReason.value = '';
+};
+
+const applyValidation = (data: {
+    logged?: boolean;
+    valid?: boolean;
+    format_valid?: boolean;
+    cookie_count?: number;
+    has_sessdata?: boolean;
+    suspended?: boolean;
+    suspend_until?: string;
+    reason?: string;
+}) => {
+    valid.value = typeof data.logged === 'boolean' ? data.logged : !!data.valid;
+    formatValid.value = typeof data.format_valid === 'boolean' ? data.format_valid : null;
+    cookieCount.value = Number(data.cookie_count ?? 0);
+    hasSessdata.value = typeof data.has_sessdata === 'boolean' ? data.has_sessdata : null;
+    suspended.value = !!data.suspended;
+    suspendUntil.value = data.suspend_until ?? '';
+    validationReason.value = data.reason ?? '';
 };
 
 const errorText = (e: unknown, fallback: string) => {
@@ -209,7 +262,7 @@ const loadExist = async () => {
         const data = await getCookieExist();
         exist.value = !!data.exist;
         if (!data.exist) {
-            valid.value = null;
+            resetValidation();
             lastChecked.value = '';
         }
     } catch (e) {
@@ -231,7 +284,7 @@ const checkValid = async () => {
     checking.value = true;
     try {
         const data = await getCookieStatus();
-        valid.value = !!data.logged;
+        applyValidation(data);
         lastChecked.value = new Date().toLocaleTimeString();
     } catch (e) {
         showNotice(errorText(e, t('cookie.checkFailed')), true);
@@ -266,10 +319,19 @@ const uploadFile = async (file: File) => {
     try {
         const data = await uploadCookieFile(file);
         await loadExist();
-        valid.value = !!data.valid;
+        applyValidation(data);
         lastChecked.value = new Date().toLocaleTimeString();
         if (data.valid) {
             showNotice(t('cookie.uploadSuccess'));
+        } else if (data.suspended) {
+            showNotice(t('cookie.uploadSuccessSuspended', {
+                count: data.cookie_count ?? cookieCount.value,
+                until: data.suspend_until || '-',
+            }), false, true);
+        } else if (data.format_valid === true && data.has_sessdata === false) {
+            showNotice(t('cookie.contentMissingSess'), true);
+        } else if (data.reason) {
+            showNotice(`${t('cookie.uploadSuccessInvalid')}：${data.reason}`, true);
         } else {
             showNotice(t('cookie.uploadSuccessInvalid'), true);
         }

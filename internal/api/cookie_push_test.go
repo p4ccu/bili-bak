@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/p4ccu/bili-bak/internal/config"
+	"github.com/p4ccu/bili-bak/internal/queue"
+	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
 type stubCookieChecker struct {
@@ -320,6 +323,113 @@ func TestCookiePushEndpointFlow(t *testing.T) {
 	}
 	if got := env.queryInt(`SELECT COUNT(*) FROM go_jobs WHERE job_type = 'update_fav_list'`); got != 1 {
 		t.Fatalf("无效 Cookie 不应入队: %d", got)
+	}
+}
+
+// TestCookieStatusDistinguishesFormatAndSuspended 验证 Cookie 格式内容检查与登录态校验分离：
+// 风控暂停时返回 format_valid=true/cookie_count>0/suspended=true 且不调用 B 站校验；
+// 恢复后正常返回 logged 结果；真正无效时带 reason。
+func TestCookieStatusDistinguishesFormatAndSuspended(t *testing.T) {
+	ctx := context.Background()
+	env := newSysTestEnv(t, nil)
+	checker := &stubCookieChecker{ok: true}
+	now := time.Now()
+	handler := NewSystemToolsHandler(SystemToolsDeps{
+		DB: env.db, Config: env.cfg, Logger: env.logger, CookieChecker: checker,
+		Now: func() time.Time { return now },
+	})
+	router := chi.NewRouter()
+	handler.Register(router)
+	do := func(method, target, contentType, body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(method, target, strings.NewReader(body))
+		if contentType != "" {
+			req.Header.Set("Content-Type", contentType)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+	const cookieText = "# Netscape HTTP Cookie File\n" +
+		".bilibili.com\tTRUE\t/\tFALSE\t0\tSESSDATA\tsess-status\n" +
+		".bilibili.com\tTRUE\t/\tFALSE\t0\tbili_jct\tjct-status\n" +
+		".bilibili.com\tTRUE\t/\tFALSE\t0\tDedeUserID\t10002\n"
+	if err := storage.NewSettingsRepo(env.db).UpsertPartial(ctx, map[string]any{"cookies_content": cookieText}); err != nil {
+		t.Fatal(err)
+	}
+	cache := queue.NewCacheStore(env.db)
+	until := now.Add(2 * time.Hour).Truncate(time.Second)
+	if err := cache.SetString(ctx, queue.CacheKeyBilibiliSuspend, strconv.FormatInt(until.Unix(), 10), 2*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+
+	// 风控暂停：格式有效+内容完整，但未发起登录校验
+	rec := do(http.MethodGet, "/api/cookie/status", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("suspended status = %d %s", rec.Code, rec.Body.String())
+	}
+	var status map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &status); err != nil {
+		t.Fatal(err)
+	}
+	if status["format_valid"] != true || status["has_sessdata"] != true || status["suspended"] != true ||
+		status["logged"] != false || status["cookie_count"] != float64(3) {
+		t.Fatalf("suspended status = %v", status)
+	}
+	if got, _ := status["suspend_until"].(string); got == "" {
+		t.Fatalf("suspended status 缺少 suspend_until: %v", status)
+	}
+	if checker.calls != 0 {
+		t.Fatalf("风控暂停期间不应调用 B 站 CheckCookie: calls=%d", checker.calls)
+	}
+	// 暂停期间推送新内容：保存成功、格式有效，但 suspended=true 且不入队收藏夹同步
+	const secret = "status-push-secret-0123456789"
+	if err := os.WriteFile(env.cfg.CookiePushKeyFile, []byte(secret+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newCookieText := strings.Replace(cookieText, "sess-status", "sess-status-new", 1)
+	body, _ := makeCookiePushBody(t, secret, newCookieText, now.Unix())
+	rec = do(http.MethodPost, "/api/cookie/push", "application/json", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("suspended push = %d %s", rec.Code, rec.Body.String())
+	}
+	var push map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &push); err != nil {
+		t.Fatal(err)
+	}
+	if push["success"] != true || push["valid"] != false || push["format_valid"] != true ||
+		push["cookie_count"] != float64(3) || push["suspended"] != true {
+		t.Fatalf("suspended push = %v", push)
+	}
+	if got := env.queryInt(`SELECT COUNT(*) FROM go_jobs WHERE job_type = 'update_fav_list'`); got != 0 {
+		t.Fatalf("风控暂停期间有效 Cookie 不应入队收藏夹同步: %d", got)
+	}
+	if checker.calls != 0 {
+		t.Fatalf("风控暂停推送不应调用 B 站校验: calls=%d", checker.calls)
+	}
+
+	// 解除暂停：真正发起校验并返回登录有效
+	if err := cache.Delete(ctx, queue.CacheKeyBilibiliSuspend); err != nil {
+		t.Fatal(err)
+	}
+	rec = do(http.MethodGet, "/api/cookie/status", "", "")
+	status = map[string]any{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &status)
+	if status["format_valid"] != true || status["suspended"] != false || status["logged"] != true {
+		t.Fatalf("recovered status = %v", status)
+	}
+	if checker.calls != 1 {
+		t.Fatalf("恢复后应调用一次 CheckCookie: calls=%d", checker.calls)
+	}
+	// 登录态真正无效：format_valid 仍为 true，并给出 reason
+	checker.ok = false
+	rec = do(http.MethodGet, "/api/cookie/status", "", "")
+	status = map[string]any{}
+	_ = json.Unmarshal(rec.Body.Bytes(), &status)
+	if status["format_valid"] != true || status["logged"] != false || status["suspended"] != false {
+		t.Fatalf("invalid login status = %v", status)
+	}
+	if reason, _ := status["reason"].(string); !strings.Contains(reason, "未登录") {
+		t.Fatalf("invalid login reason = %q", reason)
 	}
 }
 

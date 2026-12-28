@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/p4ccu/bili-bak/internal/bilibili"
 	"github.com/p4ccu/bili-bak/internal/logger"
 	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/storage"
@@ -419,15 +420,93 @@ func (s *SystemService) TestMailConnection(ctx context.Context) error {
 	return s.mailTester.SendNow(ctx, "mybili 邮件推送测试", body, "")
 }
 
-// CheckCookieValid 解析 Netscape Cookie 并请求 B 站 nav 的 data.isLogin 判断有效。
-func (s *SystemService) CheckCookieValid(ctx context.Context, content string) bool {
+// CookieValidationResult 区分“格式/内容检查”与“B 站登录态校验”，
+// 并显式标记因 412 风控暂停而未能发起校验的情况（旧字段 logged 保持兼容）。
+type CookieValidationResult struct {
+	FormatValid  bool   `json:"format_valid"`
+	CookieCount  int    `json:"cookie_count"`
+	HasSESSDATA  bool   `json:"has_sessdata"`
+	Logged       bool   `json:"logged"`
+	Suspended    bool   `json:"suspended"`
+	SuspendUntil string `json:"suspend_until,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+}
+
+// CookieSuspendUntil 读取持久化 `bilibili:suspend` 缓存，返回仍在生效的暂停截止时间。
+func (s *SystemService) CookieSuspendUntil(ctx context.Context) (time.Time, bool) {
+	if s == nil || s.db == nil {
+		return time.Time{}, false
+	}
+	cache := queue.NewCacheStore(s.db)
+	raw, ok, err := cache.Get(ctx, queue.CacheKeyBilibiliSuspend)
+	if err != nil || !ok {
+		return time.Time{}, false
+	}
+	ts, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	if err != nil {
+		return time.Time{}, false
+	}
+	now := time.Now()
+	if s.now != nil {
+		now = s.now()
+	}
+	until := time.Unix(ts, 0)
+	if until.After(now) {
+		return until, true
+	}
+	return time.Time{}, false
+}
+
+func formatCookieSuspendUntil(until time.Time) string {
+	if until.IsZero() {
+		return ""
+	}
+	return until.In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
+}
+
+// ValidateCookieContent 先做 Netscape 格式/必需 Cookie 检查，再在未处于风控暂停时
+// 请求 B 站 nav 校验登录态。风控暂停期间不发起上游请求，避免 412 雪崩。
+func (s *SystemService) ValidateCookieContent(ctx context.Context, content string) CookieValidationResult {
+	var res CookieValidationResult
 	cookies, err := storage.ParseCookiesNetscape(content)
 	if err != nil || len(cookies) == 0 {
-		return false
+		res.Reason = "Cookie 格式无效（需要 Netscape 7 列 Tab 格式）"
+		return res
+	}
+	res.FormatValid = true
+	res.CookieCount = len(cookies)
+	if v, ok := storage.FindCookie(cookies, "SESSDATA"); ok && strings.TrimSpace(v) != "" {
+		res.HasSESSDATA = true
+	}
+	if !res.HasSESSDATA {
+		res.Reason = "Cookie 内容不完整：缺少 SESSDATA"
+		return res
+	}
+	if until, suspended := s.CookieSuspendUntil(ctx); suspended {
+		res.Suspended = true
+		res.SuspendUntil = formatCookieSuspendUntil(until)
+		res.Reason = "B 站风控暂停中，暂未发起登录校验"
+		return res
 	}
 	if s.cookieChecker != nil {
 		ok, err := s.cookieChecker.CheckCookie(ctx)
-		return err == nil && ok
+		if err != nil {
+			if bilibili.IsRiskControl(err) || bilibili.IsCircuitOpen(err) {
+				res.Suspended = true
+				if until, suspended := s.CookieSuspendUntil(ctx); suspended {
+					res.SuspendUntil = formatCookieSuspendUntil(until)
+				}
+				res.Reason = "B 站风控暂停中，暂未发起登录校验"
+				return res
+			}
+			res.Reason = "登录校验请求失败"
+			return res
+		}
+		res.Logged = ok
+		if !ok {
+			res.Reason = "B 站返回未登录或 Cookie 已过期"
+		}
+		return res
 	}
 	pairs := make([]string, 0, len(cookies))
 	for _, c := range cookies {
@@ -435,7 +514,8 @@ func (s *SystemService) CheckCookieValid(ctx context.Context, content string) bo
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://api.bilibili.com/x/web-interface/nav", nil)
 	if err != nil {
-		return false
+		res.Reason = "登录校验请求构造失败"
+		return res
 	}
 	req.Header.Set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36")
 	req.Header.Set("Referer", "https://space.bilibili.com/")
@@ -449,7 +529,8 @@ func (s *SystemService) CheckCookieValid(ctx context.Context, content string) bo
 	req = req.WithContext(callCtx)
 	resp, err := client.Do(req)
 	if err != nil {
-		return false
+		res.Reason = "登录校验请求失败"
+		return res
 	}
 	defer resp.Body.Close()
 	var payload struct {
@@ -459,7 +540,17 @@ func (s *SystemService) CheckCookieValid(ctx context.Context, content string) bo
 		} `json:"data"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return false
+		res.Reason = "登录校验响应解析失败"
+		return res
 	}
-	return payload.Data.IsLogin
+	res.Logged = payload.Code == 0 && payload.Data.IsLogin
+	if !res.Logged {
+		res.Reason = "B 站返回未登录或 Cookie 已过期"
+	}
+	return res
+}
+
+// CheckCookieValid 兼容旧调用方：返回登录校验是否有效（风控暂停/格式无效均为 false）。
+func (s *SystemService) CheckCookieValid(ctx context.Context, content string) bool {
+	return s.ValidateCookieContent(ctx, content).Logged
 }
