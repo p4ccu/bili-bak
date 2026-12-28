@@ -49,8 +49,8 @@ $mid = $dedeUserID->getValue();
   - `API_HOST = https://api.bilibili.com`
   - `APP_API_HOST = https://app.biliapi.com`
   - `WEB_HOST = https://www.bilibili.com`
-  - `APP_KEY = 1d8b6e7d45233436`
-  - `APP_SECRET = 560c52ccd288fed045859ed18bffd973`
+  - `APP_KEY = <BILIBILI_APP_KEY>`（第三方客户端协议常量，不在文档中记录明文）
+  - `APP_SECRET = <BILIBILI_APP_SECRET>`
 
 各方法覆盖请求头的情况：
 - 弹幕请求显式重复设置同一 UA 与 Referer（`DanmakuClient.php:62-68`）。

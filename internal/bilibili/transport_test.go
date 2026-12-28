@@ -19,7 +19,7 @@ func TestAppSignKnownVector(t *testing.T) {
 		"ts":    "1700000000",
 		"aid":   "123",
 	}
-	const wantQuery = "aid=123&appkey=1d8b6e7d45233436&order=pubdate&ps=20&ts=1700000000&vmid=42"
+	wantQuery := "aid=123&appkey=" + DefaultAppKey + "&order=pubdate&ps=20&ts=1700000000&vmid=42"
 	const wantSign = "e0d14c8fa0051b1f7d7b2c883b80f41e"
 	if got := AppSignedQuery(params, DefaultAppKey, DefaultAppSecret); got != wantQuery+"&sign="+wantSign {
 		t.Fatalf("AppSignedQuery=%q", got)
