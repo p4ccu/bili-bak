@@ -44,6 +44,19 @@ type SchedulerOptions struct {
 	TaskTimeout time.Duration
 }
 
+// 定时任务运行/最近执行状态（TaskState.LastStatus）。
+const (
+	TaskStatusIdle             = "idle"
+	TaskStatusRunning          = "running"
+	TaskStatusSuccess          = "success"
+	TaskStatusFailed           = "failed"
+	TaskStatusSkippedDisabled  = "skipped_disabled"
+	TaskStatusSkippedGate      = "skipped_gate"
+	TaskStatusSkippedGateError = "skipped_gate_error"
+	TaskStatusSkippedOverlap   = "skipped_overlap"
+	TaskStatusSkippedNoHandler = "skipped_no_handler"
+)
+
 // TaskState 是任务当前状态快照（诊断/测试/运维展示）。
 type TaskState struct {
 	Key                string
@@ -57,6 +70,27 @@ type TaskState struct {
 	GateSetting        string
 	Running            bool
 	NextRun            time.Time
+	StartedAt          time.Time
+	LastStatus         string
+	LastMessage        string
+	LastRunAt          time.Time
+	LastFinishedAt     time.Time
+	LastDuration       time.Duration
+	RunCount           int64
+	SuccessCount       int64
+	FailureCount       int64
+}
+
+type taskRuntimeState struct {
+	startedAt      time.Time
+	lastStatus     string
+	lastMessage    string
+	lastRunAt      time.Time
+	lastFinishedAt time.Time
+	lastDuration   time.Duration
+	runCount       int64
+	successCount   int64
+	failureCount   int64
 }
 
 // Scheduler 是 18 项动态 scheduled_tasks 调度器（robfig/cron/v3，时区锁定 Asia/Shanghai）。
@@ -83,6 +117,7 @@ type Scheduler struct {
 	configs  map[string]TaskConfig
 	handlers map[string]TaskFunc
 	running  map[string]bool
+	runtime  map[string]*taskRuntimeState
 
 	started  bool
 	stopped  bool
@@ -120,6 +155,7 @@ func NewScheduler(opts SchedulerOptions) (*Scheduler, error) {
 		configs:      make(map[string]TaskConfig),
 		handlers:     make(map[string]TaskFunc),
 		running:      make(map[string]bool),
+		runtime:      make(map[string]*taskRuntimeState),
 		stopCh:       make(chan struct{}),
 	}
 	if s.now == nil {
@@ -361,6 +397,7 @@ func (s *Scheduler) runTask(ctx context.Context, taskKey string) (bool, error) {
 
 	// 双重闸门之一：enabled=false 直接跳过（即使 cron 命中）。
 	if !cfg.Enabled {
+		s.recordSkip(taskKey, TaskStatusSkippedDisabled, "任务已禁用")
 		s.logDebug("queue: 定时任务已禁用，跳过本次调度", "task", taskKey)
 		return false, nil
 	}
@@ -368,11 +405,13 @@ func (s *Scheduler) runTask(ctx context.Context, taskKey string) (bool, error) {
 	if cfg.GateSetting != "" {
 		on, err := s.gateEnabled(ctx, cfg.GateSetting)
 		if err != nil {
+			s.recordSkip(taskKey, TaskStatusSkippedGateError, fmt.Sprintf("读取任务开关 %s 失败: %v", cfg.GateSetting, err))
 			s.logWarn("queue: 读取任务闸门配置失败，跳过本次调度",
 				"task", taskKey, "setting", string(cfg.GateSetting), "error", err)
 			return false, nil
 		}
 		if !on {
+			s.recordSkip(taskKey, TaskStatusSkippedGate, fmt.Sprintf("运行时开关 %s 未开启", cfg.GateSetting))
 			s.logDebug("queue: 任务闸门未开启，跳过本次调度",
 				"task", taskKey, "setting", string(cfg.GateSetting))
 			return false, nil
@@ -385,6 +424,12 @@ func (s *Scheduler) runTask(ctx context.Context, taskKey string) (bool, error) {
 			return false, err
 		}
 		if !acquired {
+			s.mu.RLock()
+			localRunning := s.running[taskKey]
+			s.mu.RUnlock()
+			if !localRunning {
+				s.recordSkip(taskKey, TaskStatusSkippedOverlap, "上次执行尚未结束")
+			}
 			s.logInfo("queue: 定时任务上次执行尚未结束，跳过本次调度", "task", taskKey)
 			return false, nil
 		}
@@ -395,12 +440,12 @@ func (s *Scheduler) runTask(ctx context.Context, taskKey string) (bool, error) {
 	fn, hasHandler := s.handlers[taskKey]
 	s.mu.RUnlock()
 	if !hasHandler {
+		s.recordSkip(taskKey, TaskStatusSkippedNoHandler, "执行器未注册")
 		s.logWarn("queue: 定时任务执行器未注册，跳过本次调度", "task", taskKey)
 		return false, nil
 	}
 
-	s.setRunning(taskKey, true)
-	defer s.setRunning(taskKey, false)
+	s.startRun(taskKey)
 
 	runCtx := ctx
 	if s.taskTimeout > 0 {
@@ -408,9 +453,11 @@ func (s *Scheduler) runTask(ctx context.Context, taskKey string) (bool, error) {
 		runCtx, cancel = context.WithTimeout(ctx, s.taskTimeout)
 		defer cancel()
 	}
-	if err := invokeTask(runCtx, fn, def); err != nil {
-		s.logError("queue: 定时任务执行失败", "task", taskKey, "error", err)
-		return true, err
+	runErr := invokeTask(runCtx, fn, def)
+	s.finishRun(taskKey, runErr)
+	if runErr != nil {
+		s.logError("queue: 定时任务执行失败", "task", taskKey, "error", runErr)
+		return true, runErr
 	}
 	return true, nil
 }
@@ -443,13 +490,56 @@ func (s *Scheduler) gateEnabled(ctx context.Context, key storage.SettingKey) (bo
 	return value == "on", nil
 }
 
-func (s *Scheduler) setRunning(taskKey string, running bool) {
-	s.mu.Lock()
-	if running {
-		s.running[taskKey] = true
-	} else {
-		delete(s.running, taskKey)
+func (s *Scheduler) runtimeStateLocked(taskKey string) *taskRuntimeState {
+	rt := s.runtime[taskKey]
+	if rt == nil {
+		rt = &taskRuntimeState{}
+		s.runtime[taskKey] = rt
 	}
+	return rt
+}
+
+func (s *Scheduler) startRun(taskKey string) {
+	now := s.now()
+	s.mu.Lock()
+	s.running[taskKey] = true
+	rt := s.runtimeStateLocked(taskKey)
+	rt.startedAt = now
+	rt.lastStatus = TaskStatusRunning
+	rt.lastMessage = ""
+	rt.lastRunAt = now
+	rt.runCount++
+	s.mu.Unlock()
+}
+
+func (s *Scheduler) finishRun(taskKey string, runErr error) {
+	now := s.now()
+	s.mu.Lock()
+	delete(s.running, taskKey)
+	rt := s.runtimeStateLocked(taskKey)
+	rt.lastFinishedAt = now
+	if !rt.startedAt.IsZero() {
+		rt.lastDuration = now.Sub(rt.startedAt)
+	}
+	if runErr != nil {
+		rt.lastStatus = TaskStatusFailed
+		rt.lastMessage = runErr.Error()
+		rt.failureCount++
+	} else {
+		rt.lastStatus = TaskStatusSuccess
+		rt.lastMessage = ""
+		rt.successCount++
+	}
+	s.mu.Unlock()
+}
+
+func (s *Scheduler) recordSkip(taskKey, status, message string) {
+	now := s.now()
+	s.mu.Lock()
+	rt := s.runtimeStateLocked(taskKey)
+	rt.lastStatus = status
+	rt.lastMessage = message
+	rt.lastFinishedAt = now
 	s.mu.Unlock()
 }
 
@@ -482,6 +572,21 @@ func (s *Scheduler) Snapshot() []TaskState {
 			WithoutOverlapping: cfg.WithoutOverlapping,
 			GateSetting:        string(cfg.GateSetting),
 			Running:            s.running[def.Key],
+			LastStatus:         TaskStatusIdle,
+		}
+		if rt := s.runtime[def.Key]; rt != nil {
+			state.StartedAt = rt.startedAt
+			state.LastStatus = rt.lastStatus
+			if state.LastStatus == "" {
+				state.LastStatus = TaskStatusIdle
+			}
+			state.LastMessage = rt.lastMessage
+			state.LastRunAt = rt.lastRunAt
+			state.LastFinishedAt = rt.lastFinishedAt
+			state.LastDuration = rt.lastDuration
+			state.RunCount = rt.runCount
+			state.SuccessCount = rt.successCount
+			state.FailureCount = rt.failureCount
 		}
 		if id, hasEntry := s.entries[def.Key]; hasEntry {
 			if entry := s.cron.Entry(id); !entry.Next.IsZero() {

@@ -580,3 +580,21 @@
 
 - `app:scan-cover-image --target=video`：为既有缺本地封面的视频补派发封面下载（新同步也会自动补齐）。
 - `app:update-video-stats`：为既有 `view=0` 的失效统计重新拉取播放量（新数据不再被同步清零）。
+
+# 追加：Cookie 同步配置迁入会话页 + 定时任务进度（2026-12-28）
+
+## 改动
+
+- 设置页删除 `cookieSync` 分组、模板块及密钥状态/保存/轮换逻辑；会话页自动同步卡片接管完整配置项（状态、当前密钥显隐/复制、随机生成、自定义保存、推送地址、安装脚本、步骤与安全说明）。
+- 调度器新增内存运行态：`StartedAt/LastStatus/LastMessage/LastRunAt/LastFinishedAt/LastDuration/RunCount/SuccessCount/FailureCount`，覆盖 running/success/failed/skipped_disabled/skipped_gate/skipped_gate_error/skipped_overlap/skipped_no_handler。
+- 新增 `GET /api/system/scheduled-tasks/progress`（API 路由 50→51），返回 18 项任务的配置、当前运行进度/耗时、下次执行时间与最近执行结果；新增 `ScheduledTasksProgressView.vue` 与 `/scheduled-tasks` 路由，进度页新增「定时任务进度」入口。
+
+## 验证结果
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| Go 静态/构建/全量测试 | `gofmt -l internal cmd`、`go vet ./...`、`go build ./...`、`go test ./... -count=1` | 通过（12 包 ok） |
+| Go race | `CGO_ENABLED=1 go test -race ./internal/queue ./internal/api ./internal/jobs ./internal/service -count=1` | 通过（见最终执行） |
+| 前端 | `cd web && npm run typecheck && npm run build` | 通过 |
+| 浏览器实测 | 隔离样本库本地实例 Playwright：`/settings` 无 Cookie 同步分组；`/cookie` 自定义密钥保存后接口回读成功；`/progress` 点击「定时任务进度」进入 `/scheduled-tasks`，渲染 18 项任务并显示周期、cron、下次执行（倒计时）、当前状态/进度与最近结果 | 符合预期 |
+| 接口实测 | `GET /api/system/scheduled-tasks/progress` → 200，`scheduler_available=true`，summary `{total:18, enabled:18, running:0, failed_last:0}`，含 next_run/cron | 符合预期 |

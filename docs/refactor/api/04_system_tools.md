@@ -873,7 +873,7 @@
 
 ### 8.1 密钥与文件
 
-- `COOKIE_PUSH_KEY_FILE`（默认 `{主库同目录}/cookie-push-key.txt`，0600，原子写；可由设置页自定义/随机生成）。
+- `COOKIE_PUSH_KEY_FILE`（默认 `{主库同目录}/cookie-push-key.txt`，0600，原子写；可在会话页自定义/随机生成）。
 - 密钥仅存于文件，不写入 `settings` 表；`GET /api/settings` 仍只返回 22 个预设键。
 - 推送密钥与 `/api/cookie/upload` 使用的 `api-key.txt` 相互独立；前者用于 `POST /api/cookie/push` 的 AES-256-GCM 自认证，后者保持原 `/api/cookie*` API Key 门禁。
 
@@ -893,8 +893,8 @@
 - 服务端校验：版本/格式、时间戳与服务器时间差 ≤ 600 秒、AES-GCM 解密/完整性、明文与请求字段绑定、nonce 进程内防重放、Netscape 7 列格式且含 `SESSDATA`。
 - 成功响应：`{"success":true,"valid":bool,"unchanged":false}`（内容变化时校验登录并有效则入队 `update_fav_list`）；内容未变返回 `{"success":true,"unchanged":true}` 且不重复触发 B 站校验/入队。
 - 错误：未配置密钥 503；格式/时间戳/缺 SESSDATA 400；密钥错误或篡改 401；限流 429。
-- 前端：会话页（`CookieView.vue`）提供状态/拖拽上传/自动同步入口；设置页新增「Cookie 同步」分组（`SettingsView.vue`）配置自定义/随机密钥；油猴脚本静态托管于 `/userscript/bili-bak-cookie-sync.user.js`（`GM_cookie` 读取含 HttpOnly 的 Cookie，WebCrypto AES-GCM 加密，自动/菜单推送）。
-- 油猴权限引导：`SESSDATA` 为 HttpOnly Cookie，需在 Tampermonkey 设置 → 安全 →「允许脚本访问 Cookie」选择「所有 Cookie（包含 HttpOnly）」（不能选「除了 HttpOnly」）；脚本查询 Cookie 使用当前页面 URL 与已 `@match` 的 B 站主域根路径，避免 GM_cookie URL 校验报错；会话页/设置页/脚本报错均展示该引导。
+- 前端：会话页（`CookieView.vue`）集中提供状态/拖拽上传/自动同步入口与推送密钥配置（自定义/随机密钥、状态、推送地址）；设置页不再包含「Cookie 同步」分组；油猴脚本静态托管于 `/userscript/bili-bak-cookie-sync.user.js`（`GM_cookie` 读取含 HttpOnly 的 Cookie，WebCrypto AES-GCM 加密，自动/菜单推送）。
+- 油猴权限引导：`SESSDATA` 为 HttpOnly Cookie，需在 Tampermonkey 设置 → 安全 →「允许脚本访问 Cookie」选择「所有 Cookie（包含 HttpOnly）」（不能选「除了 HttpOnly」）；脚本查询 Cookie 使用当前页面 URL 与已 `@match` 的 B 站主域根路径，避免 GM_cookie URL 校验报错；会话页/脚本报错均展示该引导。
 - 版本同步：`web/public/userscript/bili-bak-cookie-sync.user.js` 源文件 `@version` 与 `.env` 的 `VERSION` 对齐；本地 `npm run build` 通过 Vite 插件按 `APP_VERSION`（或根 `.env` `VERSION`）重写 `dist` 中的 `@version`；Go 运行时 `web.NewSPAHandler(Options{Version: cfg.AppVersion})` 在响应脚本时再次按容器环境 `APP_VERSION` 重写，确保 Tampermonkey 能随镜像发版检测到新版本。
 - 油猴推送地址：配置项为完整推送 URL（如 `https://host/mybili/api/cookie/push`）；脚本发送时**以用户提交地址为准原样 POST**，不追加也不剥离 `/api/cookie/push`；保存时校验合法 http(s) URL。404 报错会显示实际 `pushUrl` 并提示确认地址完整及服务端版本。
 - Cookie 校验反馈（`/api/cookie/status`、`/api/cookie/upload`、`/api/cookie/push`）：保留原 `logged`/`valid` 字段，同时新增 `format_valid`、`cookie_count`、`has_sessdata`、`suspended`、`suspend_until`、`reason`。先做 Netscape 7 列格式与 `SESSDATA` 检查（格式/内容正确即 `format_valid=true`、`has_sessdata=true`）；若 `bilibili:suspend` 生效则返回 `suspended=true`、`suspend_until` 并不向 B 站发起校验（`valid/logged=false` 仅表示未校验/未登录，不是格式错误）。会话页分开展示“内容检查/登录状态”，油猴脚本通知也会说明“格式有效、已保存；B 站风控暂停中暂未校验”。
@@ -907,3 +907,11 @@
 - 数据源：主库 `go_jobs`（按分类映射 `download_danmaku` / `download_comments` / `download_cover_image` / `transcode_video`），`ORDER BY CASE status running→pending→其它 END, id DESC`。
 - 响应：`{list:[{id,job_type,category,status,attempts,max_attempts,error_msg,run_at,created_at,updated_at,video_id,video_part_id,video_title,video_bvid,video_cover,part_title,target}], total, stat:{pending,running,done,failed,cancelled}}`；`list` 恒为非 null 数组。
 - 摘要解析：`video_id` 直接关联 `videos`；`video_part_id` 关联 `video_parts` 后回填视频；封面任务 `model_type=video` 时 `model_id` 作为视频 ID，其余（upper/favorite/subscription）输出 `target` 文案。
+
+### 9.1 Go 扩展：定时任务运行态进度（`GET /api/system/scheduled-tasks/progress`）
+
+> 该接口为 Go 重构新增（既有 `/api/system/scheduled-tasks` 仅返回配置）；供进度页「定时任务进度」展示 18 项任务的执行情况。路由总数 50→51。
+
+- 数据源：`SystemService.GetScheduledTasks` 配置 + `*queue.Scheduler.Snapshot()` 运行态快照（未注入调度器时 `scheduler_available=false`，仅返回配置与兜底 Cron）。
+- 每条任务字段：`key/name/description/enabled/frequency/time/cron/without_overlapping/gate_setting`；当前态 `current_status`（`idle|running|disabled`）、`running`、`started_at`、`elapsed_ms`；排期 `next_run`（本地时间 `YYYY-MM-DD HH:MM:SS`）、`next_run_in_seconds`；最近执行 `last_status`（`idle|success|failed|skipped_disabled|skipped_gate|skipped_gate_error|skipped_overlap|skipped_no_handler`）、`last_message`、`last_run_at`、`last_finished_at`、`last_duration_ms`、`run_count/success_count/failure_count`。
+- 顶层响应：`{now, timezone, scheduler_available, summary:{total,enabled,running,failed_last}, tasks:[...]}`，`tasks` 恒为 18 项非 null 数组。

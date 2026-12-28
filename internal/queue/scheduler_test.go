@@ -3,6 +3,7 @@ package queue
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -195,6 +196,10 @@ func TestSchedulerRunTaskGatesOverlapAndErrors(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("等待任务开始超时")
 	}
+	if runningState, ok := snapshotByKey(sched.Snapshot(), "download_queue"); !ok ||
+		!runningState.Running || runningState.LastStatus != TaskStatusRunning || runningState.StartedAt.IsZero() {
+		t.Errorf("running snapshot = %+v", runningState)
+	}
 	if executed, err := sched.RunTask(ctx, "download_queue"); err != nil || executed {
 		t.Errorf("重入 RunTask = (%v,%v), want (false,nil)（withoutOverlapping）", executed, err)
 	}
@@ -317,6 +322,77 @@ func TestSchedulerPollingFallbackReloadsSettings(t *testing.T) {
 		st, ok := snapshotByKey(sched.Snapshot(), "cover_scan")
 		return ok && !st.Enabled && st.Cron == "*/30 * * * *"
 	}, "轮询兜底应自动重载 scheduled_tasks")
+}
+
+func TestSchedulerSnapshotRuntimeStatus(t *testing.T) {
+	env := newQueueEnv(t)
+	ctx := context.Background()
+	sched := newTestScheduler(t, env, -1)
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("Reload 失败: %v", err)
+	}
+
+	// 1) 成功执行记录状态、次数与耗时。
+	sched.Handle("update_fav", func(ctx context.Context, task TaskDef) error { return nil })
+	if executed, err := sched.RunTask(ctx, "update_fav"); err != nil || !executed {
+		t.Fatalf("RunTask(update_fav) = (%v,%v)", executed, err)
+	}
+	st, _ := snapshotByKey(sched.Snapshot(), "update_fav")
+	if st.Running || st.LastStatus != TaskStatusSuccess || st.RunCount != 1 || st.SuccessCount != 1 || st.FailureCount != 0 {
+		t.Errorf("success snapshot = %+v", st)
+	}
+	if st.LastRunAt.IsZero() || st.LastFinishedAt.IsZero() || st.LastDuration < 0 {
+		t.Errorf("success timing = %+v", st)
+	}
+
+	// 2) 闸门关闭 → skipped_gate（保留上次运行计数，记录跳过原因）。
+	env.setSetting(t, storage.SettingFavoriteSyncEnabled, "off")
+	if executed, err := sched.RunTask(ctx, "update_fav"); err != nil || executed {
+		t.Fatalf("gate off RunTask = (%v,%v), want (false,nil)", executed, err)
+	}
+	st, _ = snapshotByKey(sched.Snapshot(), "update_fav")
+	if st.LastStatus != TaskStatusSkippedGate || !strings.Contains(st.LastMessage, string(storage.SettingFavoriteSyncEnabled)) {
+		t.Errorf("skipped gate snapshot = %+v", st)
+	}
+	if st.RunCount != 1 || st.SuccessCount != 1 {
+		t.Errorf("skipped gate counts = %+v", st)
+	}
+
+	// 3) 处理器失败 → failed + 错误信息。
+	sched.Handle("comments_download", func(ctx context.Context, task TaskDef) error {
+		return errors.New("boom")
+	})
+	if executed, err := sched.RunTask(ctx, "comments_download"); !executed || err == nil {
+		t.Fatalf("failing RunTask = (%v,%v)", executed, err)
+	}
+	st, _ = snapshotByKey(sched.Snapshot(), "comments_download")
+	if st.LastStatus != TaskStatusFailed || !strings.Contains(st.LastMessage, "boom") || st.FailureCount != 1 {
+		t.Errorf("failed snapshot = %+v", st)
+	}
+
+	// 4) 禁用任务 → skipped_disabled。
+	env.setSetting(t, storage.SettingScheduledTasks, map[string]any{
+		"download_queue": map[string]any{"enabled": false},
+	})
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("Reload 失败: %v", err)
+	}
+	if executed, err := sched.RunTask(ctx, "download_queue"); err != nil || executed {
+		t.Fatalf("disabled RunTask = (%v,%v), want (false,nil)", executed, err)
+	}
+	st, _ = snapshotByKey(sched.Snapshot(), "download_queue")
+	if st.LastStatus != TaskStatusSkippedDisabled || st.LastMessage != "任务已禁用" {
+		t.Errorf("disabled snapshot = %+v", st)
+	}
+
+	// 5) 未注册执行器 → skipped_no_handler。
+	if executed, err := sched.RunTask(ctx, "freeze_fix"); err != nil || executed {
+		t.Fatalf("missing handler RunTask = (%v,%v), want (false,nil)", executed, err)
+	}
+	st, _ = snapshotByKey(sched.Snapshot(), "freeze_fix")
+	if st.LastStatus != TaskStatusSkippedNoHandler || st.LastMessage != "执行器未注册" {
+		t.Errorf("no-handler snapshot = %+v", st)
+	}
 }
 
 func TestNewSchedulerValidation(t *testing.T) {

@@ -163,6 +163,7 @@ func (h *SystemToolsHandler) Register(r chi.Router) {
 	r.Post("/api/settings/test-telegram", h.testTelegram)
 	r.Post("/api/settings/test-mail", h.testMail)
 	r.Get("/api/system/scheduled-tasks", h.scheduledTasks)
+	r.Get("/api/system/scheduled-tasks/progress", h.scheduledTasksProgress)
 	r.Get("/api/system/info", h.systemInfo)
 	r.Get("/api/system/logs", h.logs)
 	r.Post("/api/system/logs/clear", h.clearLogs)

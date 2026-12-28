@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,6 +15,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/service"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
@@ -99,6 +101,131 @@ func TestScheduledTasksEndpoint(t *testing.T) {
 	}
 	if !found {
 		t.Error("缺少 comments_download 任务")
+	}
+}
+
+type fakeScheduledSnapshotScheduler struct {
+	states []queue.TaskState
+}
+
+func (f *fakeScheduledSnapshotScheduler) Reload(context.Context) error { return nil }
+func (f *fakeScheduledSnapshotScheduler) Snapshot() []queue.TaskState  { return f.states }
+
+func TestScheduledTasksProgressEndpoint(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	rec := env.request(http.MethodGet, "/api/system/scheduled-tasks/progress", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("scheduled-tasks/progress = %d %s", rec.Code, rec.Body)
+	}
+	body := rec.JSON(t)
+	if body["scheduler_available"] != false {
+		t.Errorf("scheduler_available = %v, want false（测试路由未注入 scheduler）", body["scheduler_available"])
+	}
+	tasks, _ := body["tasks"].([]any)
+	if len(tasks) != 18 {
+		t.Fatalf("tasks = %d, want 18", len(tasks))
+	}
+	summary, _ := body["summary"].(map[string]any)
+	if summary["total"].(float64) != 18 {
+		t.Errorf("summary = %v", summary)
+	}
+	found := false
+	for _, raw := range tasks {
+		m, _ := raw.(map[string]any)
+		if m["key"] == "comments_download" {
+			found = true
+			if m["cron"] != "0 3 * * *" {
+				t.Errorf("comments_download cron = %v, want 0 3 * * *", m["cron"])
+			}
+			if m["last_status"] != queue.TaskStatusIdle || m["current_status"] != queue.TaskStatusIdle {
+				t.Errorf("comments_download status = %v/%v", m["current_status"], m["last_status"])
+			}
+		}
+	}
+	if !found {
+		t.Error("缺少 comments_download 任务")
+	}
+
+	fixedNow := time.Date(2026, 12, 28, 20, 0, 0, 0, storage.DefaultLocation())
+	fake := &fakeScheduledSnapshotScheduler{states: []queue.TaskState{
+		{
+			Key: "update_fav", Name: "收藏夹同步", Description: "desc", Enabled: true,
+			Frequency: "everyTenMinutes", Time: "", Cron: "*/10 * * * *",
+			WithoutOverlapping: true, GateSetting: "favorite_sync_enabled",
+			Running: true, NextRun: fixedNow.Add(5 * time.Minute),
+			StartedAt: fixedNow.Add(-30 * time.Second), LastStatus: queue.TaskStatusRunning,
+			LastRunAt: fixedNow.Add(-30 * time.Second), LastDuration: 2 * time.Second,
+			RunCount: 4, SuccessCount: 3, FailureCount: 1,
+		},
+		{
+			Key: "cover_scan", Name: "封面扫描", Enabled: true,
+			Frequency: "hourly", Cron: "0 * * * *", LastStatus: queue.TaskStatusFailed,
+			LastMessage: "boom", LastFinishedAt: fixedNow.Add(-time.Minute),
+			LastDuration: 1500 * time.Millisecond, RunCount: 2, SuccessCount: 1, FailureCount: 1,
+		},
+	}}
+	sys := service.NewSystemService(service.SystemServiceDeps{
+		DB: env.db, Config: env.cfg, Logger: env.logger, Now: func() time.Time { return fixedNow },
+	})
+	h := NewSystemToolsHandler(SystemToolsDeps{
+		DB: env.db, Config: env.cfg, Logger: env.logger, SystemService: sys,
+		Scheduler: fake, Now: func() time.Time { return fixedNow },
+	})
+	r := chi.NewRouter()
+	h.Register(r)
+	req := httptest.NewRequest(http.MethodGet, "/api/system/scheduled-tasks/progress", nil)
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("fake progress = %d %s", rr.Code, rr.Body.String())
+	}
+	var out struct {
+		Now                string `json:"now"`
+		Timezone           string `json:"timezone"`
+		SchedulerAvailable bool   `json:"scheduler_available"`
+		Summary            struct {
+			Total      int `json:"total"`
+			Enabled    int `json:"enabled"`
+			Running    int `json:"running"`
+			FailedLast int `json:"failed_last"`
+		} `json:"summary"`
+		Tasks []scheduledTaskProgressJSON `json:"tasks"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("解析响应失败: %v body=%s", err, rr.Body.String())
+	}
+	if !out.SchedulerAvailable || out.Now != "2026-12-28 20:00:00" || out.Timezone != "Asia/Shanghai" {
+		t.Errorf("meta = %+v", out)
+	}
+	if out.Summary.Total != 18 || out.Summary.Running != 1 || out.Summary.FailedLast != 1 || out.Summary.Enabled != 18 {
+		t.Errorf("summary = %+v", out.Summary)
+	}
+	var update, cover *scheduledTaskProgressJSON
+	for i := range out.Tasks {
+		switch out.Tasks[i].Key {
+		case "update_fav":
+			update = &out.Tasks[i]
+		case "cover_scan":
+			cover = &out.Tasks[i]
+		}
+	}
+	if update == nil || cover == nil {
+		t.Fatalf("缺少 update_fav/cover_scan: %s", rr.Body.String())
+	}
+	if !update.Running || update.CurrentStatus != "running" || update.ElapsedMs == nil || *update.ElapsedMs != 30000 {
+		t.Errorf("update_fav running = %+v", update)
+	}
+	if update.NextRun == nil || *update.NextRun != "2026-12-28 20:05:00" ||
+		update.NextRunInSeconds == nil || *update.NextRunInSeconds != 300 {
+		t.Errorf("update_fav next_run = %+v", update)
+	}
+	if update.StartedAt == nil || *update.StartedAt != "2026-12-28 19:59:30" ||
+		update.LastDurationMs != 2000 || update.RunCount != 4 || update.SuccessCount != 3 || update.FailureCount != 1 {
+		t.Errorf("update_fav runtime = %+v", update)
+	}
+	if cover.LastStatus != queue.TaskStatusFailed || cover.LastMessage != "boom" ||
+		cover.LastDurationMs != 1500 || cover.LastFinishedAt == nil || *cover.LastFinishedAt != "2026-12-28 19:59:00" {
+		t.Errorf("cover_scan failed = %+v", cover)
 	}
 }
 

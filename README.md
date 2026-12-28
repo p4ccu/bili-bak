@@ -82,7 +82,7 @@ docker compose up -d
 | `DANMAKU_PATH` | `${STORAGE_PUBLIC_PATH}/danmaku` | 否 | 弹幕 gzip 文件目录 |
 | `HUMAN_READABLE_DIR` | `${STORAGE_PUBLIC_PATH}/medias` | 否 | Emby 硬链接输出目录 |
 | `API_KEY_FILE` | 同目录 `api-key.txt` | 否 | 接口 API Key 文件（容器内 `/data/api-key.txt`） |
-| `COOKIE_PUSH_KEY_FILE` | 同目录 `cookie-push-key.txt` | 否 | Cookie 自动推送 AES-256-GCM 密钥文件（容器内 `/data/cookie-push-key.txt`，也可在设置页配置） |
+| `COOKIE_PUSH_KEY_FILE` | 同目录 `cookie-push-key.txt` | 否 | Cookie 自动推送 AES-256-GCM 密钥文件（容器内 `/data/cookie-push-key.txt`，也可在会话页配置） |
 | `LIBVA_DRIVER_NAME` | `iHD` | 否 | Intel QSV 驱动名（核显转码） |
 | `SSO_ENABLED` | `false` | 否 | 开启 Authentik OIDC 登录门禁 |
 | `SSO_ISSUER` | 空 | 否 | Authentik Provider issuer（末尾带 `/`） |

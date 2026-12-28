@@ -1,9 +1,3 @@
-export interface CookiePushKeyStatus {
-    configured: boolean;
-    key: string;
-    file: string;
-}
-
 /** Cookie 内容/格式与登录态校验结果（suspended=因 B 站风控暂停未能发起登录校验） */
 export interface CookieValidationResult {
     logged: boolean;
@@ -60,10 +54,4 @@ export const uploadCookieFile = async (file: File): Promise<CookieUploadResult> 
     form.append('file', file);
     const res = await fetch('/api/cookie/upload', { method: 'POST', body: form });
     return parseJSON(res, '上传 Cookie 失败');
-};
-
-/** 查询 Cookie 自动推送密钥（未配置时返回 configured=false） */
-export const getCookiePushKeyStatus = async (): Promise<CookiePushKeyStatus> => {
-    const res = await fetch('/api/settings/cookie-push-key', { headers: { Accept: 'application/json' } });
-    return parseJSON(res, '获取推送密钥状态失败');
 };

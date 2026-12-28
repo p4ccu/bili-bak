@@ -23,6 +23,10 @@
                     class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
                     下载队列
                 </RouterLink>
+                <RouterLink to="/scheduled-tasks"
+                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    {{ t('navigation.scheduledTasks') }}
+                </RouterLink>
             </div>
         </header>
 

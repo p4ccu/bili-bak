@@ -5,6 +5,7 @@ import About from '@/pages/About.vue';
 import FavlistView from './pages/FavlistView.vue';
 import VideoView from './pages/VideoView.vue';
 import ProgressView from './pages/ProgressView.vue';
+import ScheduledTasksProgressView from './pages/ScheduledTasksProgressView.vue';
 import CookieView from './pages/CookieView.vue';
 import SettingsView from './pages/SettingsView.vue';
 import SubscriptionView from './pages/Subscription.vue';
@@ -20,6 +21,7 @@ const routes = [
   { path: '/video/:id', component: VideoView, name:'video-id' },
   { path: '/about', component: About },
   { path: '/progress', component: ProgressView, name: 'progress', meta: { keepAlive: true } },
+  { path: '/scheduled-tasks', component: ScheduledTasksProgressView, name: 'scheduled-tasks-progress' },
   { path: '/videos', component: VideoManagement, name: 'video-management' },
   { path: '/download-queue', component: DownloadQueueView, name: 'download-queue' },
   { path: '/cookie', component: CookieView },

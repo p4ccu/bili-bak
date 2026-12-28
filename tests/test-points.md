@@ -225,3 +225,13 @@
 | 视频页操作栏 | 7 个操作同一行（横向可滚动兜底）、统一中性描边样式、删除红色语义、无 emoji | Playwright 1440px 截图；模板检查 |
 | 全站去 emoji | `web/src` 与油猴脚本 UI 字符串中无 emoji（B站抓取的标题/弹幕/评论内容原样保留） | Python emoji 正则扫描结果为 0 |
 
+
+## 2026-12-28 追加：Cookie 同步配置迁入会话页 + 定时任务进度页
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 设置页移除 Cookie 同步分组 | 设置页分组不含 Cookie 同步（`?tab=cookieSync` 不再生效），保存按钮条件不再依赖 cookieSync | Playwright 实测 `/settings` 分组仅 Features/Filters/Scheduled Tasks/Comments/Transcode/Notifications（英文环境），无 Cookie Sync 文案 |
+| 会话页接管密钥配置 | 会话页自动同步卡片包含推送状态、当前密钥（掩码/显隐/复制）、随机生成、自定义密钥保存、推送地址复制、安装脚本、步骤与安全说明 | 隔离样本实例 Playwright 输入自定义密钥并保存，`GET /api/settings/cookie-push-key` 返回 `configured=true,key=<REDACTED>`；截图确认布局 |
+| 定时任务运行态快照 | 调度器记录 running/startedAt/lastStatus/lastMessage/lastRunAt/lastFinishedAt/lastDuration/计数；成功、失败、禁用、闸门关闭、重复触发、无执行器路径均正确 | `internal/queue/scheduler_test.go`（`TestSchedulerSnapshotRuntimeStatus` + 并发快照断言） |
+| 定时任务进度接口 | `GET /api/system/scheduled-tasks/progress` 返回 18 项任务、summary（total/enabled/running/failed_last）、周期/cron/next_run/next_run_in_seconds、当前状态/耗时、最近结果/错误/耗时/计数；未注入 scheduler 时 `scheduler_available=false` 且仍返回 18 项与兜底 cron；路由总数 51 | `internal/api/system_tools_ops_test.go`（`TestScheduledTasksProgressEndpoint`）、`internal/api/router_routes_test.go` |
+| 进度页入口与定时任务进度页 | 进度页头部新增「定时任务进度」按钮；页面展示 18 项任务的执行状态、当前进度条/耗时、周期+时间+cron、下次执行（含倒计时）、最近执行、次数统计与错误信息；每 3 秒自动刷新 | `web/src/pages/ProgressView.vue`、`new ScheduledTasksProgressView.vue`、Playwright 实测点击进入 18 项任务页面并展示数据 |

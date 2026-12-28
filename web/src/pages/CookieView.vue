@@ -132,7 +132,7 @@
                         <input ref="fileInput" class="hidden" type="file" accept=".txt,text/plain" @change="onFileChange" />
                     </section>
                 </div>
-                <!-- 右列：自动同步 -->
+                <!-- 右列：自动同步（密钥配置 + 推送地址 + 油猴脚本） -->
                 <section class="bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
                     <div class="p-5 md:p-6 border-b border-gray-200">
                         <div class="flex items-start justify-between gap-3">
@@ -151,29 +151,70 @@
                         </div>
                     </div>
                     <div class="p-5 md:p-6 space-y-5 flex-1">
+                        <!-- 推送密钥配置（从设置页迁入） -->
+                        <div class="p-4 bg-gray-50 rounded-lg space-y-4">
+                            <div>
+                                <h3 class="text-sm font-semibold text-gray-800">{{ t('settings.cookieSync.statusLabel') }}</h3>
+                                <p class="text-xs text-gray-500 mt-1">
+                                    {{ configured === true ? t('settings.cookieSync.statusDescConfigured') : t('settings.cookieSync.statusDescUnconfigured') }}
+                                </p>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.cookieSync.currentKey') }}</label>
+                                <div class="flex items-center gap-2">
+                                    <input :value="displayedCookiePushKey()" readonly
+                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs md:text-sm font-mono text-gray-700" />
+                                    <button type="button" @click="cookiePushKeyMasked = !cookiePushKeyMasked" :disabled="!cookiePushKey"
+                                        class="flex-shrink-0 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-50">
+                                        {{ cookiePushKeyMasked ? t('settings.cookieSync.keyShow') : t('settings.cookieSync.keyHide') }}
+                                    </button>
+                                </div>
+                                <div class="flex flex-wrap gap-2 mt-2">
+                                    <button type="button" @click="copyCookiePushKey" :disabled="!cookiePushKey"
+                                        class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-50">
+                                        {{ t('settings.cookieSync.keyCopy') }}
+                                    </button>
+                                    <button type="button" @click="rotateCookiePushKeyHandler" :disabled="cookiePushKeyLoading"
+                                        class="rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs font-medium text-amber-600 transition hover:bg-amber-50 disabled:opacity-50">
+                                        {{ t('settings.cookieSync.keyRotate') }}
+                                    </button>
+                                </div>
+                            </div>
+                            <div>
+                                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.cookieSync.customKey') }}</label>
+                                <div class="flex flex-col sm:flex-row gap-2">
+                                    <input v-model="cookiePushKeyInput" type="password" autocomplete="new-password"
+                                        :placeholder="t('settings.cookieSync.customKeyPlaceholder')"
+                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm text-gray-700" />
+                                    <button type="button" @click="saveCookiePushKeyHandler" :disabled="cookiePushKeyLoading"
+                                        class="flex-shrink-0 rounded-lg border border-purple-200 bg-white px-4 py-2 text-sm font-medium text-purple-700 transition hover:bg-purple-50 disabled:opacity-50">
+                                        {{ cookiePushKeyLoading ? t('settings.cookieSync.saving') : t('settings.cookieSync.saveKey') }}
+                                    </button>
+                                </div>
+                                <p class="text-xs text-gray-400 mt-1">{{ t('settings.cookieSync.customKeyHint') }}</p>
+                            </div>
+                        </div>
+
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('cookie.endpointLabel') }}</label>
                             <div class="flex items-center gap-2">
                                 <input :value="endpoint" readonly
                                     class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-xs md:text-sm font-mono text-gray-700" />
-                                <button @click="copy(endpoint, t('cookie.endpointLabel'))"
+                                <button type="button" @click="copyCookiePushEndpoint"
                                     class="flex-shrink-0 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition">
-                                    {{ t('cookie.copy') }}
+                                    {{ t('settings.cookieSync.copy') }}
                                 </button>
                             </div>
-                            <p class="text-xs text-gray-400 mt-1 leading-relaxed">{{ t('cookie.endpointHint') }}</p>
+                            <p class="text-xs text-gray-400 mt-1 leading-relaxed">{{ t('settings.cookieSync.endpointHint') }}</p>
                         </div>
+
                         <div class="p-4 bg-gray-50 rounded-lg space-y-3">
                             <div class="text-sm text-gray-700">
                                 {{ configured === true ? t('cookie.keyHintConfigured') : t('cookie.keyHintNotConfigured') }}
                             </div>
                             <div class="flex flex-wrap gap-2">
-                                <router-link :to="{ path: '/settings', query: { tab: 'cookieSync' } }"
-                                    class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-5 rounded-lg hover:from-purple-600 hover:to-pink-600 transition text-sm font-medium shadow">
-                                    {{ t('cookie.configureKey') }}
-                                </router-link>
                                 <a :href="userscriptUrl"
-                                    class="inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-lg border border-purple-200 text-purple-700 bg-white hover:bg-purple-50 transition text-sm font-medium">
+                                    class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-5 rounded-lg hover:from-purple-600 hover:to-pink-600 transition text-sm font-medium shadow">
                                     {{ t('cookie.installScript') }}
                                 </a>
                             </div>
@@ -201,7 +242,8 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { withBase } from '@/lib/url';
-import { getCookieExist, getCookiePushKeyStatus, getCookieStatus, uploadCookieFile } from '@/api/cookie';
+import { getCookieExist, getCookieStatus, uploadCookieFile } from '@/api/cookie';
+import { getCookiePushKey, saveCookiePushKey, rotateCookiePushKey } from '@/api/settings';
 
 const { t } = useI18n();
 
@@ -214,6 +256,10 @@ const suspended = ref(false);
 const suspendUntil = ref('');
 const validationReason = ref('');
 const configured = ref<boolean | null>(null);
+const cookiePushKey = ref('');
+const cookiePushKeyMasked = ref(true);
+const cookiePushKeyInput = ref('');
+const cookiePushKeyLoading = ref(false);
 const checking = ref(false);
 const uploading = ref(false);
 const refreshing = ref(false);
@@ -226,6 +272,12 @@ let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 const endpoint = computed(() => `${window.location.origin}${withBase('/api/cookie/push')}`);
 const userscriptUrl = computed(() => withBase('/userscript/bili-bak-cookie-sync.user.js'));
 const steps = computed(() => [t('cookie.step1'), t('cookie.step2'), t('cookie.step3')]);
+const displayedCookiePushKey = () => {
+    if (!cookiePushKey.value) return '';
+    return cookiePushKeyMasked.value
+        ? cookiePushKey.value.slice(0, 6) + '••••••••' + cookiePushKey.value.slice(-4)
+        : cookiePushKey.value;
+};
 
 const showNotice = (text: string, error = false, warning = false) => {
     notice.value = { text, error, warning };
@@ -284,8 +336,9 @@ const loadExist = async () => {
 
 const loadPushStatus = async () => {
     try {
-        const data = await getCookiePushKeyStatus();
-        configured.value = !!data.configured;
+        const data = await getCookiePushKey();
+        cookiePushKey.value = data?.key ?? '';
+        configured.value = !!data?.configured;
     } catch {
         configured.value = null;
     }
@@ -367,7 +420,7 @@ const onDrop = (event: DragEvent) => {
     if (file) uploadFile(file);
 };
 
-const copy = async (text: string, label: string) => {
+const writeClipboard = async (text: string): Promise<boolean> => {
     try {
         if (navigator.clipboard?.writeText) {
             await navigator.clipboard.writeText(text);
@@ -381,9 +434,58 @@ const copy = async (text: string, label: string) => {
             document.execCommand('copy');
             document.body.removeChild(ta);
         }
-        showNotice(`${label} ${t('cookie.copied')}`);
+        return true;
     } catch {
-        showNotice(t('cookie.copyFailed'), true);
+        return false;
+    }
+};
+
+const copyCookiePushKey = async () => {
+    if (!cookiePushKey.value) return;
+    const ok = await writeClipboard(cookiePushKey.value);
+    showNotice(ok ? t('settings.cookieSync.keyCopied') : t('settings.cookieSync.keyCopyFailed'), !ok);
+};
+
+const copyCookiePushEndpoint = async () => {
+    const ok = await writeClipboard(endpoint.value);
+    showNotice(ok ? t('settings.cookieSync.copied') : t('settings.cookieSync.copyFailed'), !ok);
+};
+
+const saveCookiePushKeyHandler = async () => {
+    const key = cookiePushKeyInput.value.trim();
+    if (key.length < 16) {
+        showNotice(t('settings.cookieSync.customKeyHint'), true);
+        return;
+    }
+    cookiePushKeyLoading.value = true;
+    try {
+        const data = await saveCookiePushKey(key);
+        cookiePushKey.value = data?.key ?? key;
+        configured.value = !!data?.configured;
+        cookiePushKeyMasked.value = true;
+        cookiePushKeyInput.value = '';
+        showNotice(t('settings.cookieSync.keySaved'));
+    } catch (e: any) {
+        const detail = e?.errors ? Object.values(e.errors).flat().join('；') : (e?.message ?? '');
+        showNotice(t('settings.cookieSync.keySaveFailed') + (detail ? '：' + detail : ''), true);
+    } finally {
+        cookiePushKeyLoading.value = false;
+    }
+};
+
+const rotateCookiePushKeyHandler = async () => {
+    if (!window.confirm(t('settings.cookieSync.keyRotateConfirm'))) return;
+    cookiePushKeyLoading.value = true;
+    try {
+        const data = await rotateCookiePushKey();
+        cookiePushKey.value = data?.key ?? '';
+        configured.value = !!data?.configured;
+        cookiePushKeyMasked.value = true;
+        showNotice(t('settings.cookieSync.keyRotated'));
+    } catch {
+        showNotice(t('settings.cookieSync.keyRotateFailed'), true);
+    } finally {
+        cookiePushKeyLoading.value = false;
     }
 };
 
