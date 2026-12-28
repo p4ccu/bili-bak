@@ -354,7 +354,7 @@ import { useI18n } from 'vue-i18n';
 import { formatTimestamp } from '../lib/helper';
 import Player from '../components/Player.vue';
 import Breadcrumbs from '../components/Breadcrumbs.vue';
-import type { Video, VideoPartType } from '@/api/fav';
+import type { FavVideo, Video, VideoPartType } from '@/api/fav';
 import { getFavVideos } from '@/api/fav';
 import { getVideoDanmaku, getVideoInfo, getVideoTags, triggerUpdateDanmaku, triggerUpdateComments, triggerUpdateStats, deleteVideo } from '@/api/video';
 import VideoComments from '@/components/VideoComments.vue';
@@ -594,7 +594,7 @@ const autoPlayNext = ref(localStorage.getItem(AUTOPLAY_STORAGE_KEY) === '1')
 watch(autoPlayNext, (value) => {
     localStorage.setItem(AUTOPLAY_STORAGE_KEY, value ? '1' : '0')
 })
-const playlist = ref<Video[]>([])        // 同收藏夹播放清单（隐藏已失效）
+const playlist = ref<FavVideo[]>([])        // 同收藏夹播放清单（隐藏已失效）
 const playlistFavId = ref<string>('')    // 清单所属收藏夹 ID
 const titleHeaderRef = ref<HTMLElement | null>(null)
 const leftColRef = ref<HTMLElement | null>(null)
@@ -659,7 +659,7 @@ const loadPlaylist = () => {
 }
 
 /** 播放清单下一项（跳过已失效，已过滤；末尾返回 null） */
-const nextPlaylistVideo = (): Video | null => {
+const nextPlaylistVideo = (): FavVideo | null => {
     const idx = playlistIndex.value
     if (idx < 0 || idx + 1 >= playlist.value.length) return null
     return playlist.value[idx + 1]

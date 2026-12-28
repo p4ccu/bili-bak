@@ -625,6 +625,38 @@ type ProgressRecord struct {
 	CoverPath          sql.NullString
 }
 
+// ActiveDownloadRecord 是 download_queue 中 pending/running 行的最小字段（进度页实时标注用）。
+type ActiveDownloadRecord struct {
+	VideoID     int64
+	VideoPartID int64
+	Status      string
+}
+
+// ListActiveDownloads 返回 download_queue 中全部 pending/running 行（running 优先）。
+func (r *VideoRepo) ListActiveDownloads(ctx context.Context) ([]ActiveDownloadRecord, error) {
+	rows, err := r.db.mainRead.QueryContext(ctx,
+		`SELECT video_id, COALESCE(video_part_id, 0), status
+		 FROM download_queue
+		 WHERE status IN ('pending', 'running')
+		 ORDER BY CASE status WHEN 'running' THEN 0 ELSE 1 END, id ASC`)
+	if err != nil {
+		return nil, fmt.Errorf("storage: 查询活动下载队列失败: %w", err)
+	}
+	defer rows.Close()
+	out := make([]ActiveDownloadRecord, 0)
+	for rows.Next() {
+		var rec ActiveDownloadRecord
+		if err := rows.Scan(&rec.VideoID, &rec.VideoPartID, &rec.Status); err != nil {
+			return nil, fmt.Errorf("storage: 扫描活动下载队列失败: %w", err)
+		}
+		out = append(out, rec)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: 遍历活动下载队列失败: %w", err)
+	}
+	return out, nil
+}
+
 // ListProgress 读取 /api/progress 轻量列表：
 //   - 排序与旧版重建 SQL 完全一致（fav_time 三种历史形态归一 epoch，空回退 created_at）；
 //   - chunk=true 时应用 LIMIT/OFFSET，否则返回全量。

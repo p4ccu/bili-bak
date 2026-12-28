@@ -66,7 +66,8 @@ type TranscodeResult struct {
 //   - 执行 ffmpeg（失败仅记录日志，不重试、不删除半成品；成功由调用方回写 mobile_download_path）。
 //
 // mode 默认 cpu；未知 mode 按 cpu 模板（见 BuildFFmpegArgs）。
-func (t *Transcoder) TranscodeMobile(ctx context.Context, sourcePath, mode string, cfg TranscodeConfig) TranscodeResult {
+// attrs 为可选日志附加字段（如 video_id/bvid/title），会 merge 进错误日志。
+func (t *Transcoder) TranscodeMobile(ctx context.Context, sourcePath, mode string, cfg TranscodeConfig, attrs ...any) TranscodeResult {
 	if strings.TrimSpace(mode) == "" {
 		mode = TranscodeModeCPU
 	}
@@ -87,7 +88,7 @@ func (t *Transcoder) TranscodeMobile(ctx context.Context, sourcePath, mode strin
 	if err := os.MkdirAll(filepath.Dir(targetPath), 0o755); err != nil {
 		result.Status = TranscodeStatusFailed
 		result.Err = err
-		t.logError("[视频转码] 创建目标目录失败", "target", targetPath, "error", err)
+		t.logError("[视频转码] 创建目标目录失败", appendLogAttrs(attrs, "target", targetPath, "error", err)...)
 		return result
 	}
 
@@ -99,12 +100,12 @@ func (t *Transcoder) TranscodeMobile(ctx context.Context, sourcePath, mode strin
 	if err != nil {
 		result.Status = TranscodeStatusFailed
 		result.Err = err
-		t.logError("[视频转码] 视频转码失败", "source", sourcePath, "mode", mode, "error", err)
+		t.logError("[视频转码] 视频转码失败", appendLogAttrs(attrs, "source", sourcePath, "mode", mode, "error", err)...)
 		return result
 	}
 	if out.ExitCode != 0 {
 		result.Status = TranscodeStatusFailed
-		t.logError("[视频转码] 视频转码失败", "source", sourcePath, "mode", mode, "exit_code", out.ExitCode, "output", out.Output)
+		t.logError("[视频转码] 视频转码失败", appendLogAttrs(attrs, "source", sourcePath, "mode", mode, "exit_code", out.ExitCode, "output", out.Output)...)
 		return result
 	}
 	result.Status = TranscodeStatusOK

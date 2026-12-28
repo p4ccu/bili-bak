@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/p4ccu/bili-bak/internal/logger"
 )
@@ -20,12 +21,15 @@ type YTDLPOptions struct {
 	Logger        *logger.Logger
 	// OnSuspended 在失败输出包含 "412" 时回调（用于触发全局 412 熔断）。
 	OnSuspended func(ctx context.Context)
+	// Progress 是实时下载进度表；为空时使用全局 DefaultDownloadProgress()。
+	Progress *DownloadProgressTracker
 }
 
 // YTDLP 是 yt-dlp 下载器。
 type YTDLP struct {
-	opts   YTDLPOptions
-	runner ProcessRunner
+	opts    YTDLPOptions
+	runner  ProcessRunner
+	tracker *DownloadProgressTracker
 }
 
 // NewYTDLP 构造下载器。
@@ -37,7 +41,11 @@ func NewYTDLP(opts YTDLPOptions) *YTDLP {
 	if runner == nil {
 		runner = ExecRunner{}
 	}
-	return &YTDLP{opts: opts, runner: runner}
+	tracker := opts.Progress
+	if tracker == nil {
+		tracker = DefaultDownloadProgress()
+	}
+	return &YTDLP{opts: opts, runner: runner, tracker: tracker}
 }
 
 // DownloadRequest 是一次下载请求。
@@ -47,6 +55,11 @@ type DownloadRequest struct {
 	SavePath       string
 	Page           int    // 仅视频使用；音频固定 --playlist-items 1
 	CookiesContent string // settings.cookies_content 原文（Netscape 文本）
+	// LogAttrs 是调用方附加的结构化日志字段（如 video_id/bvid/title），
+	// 用于让 412 风控日志携带视频身份。
+	LogAttrs []any
+	// TrackKey 非 0 时按 video_part_id 上报实时进度（进度页展示百分比/速度）。
+	TrackKey int64
 }
 
 // DownloadResult 是下载结果（含实际参数，便于审计与测试）。
@@ -59,17 +72,17 @@ type DownloadResult struct {
 	Suspended     bool
 }
 
-// DownloadVideo 下载视频分 P。
-func (d *YTDLP) DownloadVideo(ctx context.Context, url, savePath string, page int, cookiesContent string) (DownloadResult, error) {
+// DownloadVideo 下载视频分 P（attrs 为可选日志附加字段）。
+func (d *YTDLP) DownloadVideo(ctx context.Context, url, savePath string, page int, cookiesContent string, attrs ...any) (DownloadResult, error) {
 	return d.Download(ctx, DownloadRequest{
-		Kind: DownloadKindVideo, URL: url, SavePath: savePath, Page: page, CookiesContent: cookiesContent,
+		Kind: DownloadKindVideo, URL: url, SavePath: savePath, Page: page, CookiesContent: cookiesContent, LogAttrs: attrs,
 	})
 }
 
-// DownloadAudio 下载音频。
-func (d *YTDLP) DownloadAudio(ctx context.Context, url, savePath, cookiesContent string) (DownloadResult, error) {
+// DownloadAudio 下载音频（attrs 为可选日志附加字段）。
+func (d *YTDLP) DownloadAudio(ctx context.Context, url, savePath, cookiesContent string, attrs ...any) (DownloadResult, error) {
 	return d.Download(ctx, DownloadRequest{
-		Kind: DownloadKindAudio, URL: url, SavePath: savePath, CookiesContent: cookiesContent,
+		Kind: DownloadKindAudio, URL: url, SavePath: savePath, CookiesContent: cookiesContent, LogAttrs: attrs,
 	})
 }
 
@@ -108,7 +121,18 @@ func (d *YTDLP) Download(ctx context.Context, req DownloadRequest) (DownloadResu
 	}
 	res.Args = args
 
-	out, err := d.runner.Run(ctx, CommandSpec{Name: d.opts.Binary, Args: args})
+	spec := CommandSpec{Name: d.opts.Binary, Args: args}
+	if req.TrackKey > 0 && d.tracker != nil {
+		trackKey := req.TrackKey
+		d.tracker.Start(trackKey)
+		defer d.tracker.Delete(trackKey)
+		spec.OnLine = func(line string) {
+			if pct, speed, ok := ParseYTDLPProgressLine(line); ok {
+				d.tracker.Set(trackKey, DownloadProgress{Percent: pct, Speed: speed, UpdatedAt: time.Now()})
+			}
+		}
+	}
+	out, err := d.runner.Run(ctx, spec)
 	res.Output = out.Output
 	res.ExitCode = out.ExitCode
 	if err != nil {
@@ -118,7 +142,8 @@ func (d *YTDLP) Download(ctx context.Context, req DownloadRequest) (DownloadResu
 		suspended := strings.Contains(out.Output, "412")
 		res.Suspended = suspended
 		if suspended && d.opts.Logger != nil {
-			d.opts.Logger.Error("[媒体下载] yt-dlp 输出包含 412，疑似风控暂停", "kind", string(req.Kind), "exit_code", out.ExitCode)
+			args := appendLogAttrs(req.LogAttrs, "kind", string(req.Kind), "exit_code", out.ExitCode)
+			d.opts.Logger.Error("[媒体下载] yt-dlp 输出包含 412，疑似风控暂停", args...)
 		}
 		if suspended && d.opts.OnSuspended != nil {
 			d.opts.OnSuspended(ctx)
@@ -134,7 +159,7 @@ func writeCookieFile(path, content string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("media: 创建 Cookie 目录失败: %w", err)
 	}
-	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+	if err := WriteFileAtomic(path, []byte(content), 0o600); err != nil {
 		return fmt.Errorf("media: 写入临时 Cookie 文件失败: %w", err)
 	}
 	return nil

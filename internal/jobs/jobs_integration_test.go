@@ -301,6 +301,13 @@ func TestSyncFilterDownloadQueueFlow(t *testing.T) {
 	if runner.runs == 0 {
 		t.Fatal("yt-dlp fake runner not called")
 	}
+	// 新下载完成自动入队移动端转码任务（iOS 播放副本）
+	var transcodeJobs int
+	if err := db.MainRead().QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM go_jobs WHERE job_type = ? AND payload LIKE ?`,
+		queue.JobTranscodeVideo, fmt.Sprintf(`%%"video_part_id":%d%%`, partID)).Scan(&transcodeJobs); err != nil || transcodeJobs != 1 {
+		t.Fatalf("新下载分 P 应自动入队 transcode_video: count=%d err=%v", transcodeJobs, err)
+	}
 }
 
 func wbiNavJSON() string {

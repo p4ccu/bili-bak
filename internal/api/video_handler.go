@@ -42,6 +42,7 @@ func (h *VideoHandler) Register(r chi.Router) {
 	r.Delete("/api/videos/{id}", h.destroy)
 	r.Get("/api/videos/{id}/tags", h.tags)
 	r.Get("/api/progress", h.progress)
+	r.Get("/api/progress/downloads", h.progressDownloads)
 }
 
 // RegisterVideoRoutes 导出给主分支统一挂载：按默认配置（环境变量）懒初始化依赖。
@@ -189,6 +190,23 @@ func (h *VideoHandler) progress(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = WriteJSON(w, http.StatusOK, service.ProgressFullResponse{Data: res.Data, Stat: res.Stat})
+}
+
+// progressDownloads 处理 GET /api/progress/downloads：返回当前 pending/running 下载及实时进度/速度。
+func (h *VideoHandler) progressDownloads(w http.ResponseWriter, r *http.Request) {
+	if h == nil || h.svc == nil {
+		writeServerError(w)
+		return
+	}
+	res, err := h.svc.ActiveDownloads(r.Context())
+	if err != nil {
+		writeServerError(w)
+		return
+	}
+	if res.List == nil {
+		res.List = make([]service.ProgressDownloadItem, 0)
+	}
+	_ = WriteJSON(w, http.StatusOK, res)
 }
 
 // deleteVideoOptions 是 DELETE /api/videos/{id} 的已校验 body。

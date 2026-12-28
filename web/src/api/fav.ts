@@ -99,6 +99,8 @@ export interface VideoLite {
     created_at: string;
     duration?: number;
     view?: number;
+    upper_name?: string | null;
+    danmaku_count?: number;
     stat?: { view?: number };
 }
 

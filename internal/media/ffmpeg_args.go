@@ -91,19 +91,20 @@ func nvencPreset(preset string) string {
 // 未知 mode 按 cpu 模板（对齐 PHP buildCommand 的 default 分支）。
 func BuildFFmpegArgs(mode, source, target string, cfg TranscodeConfig) []string {
 	quality := strconv.Itoa(cfg.Quality)
-	audioTail := []string{"-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", target}
+	// iOS 兼容：H.264 + AAC-LC 立体声 + yuv420p + moov 前置（+faststart）。
+	audioTail := []string{"-c:a", "aac", "-b:a", "128k", "-ac", "2", "-movflags", "+faststart", target}
 	switch mode {
 	case TranscodeModeNVENC:
 		args := []string{"-y", "-hwaccel", "cuda", "-i", source,
-			"-c:v", "h264_nvenc", "-preset", nvencPreset(cfg.Preset), "-cq", quality}
+			"-c:v", "h264_nvenc", "-preset", nvencPreset(cfg.Preset), "-cq", quality, "-pix_fmt", "yuv420p"}
 		return append(args, audioTail...)
 	case TranscodeModeQSV:
 		args := []string{"-y", "-hwaccel", "qsv", "-i", source,
-			"-c:v", "h264_qsv", "-global_quality", quality, "-preset", qsvOrCPUPreset(cfg.Preset)}
+			"-c:v", "h264_qsv", "-global_quality", quality, "-preset", qsvOrCPUPreset(cfg.Preset), "-pix_fmt", "yuv420p"}
 		return append(args, audioTail...)
 	default:
 		args := []string{"-y", "-i", source,
-			"-c:v", "libx264", "-crf", quality, "-preset", qsvOrCPUPreset(cfg.Preset)}
+			"-c:v", "libx264", "-crf", quality, "-preset", qsvOrCPUPreset(cfg.Preset), "-pix_fmt", "yuv420p"}
 		return append(args, audioTail...)
 	}
 }

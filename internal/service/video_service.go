@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/config"
+	"github.com/p4ccu/bili-bak/internal/media"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -231,26 +233,26 @@ func (s *VideoService) storageFileExists(rel string) bool {
 	return err == nil && !info.IsDir()
 }
 
-func (s *VideoService) removeStorageFile(rel string) {
+func (s *VideoService) removeStorageFile(rel string, logAttrs ...any) {
 	full, ok := s.resolveStoragePath(rel)
 	if !ok {
 		return
 	}
 	if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
 		if s.logger != nil {
-			s.logger.Warn("删除存储文件失败", "path", full, "error", err)
+			s.logger.Warn("删除存储文件失败", appendLogArgs(logAttrs, "path", full, "error", err)...)
 		}
 	}
 }
 
-func (s *VideoService) deleteDanmakuFile(cid int64) {
+func (s *VideoService) deleteDanmakuFile(cid int64, logAttrs ...any) {
 	if s.danmakuPath == "" {
 		return
 	}
 	full := filepath.Join(s.danmakuPath, fmt.Sprintf("%d.json.gz", cid))
 	if err := os.Remove(full); err != nil && !errors.Is(err, os.ErrNotExist) {
 		if s.logger != nil {
-			s.logger.Warn("删除弹幕文件失败", "path", full, "error", err)
+			s.logger.Warn("删除弹幕文件失败", appendLogArgs(logAttrs, "cid", cid, "path", full, "error", err)...)
 		}
 	}
 }
@@ -499,6 +501,55 @@ type ProgressChunkResponse struct {
 	Limit   int                 `json:"limit"`
 	Total   int64               `json:"total"`
 	HasMore bool                `json:"has_more"`
+}
+
+// ProgressDownloadItem 是进度页活动下载标注（pending/running 视频）。
+type ProgressDownloadItem struct {
+	VideoID     int64   `json:"video_id"`
+	VideoPartID int64   `json:"video_part_id"`
+	Status      string  `json:"status"`
+	Progress    float64 `json:"progress"` // 0-100（仅 running 且有实时进度时 >0）
+	Speed       int64   `json:"speed"`    // 字节/秒
+}
+
+// ProgressDownloadsResponse 是 GET /api/progress/downloads 响应。
+type ProgressDownloadsResponse struct {
+	List    []ProgressDownloadItem `json:"list"`
+	Running int                    `json:"running"`
+	Pending int                    `json:"pending"`
+}
+
+// ActiveDownloads 返回当前待下载/下载中的视频（含 yt-dlp 实时百分比与速度），
+// 供进度页在封面叠加状态标注（不修改 /api/progress 既有契约键）。
+func (s *VideoService) ActiveDownloads(ctx context.Context) (*ProgressDownloadsResponse, error) {
+	if s == nil || s.repo == nil {
+		return nil, errors.New("service: video repo 未初始化")
+	}
+	rows, err := s.repo.ListActiveDownloads(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tracker := media.DefaultDownloadProgress()
+	res := &ProgressDownloadsResponse{List: make([]ProgressDownloadItem, 0, len(rows))}
+	for _, row := range rows {
+		item := ProgressDownloadItem{
+			VideoID: row.VideoID, VideoPartID: row.VideoPartID, Status: row.Status,
+		}
+		switch row.Status {
+		case "running":
+			res.Running++
+			if row.VideoPartID > 0 {
+				if p, ok := tracker.Get(row.VideoPartID); ok {
+					item.Progress = math.Round(p.Percent*10) / 10
+					item.Speed = p.Speed
+				}
+			}
+		case "pending":
+			res.Pending++
+		}
+		res.List = append(res.List, item)
+	}
+	return res, nil
 }
 
 // ProgressResult 是服务层返回的进度数据（由 handler 按模式选择响应结构）。
@@ -792,7 +843,9 @@ func (s *VideoService) GetVideoDetail(ctx context.Context, id int64) (*VideoDeta
 			return nil, err
 		}
 		if found {
-			uc, hasUCover, err := s.repo.GetCover(ctx, storage.CoverableTypeUpper, u.ID)
+			// coverables 对 Upper 使用 UP 主 mid 作为 coverable_id（旧版 PHP morph 约定），
+			// 不能使用 upper 表自增主键 u.ID，否则详情页 UP 主头像恒缺失。
+			uc, hasUCover, err := s.repo.GetCover(ctx, storage.CoverableTypeUpper, u.Mid)
 			if err != nil {
 				return nil, err
 			}
@@ -1050,6 +1103,7 @@ func (s *VideoService) DeleteVideos(ctx context.Context, ids []int64, permanent,
 	deleted := make([]int64, 0, len(vids))
 	for _, v := range vids {
 		vID := v.ID
+		videoAttrs := []any{"video_id", v.ID, "bvid", v.Bvid, "title", v.Title}
 		parts, err := s.repo.ListVideoParts(ctx, vID)
 		if err != nil {
 			return deleted, err
@@ -1062,7 +1116,7 @@ func (s *VideoService) DeleteVideos(ctx context.Context, ids []int64, permanent,
 		cids := make([]int64, 0, len(parts))
 		for _, p := range parts {
 			cids = append(cids, p.Cid)
-			s.deleteVideoPartFiles(vID, p.Page, p.Cid)
+			s.deleteVideoPartFiles(vID, p.Page, p.Cid, videoAttrs...)
 		}
 		for _, p := range parts {
 			if err := s.repo.ResetVideoPartDownload(ctx, p.ID); err != nil {
@@ -1070,7 +1124,7 @@ func (s *VideoService) DeleteVideos(ctx context.Context, ids []int64, permanent,
 			}
 		}
 		if hasAudio {
-			s.deleteAudioFile(audio)
+			s.deleteAudioFile(audio, videoAttrs...)
 			if err := s.repo.ResetAudioPartDownload(ctx, audio.ID); err != nil {
 				return deleted, err
 			}
@@ -1078,7 +1132,7 @@ func (s *VideoService) DeleteVideos(ctx context.Context, ids []int64, permanent,
 
 		if permanent {
 			for _, cid := range cids {
-				s.deleteDanmakuFile(cid)
+				s.deleteDanmakuFile(cid, videoAttrs...)
 			}
 			if err := s.repo.DeleteCommentsByVideo(ctx, vID); err != nil {
 				return deleted, err
@@ -1104,7 +1158,7 @@ func (s *VideoService) DeleteVideos(ctx context.Context, ids []int64, permanent,
 	return deleted, nil
 }
 
-func (s *VideoService) deleteVideoPartFiles(videoID, page, cid int64) {
+func (s *VideoService) deleteVideoPartFiles(videoID, page, cid int64, logAttrs ...any) {
 	candidates := []string{
 		fmt.Sprintf("videos/%d.mp4", videoID),
 		fmt.Sprintf("videos/%d.part%d.mp4", videoID, page),
@@ -1116,12 +1170,12 @@ func (s *VideoService) deleteVideoPartFiles(videoID, page, cid int64) {
 			continue
 		}
 		seen[rel] = struct{}{}
-		s.removeStorageFile(rel)
-		s.removeStorageFile(rel + ".hash")
+		s.removeStorageFile(rel, logAttrs...)
+		s.removeStorageFile(rel+".hash", logAttrs...)
 	}
 }
 
-func (s *VideoService) deleteAudioFile(a storage.AudioPartRecord) {
+func (s *VideoService) deleteAudioFile(a storage.AudioPartRecord, logAttrs ...any) {
 	if !a.AudioDownloadPath.Valid {
 		return
 	}
@@ -1134,7 +1188,7 @@ func (s *VideoService) deleteAudioFile(a storage.AudioPartRecord) {
 	} else {
 		p = strings.TrimLeft(p, "/")
 	}
-	s.removeStorageFile(p)
+	s.removeStorageFile(p, logAttrs...)
 }
 
 func (s *VideoService) enqueueDownloadTasks(ctx context.Context, v storage.VideoRecord, parts []storage.VideoPartRecord, audio storage.AudioPartRecord, hasAudio bool) error {

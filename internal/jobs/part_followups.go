@@ -101,6 +101,36 @@ func (d *Deps) enqueuePartFollowUps(ctx context.Context, videoID int64, parts []
 	}
 }
 
+// enqueuePartFollowUpsByVideo 从 DB 读取该视频现有分 P 后派发下载检查/弹幕任务。
+// 用于存量补偿（旧版本只创建了 video_parts 但未派发后续任务，或同步时已有分 P 但无下载记录），
+// 返回是否实际存在分 P 且已调用派发。
+func (d *Deps) enqueuePartFollowUpsByVideo(ctx context.Context, videoID int64, nowTime time.Time) bool {
+	if d == nil || d.DB == nil || videoID <= 0 {
+		return false
+	}
+	rows, err := d.DB.MainRead().QueryContext(ctx,
+		`SELECT cid FROM video_parts WHERE video_id = ? ORDER BY page, id`, videoID)
+	if err != nil {
+		return false
+	}
+	defer rows.Close()
+	parts := make([]bilibili.VideoPart, 0, 4)
+	for rows.Next() {
+		var cid int64
+		if err := rows.Scan(&cid); err != nil {
+			continue
+		}
+		if cid > 0 {
+			parts = append(parts, bilibili.VideoPart{Cid: cid})
+		}
+	}
+	if len(parts) == 0 {
+		return false
+	}
+	d.enqueuePartFollowUps(ctx, videoID, parts, nowTime)
+	return true
+}
+
 // danmakuNeedsRefresh：未下载、时间无法解析或早于 7 天窗口 → 需要派发弹幕下载。
 func danmakuNeedsRefresh(downloadedAt string, now time.Time) bool {
 	s := strings.TrimSpace(downloadedAt)

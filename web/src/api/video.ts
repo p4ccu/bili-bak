@@ -1,5 +1,28 @@
 import type { Video } from "./fav";
 
+export interface ActiveDownloadItem {
+    video_id: number;
+    video_part_id: number;
+    status: 'pending' | 'running';
+    progress: number; // 0-100
+    speed: number; // bytes/s
+}
+
+export interface ActiveDownloadsResponse {
+    list: ActiveDownloadItem[];
+    running: number;
+    pending: number;
+}
+
+/** 进度页实时下载标注：当前待下载/下载中视频及 yt-dlp 百分比/速度（内存进度，不落库） */
+export async function getActiveDownloads(): Promise<ActiveDownloadsResponse> {
+    const response = await fetch('/api/progress/downloads');
+    if (!response.ok) {
+        return { list: [], running: 0, pending: 0 };
+    }
+    return response.json();
+}
+
 export interface VideoListResponse {
     stat: {
         count: number;

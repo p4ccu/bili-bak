@@ -280,6 +280,40 @@ func TestVideoServiceDetailSample(t *testing.T) {
 	}
 }
 
+func TestVideoDetailUpperAvatarCoverByMid(t *testing.T) {
+	fx := newSvcFixture(t, true)
+	ctx := context.Background()
+	const videoID = int64(116164537687686)
+	const upperMid = int64(9961250)
+
+	// 模拟线上：upper 表自增 id 与 mid 不同；coverables 按 mid 关联 UP 头像。
+	if _, err := fx.db.MainWrite().ExecContext(ctx,
+		`INSERT INTO covers (id, type, url, filename, path, mime_type, size, width, height, created_at)
+		 VALUES (990022, 'avatar', '', '9961250.webp', 'images/9961250.webp', 'image/webp', 1234, 64, 64, '2024-01-01 00:00:00')`); err != nil {
+		t.Fatalf("insert cover: %v", err)
+	}
+	if _, err := fx.db.MainWrite().ExecContext(ctx,
+		`INSERT INTO coverables (cover_id, coverable_type, coverable_id, created_at, updated_at)
+		 VALUES (990022, ?, ?, '2024-01-01 00:00:00', '2024-01-01 00:00:00')`,
+		storage.CoverableTypeUpper, upperMid); err != nil {
+		t.Fatalf("insert coverable: %v", err)
+	}
+
+	detail, err := fx.svc.GetVideoDetail(ctx, videoID)
+	if err != nil {
+		t.Fatalf("GetVideoDetail: %v", err)
+	}
+	if detail.Upper == nil || detail.Upper.Mid != upperMid {
+		t.Fatalf("detail.Upper = %+v, want mid=%d", detail.Upper, upperMid)
+	}
+	if detail.Upper.CoverInfo == nil || detail.Upper.CoverInfo.ImageURL == nil || *detail.Upper.CoverInfo.ImageURL != "/storage/images/9961250.webp" {
+		t.Fatalf("UP 主头像 cover_info 缺失或错误: %+v", detail.Upper.CoverInfo)
+	}
+	if len(detail.Upper.CoverImage) != 1 {
+		t.Fatalf("UP 主 cover_image 数量=%d, want 1", len(detail.Upper.CoverImage))
+	}
+}
+
 func TestVideoServiceDetailSubscriptionAndAudio(t *testing.T) {
 	fx := newSvcFixture(t, true)
 	ctx := context.Background()

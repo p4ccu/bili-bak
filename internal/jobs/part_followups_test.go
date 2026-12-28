@@ -131,6 +131,42 @@ func TestEnqueuePartFollowUps(t *testing.T) {
 
 // TestSyncFavoriteVideoItemTriggersPartSync 收藏夹同步新视频/分P数变化时必须派发 pull_video_info
 // （旧版由 VideoUpdated → VideoPartUpdate 监听器完成），并修复 UP 头像重复派发。
+// TestUpdateNoPartsValidVideoBackfillsExistingParts 验证存量补偿：
+// 已有分 P 但 video_download_path 为空且无活动下载任务的视频会被补派 scan/download_danmaku，
+// 且 24h 缓存避免重复入队。
+func TestUpdateNoPartsValidVideoBackfillsExistingParts(t *testing.T) {
+	ctx := context.Background()
+	db, _ := newTestDB(t, false)
+	clearMainTables(t, db)
+	deps := testDeps(t, db, t.TempDir(), nil, nil)
+	d := deps.normalize(nil)
+	st := newJobStore(db)
+	now := st.nowLocalAt(time.Now())
+	const vid = int64(990101)
+	if _, err := st.saveVideo(ctx, vid, map[string]any{"title": "存量分P测试", "bvid": "BV1BACKFILL"}, now); err != nil {
+		t.Fatalf("saveVideo: %v", err)
+	}
+	if err := st.upsertVideoPart(ctx, vid, bilibili.VideoPart{Cid: 990102, Page: 1, Part: "P1", Duration: 10}, now); err != nil {
+		t.Fatalf("upsertVideoPart: %v", err)
+	}
+	if err := d.updateNoPartsValidVideo(ctx, vid, true); err != nil {
+		t.Fatalf("updateNoPartsValidVideo: %v", err)
+	}
+	if got := countJobs(t, db, queue.JobScanVideoLocalFile); got != 1 {
+		t.Fatalf("scan_video_local_file=%d want 1", got)
+	}
+	if got := countJobs(t, db, queue.JobDownloadDanmaku); got != 1 {
+		t.Fatalf("download_danmaku=%d want 1", got)
+	}
+	// 非 force 模式命中 24h 缓存，不重复派发
+	if err := d.updateNoPartsValidVideo(ctx, vid, false); err != nil {
+		t.Fatalf("updateNoPartsValidVideo cached: %v", err)
+	}
+	if got := countJobs(t, db, queue.JobScanVideoLocalFile); got != 1 {
+		t.Fatalf("缓存保护失效: scan_video_local_file=%d want 1", got)
+	}
+}
+
 func TestSyncFavoriteVideoItemTriggersPartSync(t *testing.T) {
 	ctx := context.Background()
 	db, _ := newTestDB(t, false)
@@ -177,13 +213,14 @@ func TestSyncFavoriteVideoItemTriggersPartSync(t *testing.T) {
 		t.Errorf("重复同步 download_comments = %d, want 1", got)
 	}
 
-	// 分P 数变化 → 重新拉取分P
+	// 分P 数变化 → 重新拉取分P；但同一视频已有 pending 的 pull_video_info 时 unique_key 去重，
+	// 不重复堆积相同视频的拉取任务。
 	media.Page = 2
 	if err := deps.syncFavoriteVideoItem(ctx, st, favID, media, nowTime, now); err != nil {
 		t.Fatal(err)
 	}
-	if got := countJobs(t, db, queue.JobPullVideoInfo); got != 2 {
-		t.Errorf("分P 变化后 pull_video_info = %d, want 2", got)
+	if got := countJobs(t, db, queue.JobPullVideoInfo); got != 1 {
+		t.Errorf("分P 变化后已有 pending 的同视频 pull_video_info = %d, want 1（unique_key 去重）", got)
 	}
 
 	// UP 头像：已有 coverables 时不再重复派发
