@@ -223,6 +223,9 @@ func (d *Deps) syncFavoriteVideoItem(ctx context.Context, st *jobStore, favID in
 	if frozen == 1 && exists {
 		title, cover, intro = existing.Title, existing.Cover, existing.Intro
 	}
+	if strings.TrimSpace(cover) == "" && exists {
+		cover = existing.Cover
+	}
 	bvid := media.BVid
 	if bvid == "" {
 		bvid = media.BvID
@@ -274,22 +277,22 @@ func (d *Deps) syncFavoriteVideoItem(ctx context.Context, st *jobStore, favID in
 		"invalid": invalid, "frozen": frozen, "page": pageNum, "fav_time": favTime,
 		"upper_id": upperID, "type": typ,
 	}
-	if media.CntInfo != nil {
-		fields["view"] = media.CntInfo.Play
+	hasView := media.CntInfo != nil
+	var view int64
+	if hasView {
+		view = media.CntInfo.Play
 	}
-	oldCover := ""
+	var existingView int64
 	if exists {
-		oldCover = existing.Cover
+		existingView = existing.View
 	}
+	applyVideoViewField(fields, hasView, view, exists, existingView)
 	created, err := st.saveVideo(ctx, media.ID, fields, now)
 	if err != nil {
 		return err
 	}
-	if invalid == 0 && cover != "" && cover != oldCover {
-		_, _ = d.enqueue(ctx, queue.EnqueueRequest{
-			Queue: queue.QueueDefault, JobType: queue.JobDownloadCoverImage,
-			Payload: downloadCoverPayload{URL: cover, Type: "video", ModelType: "video", ModelID: media.ID},
-		})
+	if invalid == 0 && cover != "" {
+		d.enqueueVideoCoverIfNeeded(ctx, media.ID, cover)
 	}
 	pivotTime := formatUnixLocal(media.FavTime)
 	if pivotTime == "" {
@@ -367,11 +370,8 @@ func (d *Deps) handleFixInvalidFavVideos(ctx context.Context, job *queue.Job) er
 			}, now); err != nil {
 				return err
 			}
-			if media.Cover != "" && existing.Cover != media.Cover {
-				_, _ = d.enqueue(ctx, queue.EnqueueRequest{
-					Queue: queue.QueueDefault, JobType: queue.JobDownloadCoverImage,
-					Payload: downloadCoverPayload{URL: media.Cover, Type: "video", ModelType: "video", ModelID: media.ID},
-				})
+			if cover != "" {
+				d.enqueueVideoCoverIfNeeded(ctx, media.ID, cover)
 			}
 		}
 		return nil
@@ -488,15 +488,22 @@ func (d *Deps) handlePullVideoInfo(ctx context.Context, job *queue.Job) error {
 	if pubtime == "" {
 		pubtime = now
 	}
-	oldCover := ""
-	if existing != nil {
-		oldCover = existing.Cover
+	cover := info.Pic
+	if strings.TrimSpace(cover) == "" && existing != nil {
+		cover = existing.Cover
 	}
-	if _, err := st.saveVideo(ctx, id, map[string]any{
-		"link": link, "title": info.Title, "intro": info.Desc, "cover": info.Pic, "bvid": info.Bvid,
-		"pubtime": pubtime, "duration": info.Duration, "view": statView, "invalid": invalid, "frozen": 0,
+	fields := map[string]any{
+		"link": link, "title": info.Title, "intro": info.Desc, "cover": cover, "bvid": info.Bvid,
+		"pubtime": pubtime, "duration": info.Duration, "invalid": invalid, "frozen": 0,
 		"page": pageCount, "upper_id": upperID,
-	}, now); err != nil {
+	}
+	hasView := info.Stat != nil
+	var existingView int64
+	if existing != nil {
+		existingView = existing.View
+	}
+	applyVideoViewField(fields, hasView, statView, existing != nil, existingView)
+	if _, err := st.saveVideo(ctx, id, fields, now); err != nil {
 		return err
 	}
 	if info.Owner != nil && info.Owner.Mid > 0 {
@@ -527,11 +534,8 @@ func (d *Deps) handlePullVideoInfo(ctx context.Context, job *queue.Job) error {
 	if invalid == 0 {
 		d.enqueuePartFollowUps(ctx, id, parts, nowTime)
 	}
-	if invalid == 0 && info.Pic != "" && info.Pic != oldCover {
-		_, _ = d.enqueue(ctx, queue.EnqueueRequest{
-			Queue: queue.QueueDefault, JobType: queue.JobDownloadCoverImage,
-			Payload: downloadCoverPayload{URL: info.Pic, Type: "video", ModelType: "video", ModelID: id},
-		})
+	if invalid == 0 && cover != "" {
+		d.enqueueVideoCoverIfNeeded(ctx, id, cover)
 	}
 	return nil
 }
@@ -731,20 +735,32 @@ func (d *Deps) syncUpSubscription(ctx context.Context, st *jobStore, sub *subscr
 			if cover == "" {
 				cover = item.Cover
 			}
+			if strings.TrimSpace(cover) == "" && exists {
+				cover = existing.Cover
+			}
+			hasView := item.Stat != nil
 			var view int64
-			if item.Stat != nil {
+			if hasView {
 				view = item.Stat.View
+			}
+			var existingView int64
+			if exists {
+				existingView = existing.View
 			}
 			fields := map[string]any{
 				"link": "https://www.bilibili.com/video/" + item.BVid, "title": item.Title,
 				"cover": cover, "bvid": item.BVid, "pubtime": pub, "duration": item.Duration,
-				"view": view, "upper_id": mid, "type": 2,
+				"upper_id": mid, "type": 2,
 			}
+			applyVideoViewField(fields, hasView, view, exists, existingView)
 			if exists && !existing.DeletedAt.Null {
 				fields["deleted_at"] = nil
 			}
 			if _, err := st.saveVideo(ctx, id, fields, now); err != nil {
 				return err
+			}
+			if cover != "" {
+				d.enqueueVideoCoverIfNeeded(ctx, id, cover)
 			}
 			if err := st.upsertSubscriptionVideo(ctx, sub.ID, id, item.BVid, now); err != nil {
 				return err
@@ -798,9 +814,17 @@ func (d *Deps) syncFavoriteSubscription(ctx context.Context, st *jobStore, sub *
 				pub = now
 			}
 			cover := item.Cover
+			if strings.TrimSpace(cover) == "" && exists {
+				cover = existing.Cover
+			}
+			hasView := item.CntInfo != nil
 			var view int64
-			if item.CntInfo != nil {
+			if hasView {
 				view = item.CntInfo.Play
+			}
+			var existingView int64
+			if exists {
+				existingView = existing.View
 			}
 			var upperID any
 			if item.Upper != nil && item.Upper.Mid > 0 {
@@ -813,14 +837,18 @@ func (d *Deps) syncFavoriteSubscription(ctx context.Context, st *jobStore, sub *
 			}
 			fields := map[string]any{
 				"link": item.Link, "title": item.Title, "intro": item.Intro, "cover": cover,
-				"bvid": bvid, "pubtime": pub, "duration": item.Duration, "view": view,
+				"bvid": bvid, "pubtime": pub, "duration": item.Duration,
 				"upper_id": upperID,
 			}
+			applyVideoViewField(fields, hasView, view, exists, existingView)
 			if exists && !existing.DeletedAt.Null {
 				fields["deleted_at"] = nil
 			}
 			if _, err := st.saveVideo(ctx, item.ID, fields, now); err != nil {
 				return err
+			}
+			if cover != "" {
+				d.enqueueVideoCoverIfNeeded(ctx, item.ID, cover)
 			}
 			if err := st.upsertSubscriptionVideo(ctx, sub.ID, item.ID, bvid, now); err != nil {
 				return err
@@ -919,13 +947,16 @@ func (d *Deps) syncSeasonsOrSeriesSubscription(ctx context.Context, st *jobStore
 			if item.Aid == 0 {
 				continue
 			}
-			_, exists, err := st.getVideoState(ctx, item.Aid)
+			existing, exists, err := st.getVideoState(ctx, item.Aid)
 			if err != nil {
 				return err
 			}
 			cover := item.Pic
 			if cover == "" {
 				cover = item.Cover
+			}
+			if strings.TrimSpace(cover) == "" && exists {
+				cover = existing.Cover
 			}
 			pub := formatUnixLocal(item.Pubdate)
 			if pub == "" {
@@ -934,17 +965,26 @@ func (d *Deps) syncSeasonsOrSeriesSubscription(ctx context.Context, st *jobStore
 			if pub == "" {
 				pub = now
 			}
+			hasView := item.Stat != nil
 			var view int64
-			if item.Stat != nil {
+			if hasView {
 				view = item.Stat.View
+			}
+			var existingView int64
+			if exists {
+				existingView = existing.View
 			}
 			fields := map[string]any{
 				"link": "https://www.bilibili.com/video/" + item.BVid, "title": item.Title,
 				"intro": item.Description, "cover": cover, "bvid": item.BVid, "pubtime": pub,
-				"duration": item.Duration, "view": view, "upper_id": mid, "type": 2,
+				"duration": item.Duration, "upper_id": mid, "type": 2,
 			}
+			applyVideoViewField(fields, hasView, view, exists, existingView)
 			if _, err := st.saveVideo(ctx, item.Aid, fields, now); err != nil {
 				return err
+			}
+			if cover != "" {
+				d.enqueueVideoCoverIfNeeded(ctx, item.Aid, cover)
 			}
 			if err := st.upsertSubscriptionVideo(ctx, sub.ID, item.Aid, item.BVid, now); err != nil {
 				return err
