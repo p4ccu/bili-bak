@@ -6,6 +6,9 @@
 // @author       p4ccu
 // @match        *://*.bilibili.com/*
 // @match        *://bilibili.com/*
+// @match        https://www.bilibili.com/*
+// @match        https://api.bilibili.com/*
+// @match        https://passport.bilibili.com/*
 // @grant        GM_getValue
 // @grant        GM_setValue
 // @grant        GM_registerMenuCommand
@@ -27,12 +30,13 @@
     const AUTO_INTERVAL_MS = 5 * 60 * 1000;
     const MIN_PUSH_INTERVAL_MS = 30 * 60 * 1000;
     const COOKIE_URLS = [
-        'https://www.bilibili.com',
-        'https://api.bilibili.com',
-        'https://passport.bilibili.com',
+        'https://www.bilibili.com/',
+        'https://api.bilibili.com/',
+        'https://passport.bilibili.com/',
     ];
 
     let pushing = false;
+    let lastCookieError = '';
     let statusButton = null;
     let statusResetTimer = null;
 
@@ -139,6 +143,7 @@
     function gmCookieList(details) {
         return new Promise((resolve) => {
             if (typeof GM_cookie === 'undefined' || !GM_cookie || typeof GM_cookie.list !== 'function') {
+                lastCookieError = 'GM_cookie 不可用';
                 resolve([]);
                 return;
             }
@@ -151,6 +156,7 @@
             try {
                 const ret = GM_cookie.list(details, (cookies, err) => {
                     if (err) {
+                        lastCookieError = String((err && err.message) || err);
                         console.warn('[bili-bak] GM_cookie.list error', err);
                         finish([]);
                         return;
@@ -159,11 +165,13 @@
                 });
                 if (ret && typeof ret.then === 'function') {
                     ret.then((cookies) => finish(cookies)).catch((err) => {
+                        lastCookieError = String((err && err.message) || err);
                         console.warn('[bili-bak] GM_cookie.list rejected', err);
                         finish([]);
                     });
                 }
             } catch (e) {
+                lastCookieError = String((e && e.message) || e);
                 console.warn('[bili-bak] GM_cookie.list exception', e);
                 finish([]);
             }
@@ -189,7 +197,12 @@
 
     async function collectCookies() {
         const map = new Map();
-        for (const url of COOKIE_URLS) {
+        lastCookieError = '';
+        // 当前页面 URL 一定被脚本 @match 覆盖；同时查询已显式匹配的 B 站主域根路径，
+        // 确保 GM_cookie.list 的 URL 校验通过且能拿到 .bilibili.com 共享 Cookie。
+        const urls = Array.from(new Set([window.location.href, ...COOKIE_URLS]))
+            .filter((u) => /^https?:\/\/([^/]+\.)?bilibili\.com(\/|$)/i.test(u));
+        for (const url of urls) {
             const list = await gmCookieList({ url });
             for (const cookie of list) addCookie(map, cookie);
         }
@@ -305,7 +318,12 @@
             const cookies = await collectCookies();
             const hasSess = cookies.some((c) => c.name === 'SESSDATA' && String(c.value || '').trim() !== '');
             if (!hasSess) {
-                throw new Error('未找到 SESSDATA，请确认已登录 B 站，并在 Tampermonkey 中允许本脚本读取 Cookie（GM_cookie）');
+                const gmHint = lastCookieError ? `（GM_cookie: ${lastCookieError}）` : '';
+                throw new Error(
+                    '未找到 SESSDATA。请确认已登录 B 站，并将 Tampermonkey 设置 → 安全 → “允许脚本访问 Cookie”' +
+                    '选择“所有 Cookie（包含 HttpOnly）”（不要选择“除了 HttpOnly”）；仅允许非 HttpOnly Cookie 时无法读取 SESSDATA。' +
+                    gmHint
+                );
             }
             const cookieText = toNetscapeText(cookies);
             const hash = await sha256Hex(cookieText);

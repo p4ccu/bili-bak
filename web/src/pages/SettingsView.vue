@@ -801,6 +801,9 @@
                                 <li>{{ t('settings.cookieSync.step2') }}</li>
                                 <li>{{ t('settings.cookieSync.step3') }}</li>
                             </ol>
+                            <div class="rounded-lg bg-amber-50 border border-amber-200/60 p-3 text-xs text-amber-800 leading-relaxed">
+                                {{ t('settings.cookieSync.permissionHint') }}
+                            </div>
                             <div class="flex flex-wrap gap-3 pt-1">
                                 <a :href="cookieSyncUserscriptUrl"
                                     class="inline-flex items-center justify-center bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-6 rounded-lg hover:from-purple-600 hover:to-pink-600 transition duration-200 text-sm font-medium shadow">

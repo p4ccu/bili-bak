@@ -494,6 +494,27 @@
   - `internal/storage` 3.790s
   - `web` 1.070s
 - 说明：此前各阶段报告中“环境无 gcc / 跳过 `-race`”的记录均已由本次全量 race 运行覆盖；剩余风险不再包含缺少 gcc，历史记录保留仅作当时上下文。
+
+# 油猴 GM_cookie URL 匹配与 HttpOnly 权限引导修复（2026-12-28）
+
+## 生产日志问题
+
+- `GM_cookie.list error the URL needs to be included by the scripts @include or @match tag`：脚本传入 `https://www.bilibili.com` / `https://api.bilibili.com` / `https://passport.bilibili.com`（无尾斜杠），Tampermonkey 按 `@match *://*.bilibili.com/*` 校验 URL 不通过，导致 Cookie 列表为空。
+- `未找到 SESSDATA`：同时 Tampermonkey 的“允许脚本访问 Cookie”若为“除了 HttpOnly”，HttpOnly 的 `SESSDATA` 不可读。
+
+## 修复
+
+- 脚本查询 URL 改为当前页面 `window.location.href` + 带尾斜杠的 `https://www/api/passport.bilibili.com/`，并显式增加 `@match https://www/api/passport.bilibili.com/*`。
+- 记录并透出 `GM_cookie.list` 错误详情；缺少 `SESSDATA` 时提示将 Tampermonkey 设置 → 安全 → “允许脚本访问 Cookie”改为“所有 Cookie（包含 HttpOnly）”，不要选择“除了 HttpOnly”。
+- 会话页与设置页新增醒目的权限引导（`permissionHint`），并更新 `docs/refactor/api/04_system_tools.md §8`。
+
+## 验证
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 语法 | `node --check web/public/userscript/bili-bak-cookie-sync.user.js` | 通过 |
+| 前端类型/构建 | `cd web && npm run typecheck && npm run build` | 通过（dist 已更新） |
+| 回归测试 | `go test ./web ./internal/api -count=1` | 通过（`web` 断言新增 `@match`、`window.location.href` 与权限引导文案） |
 | 备注 | 未在本轮执行真实 B 站账号的油猴端到端推送（需用户在浏览器安装脚本并配置密钥）；接口/加密/UI 均由上述自动化覆盖 | 剩余验证需部署后人工确认 |
 
 

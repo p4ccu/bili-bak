@@ -293,10 +293,13 @@ func TestDistCookieSyncUserscriptServed(t *testing.T) {
 	for _, want := range []string{
 		"// ==UserScript==",
 		"@match        *://*.bilibili.com/*",
+		"@match        https://api.bilibili.com/*",
 		"@grant        GM_cookie",
 		"@grant        GM_xmlhttpRequest",
 		"AES-GCM",
 		"/api/cookie/push",
+		"所有 Cookie（包含 HttpOnly）",
+		"window.location.href",
 		"configureServer",
 		"configureKey",
 		"配置 bili-bak 服务地址",

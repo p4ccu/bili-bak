@@ -153,6 +153,9 @@
                                 <span class="leading-relaxed">{{ step }}</span>
                             </li>
                         </ol>
+                        <div class="p-3 bg-amber-50 border border-amber-200/60 rounded-lg text-xs text-amber-800 leading-relaxed">
+                            {{ t('cookie.permissionHint') }}
+                        </div>
                         <div class="p-4 bg-blue-50 border border-blue-200/60 rounded-xl text-xs text-blue-800 leading-relaxed">
                             <div class="font-semibold mb-1">{{ t('cookie.securityTitle') }}</div>
                             {{ t('cookie.securityDesc') }}

@@ -894,3 +894,4 @@
 - 成功响应：`{"success":true,"valid":bool,"unchanged":false}`（内容变化时校验登录并有效则入队 `update_fav_list`）；内容未变返回 `{"success":true,"unchanged":true}` 且不重复触发 B 站校验/入队。
 - 错误：未配置密钥 503；格式/时间戳/缺 SESSDATA 400；密钥错误或篡改 401；限流 429。
 - 前端：会话页（`CookieView.vue`）提供状态/拖拽上传/自动同步入口；设置页新增「Cookie 同步」分组（`SettingsView.vue`）配置自定义/随机密钥；油猴脚本静态托管于 `/userscript/bili-bak-cookie-sync.user.js`（`GM_cookie` 读取含 HttpOnly 的 Cookie，WebCrypto AES-GCM 加密，自动/菜单推送）。
+- 油猴权限引导：`SESSDATA` 为 HttpOnly Cookie，需在 Tampermonkey 设置 → 安全 →「允许脚本访问 Cookie」选择「所有 Cookie（包含 HttpOnly）」（不能选「除了 HttpOnly」）；脚本查询 Cookie 使用当前页面 URL 与已 `@match` 的 B 站主域根路径，避免 GM_cookie URL 校验报错；会话页/设置页/脚本报错均展示该引导。
