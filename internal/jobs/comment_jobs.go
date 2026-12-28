@@ -105,7 +105,15 @@ func (d *Deps) handleDownloadComments(ctx context.Context, job *queue.Job) error
 			target = int(n)
 		}
 	}
-	comments, err := d.Bilibili.FetchVideoComments(ctx, info.Aid, &bilibili.CommentFetchOptions{MinCount: target})
+	// B 站主评论单页 20 条、最多 20 页（400 根评论）；历史批量任务把本地评论数+20 作为目标
+	// 会出现 1000+ 的无意义目标并触发长时间楼中楼抓取（30m 超时）。此处封顶 + 时间预算兜底。
+	if maxTarget := bilibili.DefaultCommentMaxPages * 20; target > maxTarget {
+		target = maxTarget
+	}
+	comments, err := d.Bilibili.FetchVideoComments(ctx, info.Aid, &bilibili.CommentFetchOptions{
+		MinCount:    target,
+		MaxDuration: bilibili.DefaultCommentFetchMaxDuration,
+	})
 	if err != nil {
 		if bilibili.IsCookieExpired(err) {
 			d.triggerCookieExpired(ctx)

@@ -622,3 +622,26 @@
 | 统一弹窗 | 全局 grep + Playwright 点击 `数据库 VACUUM`、订阅创建 | 无原生弹窗调用；深色弹窗 `rgb(23,26,32)`、16px 圆角；390×844 下弹窗宽 366 且完整在视口内；Cancel/Esc 关闭 |
 | 响应式 | Playwright 390×844、820×1180、1024×768 遍历 10 个主要页面 | 全部 `scrollWidth == innerWidth` 无横向溢出；iPhone/iPad 表单控件字号全部 16px；iPad 竖屏隐藏桌面导航并显示抽屉（深色背景 `rgb(23,26,32)`） |
 | 剩余风险 | 样本库媒体文件缺失导致浏览器 console 媒体 404；`-race` 仅覆盖改动相关包；真实设备 iOS Safari 未实机测试（以视口/字号/溢出规则模拟） | 均不影响本次功能与类型 |
+
+# 追加：进度/系统信息预计算、连播稳定、封面兜底、下载后延迟刷新、评论超时治理、视频管理重设计（2026-12-28）
+
+## 生产只读诊断（未修改生产数据）
+
+- 进度页慢：`/api/progress` 每次请求实时聚合 25,544 条 videos + 连播清单；前端分块多次请求重复计算；生产 `system/info` 每次实时 `COUNT(*)` 9.4M 评论。
+- 评论区卡住：`comments-batch` 任务把 `本地评论数 + 20` 当抓取目标（生产实测 limit=375/1012/1054/1266/1333/1605），叠加每条主评论楼中楼抓取（1–2s/页、最多 3 页），触发 30m Job 超时被回收器重置（job 26047/26051 等 attempts=2）；`comments` 队列 2 并发被长任务长期占满。
+- 视频下载队列：当前无 pending/running（done 128 / failed 7，均为历史失败）；`508539944` 断点续传 2.85GB `.part` 触发 `HTTP Error 424: Failed Dependency`；`116318099611510` 为稿件状态异常 `62012`（不可重试）；其余 5 条为历史 yt-dlp 下载/合并失败且旧错误截断只保留前 500 字进度日志，实际 `ERROR` 原因被截掉；残留多个 `.f*.mp4/.m4a/.part`。
+- 评论历史失败 2 条为旧版 JSON 类型漂移（`NavInfo.money` float、`VideoInfo.is_upower_exclusive` bool），当前代码已用 `float64` + `FlexInt` 修复，但生产失败记录仍保留。
+
+## 改动验证
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| Go 全量静态/构建/测试 | `gofmt -l internal cmd`、`go vet ./...`、`go build ./...`、`go test ./... -count=1` | 通过（全部包 ok） |
+| Go race（相关包） | `CGO_ENABLED=1 go test -race ./internal/bilibili ./internal/queue ./internal/jobs ./internal/service ./internal/api -count=1` | 通过（见最终执行） |
+| 前端 | `cd web && npx vue-tsc --noEmit && npm run build` | 通过 |
+| 进度/系统信息性能 | 本地样本实例 `curl /api/progress?limit=1`、`/api/system/info` | 200，均 <1ms（缓存命中） |
+| 连播稳定 | Playwright `/progress` → 点击视频 → 点击右侧清单第一项 → 点击下一个：清单 48 项顺序前后一致，active 0→1，URL 切换，`/api/progress/playlist` 请求数 1→1 | 通过 |
+| 首页封面兜底 | 样本库缺失本地封面时页面触发 `/api/fav/<id>/videos` 兜底请求（8 个收藏夹） | 通过 |
+| 视频管理页 | Playwright 桌面/390px 深色：卡片 30、查看按钮 0、删除按钮 30、无横向溢出（修复 select 固有宽度导致的 118px 溢出）、统计/卡片/输入框深色背景正确 | 通过 |
+| 返回按钮 | `/scheduled-tasks` 与 `/videos` / 下载队列共用 `PageBackButton` 相同 class/尺寸/aria | 通过 |
+| 生产恢复建议 | 部署新版本后 pending 评论任务按 6m 预算自动完成；历史失败视频先清理对应 `.part`/分片残留再重试，`62012` 标为失效跳过；历史评论失败可在新版本重试 | 待部署执行 |

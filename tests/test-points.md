@@ -249,3 +249,16 @@
 | 统一弹窗 | 页面无 `window.confirm`/`alert`/`prompt`；确认框统一 `AppDialog`，表单/删除弹窗统一 `BaseModal`；深色适配、移动端不溢出、Esc/遮罩关闭 | 全局 grep 无原生弹窗；Playwright 点击日志 `数据库 VACUUM`、订阅创建弹窗验证深色面板 `rgb(23,26,32)`、圆角 16px、390px 宽屏完整显示并可关闭 |
 | 运维工具箱常用命令 | 新增媒体扫描/移动端回填/图片优化/冻结状态/无分P/按ID封面/下载诊断/评论回填/空间回收/弹幕迁移/VACUUM/孤儿清理/处理下载队列；参数校验与确认弹窗 | `internal/api/system_maintenance_cli_test.go` 新增命令参数透传与非法 ID 拒绝测试；Playwright 深色页面渲染按钮与输入框 |
 | iOS / iPad 兼容 | 390×844、820×1180、1024×768 无横向溢出；iPad 竖屏切为抽屉导航；输入框/下拉框字号 ≥16px 避免自动放大；弹窗不超出视口 | Playwright 三种尺寸遍历主要内容页 `scrollWidth <= innerWidth`，输入框字体全为 16px；iPad 竖屏 `desktopNav=display:none`、菜单按钮可见且抽屉深色可展开 |
+
+## 2026-12-28 追加：进度/系统信息预计算、连播稳定、封面兜底、下载后延迟刷新、评论超时治理、视频管理重设计
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 进度页预计算 | 生产路由启用 `ProgressCache`：启动同步预热快照（全量列表 + stat + 连播清单），`/api/progress` 分块从内存返回；到期后台刷新不阻塞；`/api/progress/playlist` 同快照缓存 | `internal/service/video_service_test.go`（`TestProgressCacheSnapshotServesChunksAndRefreshes`） |
+| 系统信息预计算 | `/api/system/info` 优先读 `go_cache` 六项统计 + `stat_db_size`（不实时 `COUNT(*)` 9.4M 评论），冷缓存单飞回填；启动同步 `CalcSystemStats` 预热 | `internal/api/system_tools_ops_test.go`（`TestSystemInfoUsesCachedCountsSnapshot`）、`cmd/server/server.go` |
+| 连播稳定性 | `App.vue` 播放页按入口上下文复用组件；`VideoView` 清单窗口仅当前项落出已渲染窗口时调整；点击右侧下一个视频顺序不变、高亮移动、不重复请求清单 | `web/src/App.vue`、`web/src/pages/VideoView.vue` + Playwright |
+| 首页封面兜底 | 收藏夹无封面时后端 `GET /api/fav` 的 `cover` 回落收藏夹最新视频封面（不新增契约外字段）；浏览器加载失败时前端懒调 `/api/fav/{id}/videos` 取最新视频封面，再失败显示 notfound | `internal/api/fav_sub_handler_test.go`（`TestFavListFallsBackToLatestVideoCoverWhenFavoriteHasNoCover`）、`web/src/pages/Home.vue`、`web/src/components/Image.vue` |
+| 下载后延迟刷新 | 所有视频/音频下载成功后 2h 入队 `pull_video_info`；订阅视频额外 1h 后入队评论（`Limit=null`、sleep=0）与分 P 弹幕；非订阅不产生额外评论/弹幕；unique_key 去重；播放量非零保留 | `internal/jobs/post_download_test.go`（`TestSchedulePostDownloadFollowUps`）、`internal/jobs/video_meta_test.go` |
+| 评论超时治理 | 批量评论 `limit` 封顶 400；`FetchVideoComments` 6 分钟时间预算到点返回已抓部分并正常结束；父 ctx 取消仍返回错误 | `internal/bilibili/comment_fetch_budget_test.go`、`internal/jobs/comment_jobs.go` |
+| 下载错误可读性 | yt-dlp 失败优先写 `ERROR:` 行/末行；`download_queue.error_msg` 截断保留末尾 500 字符而非前 500 字符 | `internal/jobs/post_download_test.go`（`TestSummarizeDownloadErrorExtractsErrorLine`）、`internal/queue/downloadqueue_test.go`（`TestTruncateDownloadQueueErrorKeepsTail`） |
+| 视频管理重设计 | 搜索与筛选不再框套框；中性圆角统计卡片 + 状态色点；移除查看按钮，删除按钮入卡片底部；三页统一 `PageBackButton`；390px 无横向溢出 | `web/src/pages/VideoManagement.vue`、`web/src/components/PageBackButton.vue`、`DownloadQueueView.vue`、`ScheduledTasksProgressView.vue` + Playwright |

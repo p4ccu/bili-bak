@@ -325,15 +325,23 @@ func (s *FavSubService) ListUnifiedFavs(ctx context.Context) ([]FavListItem, err
 	if err != nil {
 		return nil, err
 	}
+	latestVideoCovers, err := s.repo.LatestFavoriteVideoCovers(ctx, favIDs)
+	if err != nil {
+		return nil, err
+	}
 
 	items := make([]FavListItem, 0, len(favs)+len(subs))
 	for _, f := range favs {
+		cover := s.coverOrDefault(f.Cover, favCovers[f.ID])
+		if strings.TrimSpace(cover) == "" {
+			cover = s.favoriteCoverFallback(latestVideoCovers[f.ID])
+		}
 		items = append(items, FavListItem{
 			ID:          f.ID,
 			Type:        "favorite",
 			Title:       f.Title,
 			Description: "",
-			Cover:       s.coverOrDefault(f.Cover, favCovers[f.ID]),
+			Cover:       cover,
 			MediaCount:  f.MediaCount,
 			CreatedAt:   unixPtr(f.CreatedAt),
 			UpdatedAt:   unixPtr(f.UpdatedAt),
@@ -671,6 +679,33 @@ func (s *FavSubService) coverOrDefault(rawCover string, coverRows []storage.Cove
 		return s.storageURL(coverRows[0].Path)
 	}
 	return rawCover
+}
+
+// favoriteCoverFallback 返回收藏夹内最新视频的封面兜底 URL：
+// 优先本地已存在封面文件，其次视频原始封面 URL；无可用封面时返回空串。
+func (s *FavSubService) favoriteCoverFallback(row storage.FavoriteLatestCoverRow) string {
+	if row.CoverPath.Valid && strings.TrimSpace(row.CoverPath.String) != "" {
+		if s.coverFileExists(row.CoverPath.String) || strings.TrimSpace(s.storagePublicRoot) == "" {
+			return s.storageURL(row.CoverPath.String)
+		}
+	}
+	if strings.TrimSpace(row.Cover) != "" {
+		return row.Cover
+	}
+	if row.CoverPath.Valid && strings.TrimSpace(row.CoverPath.String) != "" {
+		return s.storageURL(row.CoverPath.String)
+	}
+	return ""
+}
+
+func (s *FavSubService) coverFileExists(relPath string) bool {
+	if strings.TrimSpace(s.storagePublicRoot) == "" {
+		return false
+	}
+	clean := filepath.Clean(filepath.FromSlash(strings.ReplaceAll(relPath, `\`, "/")))
+	full := filepath.Join(s.storagePublicRoot, clean)
+	info, err := os.Stat(full)
+	return err == nil && !info.IsDir()
 }
 
 // storageURL 对齐 Storage::url 的子路径语义（根部署 /storage/...）。

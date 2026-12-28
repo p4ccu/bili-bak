@@ -1,21 +1,17 @@
 <template>
     <div class="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
         <header class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-            <div>
-                <RouterLink to="/progress"
-                    class="inline-flex items-center gap-1.5 text-sm text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-white">
-                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M15 6l-6 6 6 6"></path>
-                    </svg>
-                    {{ t('scheduledProgress.backToProgress') }}
-                </RouterLink>
-                <h1 class="mt-3 text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">
-                    {{ t('scheduledProgress.title') }}
-                </h1>
-                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('scheduledProgress.subtitle') }}</p>
-                <p v-if="data.now" class="mt-1 text-xs tabular-nums text-gray-400 dark:text-gray-500">
-                    {{ data.now }} · {{ data.timezone }}
-                </p>
+            <div class="flex items-start gap-3">
+                <PageBackButton fallback="/progress" />
+                <div>
+                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+                        {{ t('scheduledProgress.title') }}
+                    </h1>
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('scheduledProgress.subtitle') }}</p>
+                    <p v-if="data.now" class="mt-1 text-xs tabular-nums text-gray-400 dark:text-gray-500">
+                        {{ data.now }} · {{ data.timezone }}
+                    </p>
+                </div>
             </div>
             <div class="flex items-center gap-2">
                 <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
@@ -133,6 +129,7 @@
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import PageBackButton from '@/components/PageBackButton.vue';
 import { getScheduledTasksProgress, type ScheduledTaskProgressItem, type ScheduledTaskStatus, type ScheduledTasksProgressResponse } from '@/api/system';
 
 const { t } = useI18n();

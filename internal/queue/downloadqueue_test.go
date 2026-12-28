@@ -204,6 +204,17 @@ func TestDownloadQueueMarkStates(t *testing.T) {
 	}
 }
 
+func TestTruncateDownloadQueueErrorKeepsTail(t *testing.T) {
+	msg := strings.Repeat("a", 600) + "ERROR: unable to download video data: HTTP Error 424"
+	got := truncateDownloadQueueError(msg)
+	if n := len([]rune(got)); n != downloadQueueErrorMaxRunes {
+		t.Fatalf("截断长度 = %d, want %d", n, downloadQueueErrorMaxRunes)
+	}
+	if !strings.HasSuffix(got, "HTTP Error 424") {
+		t.Fatalf("应保留末尾错误原因，got=%q", got)
+	}
+}
+
 func TestDownloadQueueMarkRetryOrFailedExhaustsAtThree(t *testing.T) {
 	env := newQueueEnv(t)
 	ctx := context.Background()

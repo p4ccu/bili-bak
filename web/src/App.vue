@@ -155,7 +155,7 @@
           <keep-alive>
             <component :is="Component" :key="$route.path" v-if="$route.meta.keepAlive"/>
           </keep-alive>
-          <component :is="Component" :key="$route.path" v-if="!$route.meta.keepAlive"/>
+          <component :is="Component" :key="routeViewKey($route)" v-if="!$route.meta.keepAlive"/>
         </router-view>
       </main>
     </div>
@@ -164,12 +164,21 @@
 
 <script lang="ts" setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
+import type { RouteLocationNormalizedLoaded } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import ToastContainer from './components/ToastContainer.vue';
 import AppDialog from './components/AppDialog.vue';
 import { withBase } from './lib/url';
 
 const { t, locale } = useI18n();
+// 播放页在同一入口上下文内切换视频时复用组件（不重建、不重拉右侧连播清单）；
+// 仅当入口上下文变化（进度页 / 收藏夹 ID / 订阅 ID）才重建。
+const routeViewKey = (route: RouteLocationNormalizedLoaded): string => {
+  if (route.name === 'video-id') return 'video-view:progress';
+  if (route.name === 'favlist-video-id') return `video-view:fav:${String(route.params.id ?? '')}`;
+  if (route.name === 'subscription-video-id') return `video-view:subscription:${String(route.params.id ?? '')}`;
+  return route.path;
+};
 const isDrawerOpen = ref(false);
 const isLanguageDropdownOpen = ref(false);
 const isMobileLanguageDropdownOpen = ref(false);

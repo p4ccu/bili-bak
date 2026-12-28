@@ -181,6 +181,7 @@ func buildAPIRouterWithDeps(cfg *config.Config, db *storage.DBManager, log *logg
 	videoSvc := service.NewVideoService(service.VideoServiceDeps{
 		DB: db, StoragePublicPath: cfg.StoragePublicPath, DanmakuPath: cfg.DanmakuPath,
 		BasePath: cfg.BasePath(), ReadOnly: settingReadOnlyEnabled(),
+		Context: bgCtx, ProgressCache: true,
 	})
 	NewVideoHandler(videoSvc).Register(r)
 

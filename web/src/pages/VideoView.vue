@@ -724,13 +724,24 @@ const onPlayerEnded = () => {
 // 起点 = 当前视频前 2 条；DOM 增量渲染（数据在内存，切片零开销）。
 const PLAYLIST_PAGE_SIZE = 30
 const playlistDisplayCount = ref(PLAYLIST_PAGE_SIZE)
-const playlistStartIndex = computed(() => Math.max(0, playlistIndex.value - 2))
+// 清单窗口起点只在「初始化」或「当前视频落出已渲染窗口」时调整；
+// 在窗口内点击下一个视频时保持原起点与顺序不变，避免列表跳动/看似重排。
+const playlistWindowStart = ref(0)
 const displayedPlaylist = computed(() =>
-    playlist.value.slice(playlistStartIndex.value, playlistStartIndex.value + playlistDisplayCount.value)
+    playlist.value.slice(playlistWindowStart.value, playlistWindowStart.value + playlistDisplayCount.value)
 )
 const hasMorePlaylistItems = computed(() =>
-    playlistStartIndex.value + displayedPlaylist.value.length < playlist.value.length
+    playlistWindowStart.value + displayedPlaylist.value.length < playlist.value.length
 )
+const ensurePlaylistWindowContainsCurrent = () => {
+    const idx = playlistIndex.value
+    if (idx < 0) return
+    const end = playlistWindowStart.value + playlistDisplayCount.value
+    if (idx < playlistWindowStart.value || idx >= end) {
+        playlistWindowStart.value = Math.max(0, idx - 2)
+        playlistDisplayCount.value = Math.max(playlistDisplayCount.value, PLAYLIST_PAGE_SIZE)
+    }
+}
 
 /**
  * 清单超前加载（v4·按用户规则简化）：
@@ -796,8 +807,9 @@ const stopFillPolling = () => {
     }
 }
 
-/** 切集后重置清单窗口（起点=当前视频前 2 条）并立即按目标高度铺满 */
+/** 重置清单窗口（起点=当前视频前 2 条）并立即按目标高度铺满 */
 const resetPlaylistWindow = () => {
+    playlistWindowStart.value = Math.max(0, playlistIndex.value - 2)
     playlistDisplayCount.value = 6
     nextTick(() => {
         setupAlignObserver()
@@ -808,6 +820,7 @@ const resetPlaylistWindow = () => {
 // 视频/清单异步数据（先后顺序任意）就绪后重建观察、铺满并开启保底轮询 ——
 // 修复"清单先于模板渲染完成导致观察器挂在空 ref 上"的死角
 watch([videoInfo, playlist], () => {
+    ensurePlaylistWindowContainsCurrent()
     nextTick(() => {
         setupAlignObserver()
         fillPlaylist()
@@ -952,7 +965,12 @@ watch(() => [route.name as string, readRouteVideoId()] as const, (current, previ
         if (data) {
             videoInfo.value = data
             playPart(data.video_parts?.[0]?.id ?? 0)
-            resetPlaylistWindow()
+            // 同一清单内切换视频：只在当前项落出已渲染窗口时才调整起点，保持列表顺序稳定
+            ensurePlaylistWindowContainsCurrent()
+            nextTick(() => {
+                setupAlignObserver()
+                fillPlaylist()
+            })
             scrollTitleToTop()
         }
     })

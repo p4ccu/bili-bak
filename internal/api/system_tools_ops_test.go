@@ -20,6 +20,43 @@ import (
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
+func TestSystemInfoUsesCachedCountsSnapshot(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	repo := storage.NewSystemRepo(env.db)
+	ctx := context.Background()
+	cached := map[string]int64{
+		"stat_favorite_lists": 11,
+		"stat_videos":         2222,
+		"stat_video_parts":    3333,
+		"stat_danmaku":        4444,
+		"stat_comments":       5555,
+		"stat_emotes":         666,
+		"stat_db_size":        7 * 1024 * 1024,
+	}
+	for k, v := range cached {
+		if err := repo.WriteCacheInt64(ctx, k, v); err != nil {
+			t.Fatalf("WriteCacheInt64(%s): %v", k, err)
+		}
+	}
+	rec := env.request(http.MethodGet, "/api/system/info", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("system/info = %d %s", rec.Code, rec.Body)
+	}
+	dbUsage, _ := rec.JSON(t)["database_usage"].(map[string]any)
+	checks := map[string]float64{
+		"favorite_lists": 11, "videos": 2222, "video_parts": 3333,
+		"danmaku": 4444, "comments": 5555, "emotes": 666,
+	}
+	for k, want := range checks {
+		if got, _ := dbUsage[k].(float64); got != want {
+			t.Errorf("database_usage.%s = %v, want %v（应直接读缓存）", k, got, want)
+		}
+	}
+	if got, _ := dbUsage["db_size"].(string); got != "7 MB" {
+		t.Errorf("database_usage.db_size = %q, want 7 MB", got)
+	}
+}
+
 func TestSystemInfoCountsAndMediaUsage(t *testing.T) {
 	env := newSysTestEnv(t, nil)
 	rec := env.request(http.MethodGet, "/api/system/info", "", "")

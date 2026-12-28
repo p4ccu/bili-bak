@@ -14,6 +14,7 @@ func (c *Client) FetchVideoComments(ctx context.Context, oid int64, opts *Commen
 	minCount := DefaultCommentMinCount
 	maxPages := DefaultCommentMaxPages
 	disableSubComments := false
+	maxDuration := DefaultCommentFetchMaxDuration
 	if opts != nil {
 		if opts.MinCount > 0 {
 			minCount = opts.MinCount
@@ -22,6 +23,20 @@ func (c *Client) FetchVideoComments(ctx context.Context, oid int64, opts *Commen
 			maxPages = opts.MaxPages
 		}
 		disableSubComments = opts.DisableSubComments
+		if opts.MaxDuration > 0 {
+			maxDuration = opts.MaxDuration
+		}
+	}
+
+	// 时间预算：评论楼中楼抓取耗时不可控；到点返回已抓取的部分评论并正常结束（避免 30m Job 超时反复重试）。
+	fetchCtx := ctx
+	var cancel context.CancelFunc
+	if maxDuration > 0 {
+		fetchCtx, cancel = context.WithTimeout(ctx, maxDuration)
+		defer cancel()
+	}
+	budgetExceeded := func() bool {
+		return fetchCtx.Err() != nil && ctx.Err() == nil
 	}
 
 	all := make([]Comment, 0)
@@ -45,13 +60,22 @@ func (c *Client) FetchVideoComments(ctx context.Context, oid int64, opts *Commen
 	next := "0"
 	fetchedRootCount := 0
 	for page := 1; page <= maxPages; page++ {
+		if budgetExceeded() {
+			return all, nil
+		}
 		if page > 1 {
-			if err := c.sleepRange(ctx, 1500*time.Millisecond, 3500*time.Millisecond); err != nil {
+			if err := c.sleepRange(fetchCtx, 1500*time.Millisecond, 3500*time.Millisecond); err != nil {
+				if budgetExceeded() {
+					return all, nil
+				}
 				return all, err
 			}
 		}
-		pageResp, err := c.GetCommentMainPage(ctx, oid, next)
+		pageResp, err := c.GetCommentMainPage(fetchCtx, oid, next)
 		if err != nil {
+			if budgetExceeded() {
+				return all, nil
+			}
 			return all, err
 		}
 		if page == 1 && pageResp.Top != nil {
@@ -59,17 +83,26 @@ func (c *Client) FetchVideoComments(ctx context.Context, oid int64, opts *Commen
 			add(top)
 			fetchedRootCount++
 			if !disableSubComments && top.RCount > 0 {
-				for _, sub := range c.fetchAllSubCommentsSilent(ctx, oid, top.Rpid) {
+				for _, sub := range c.fetchAllSubCommentsSilent(fetchCtx, oid, top.Rpid) {
 					add(sub)
+				}
+				if budgetExceeded() {
+					return all, nil
 				}
 			}
 		}
 		for _, reply := range pageResp.Replies {
+			if budgetExceeded() {
+				return all, nil
+			}
 			add(reply)
 			fetchedRootCount++
 			if !disableSubComments && reply.RCount > 0 {
-				for _, sub := range c.fetchAllSubCommentsSilent(ctx, oid, reply.Rpid) {
+				for _, sub := range c.fetchAllSubCommentsSilent(fetchCtx, oid, reply.Rpid) {
 					add(sub)
+				}
+				if budgetExceeded() {
+					return all, nil
 				}
 			}
 		}

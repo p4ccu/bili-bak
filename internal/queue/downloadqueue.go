@@ -95,7 +95,8 @@ func truncateDownloadQueueError(msg string) string {
 	if len(runes) <= downloadQueueErrorMaxRunes {
 		return msg
 	}
-	return string(runes[:downloadQueueErrorMaxRunes])
+	// yt-dlp 的进度输出在前、真正错误在末尾：保留末尾片段，避免把 ERROR 原因截掉。
+	return string(runes[len(runes)-downloadQueueErrorMaxRunes:])
 }
 
 // Enqueue 入队一个下载任务：

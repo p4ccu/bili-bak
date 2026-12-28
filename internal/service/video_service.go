@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/config"
@@ -34,6 +36,10 @@ type VideoServiceDeps struct {
 	ReadOnly          bool   // BILIBILI_SETTING_READ_ONLY
 	Logger            *slog.Logger
 	Now               func() time.Time
+	// ProgressCache 启用进度页快照预计算（生产路由开启；单测默认关闭以保持实时语义）。
+	ProgressCache           bool
+	ProgressRefreshInterval time.Duration
+	Context                 context.Context // 进程生命周期上下文（用于后台刷新）
 }
 
 // VideoService 提供视频与媒体模块的查询/删除能力。
@@ -45,6 +51,15 @@ type VideoService struct {
 	readOnly    bool
 	logger      *slog.Logger
 	now         func() time.Time
+
+	progressCacheEnabled    bool
+	progressRefreshInterval time.Duration
+	progressLifecycleCtx    context.Context
+	progressMu              sync.RWMutex
+	progressSnapshot        *progressSnapshot
+	progressExpiresAt       time.Time
+	progressRefreshMu       sync.Mutex
+	progressRefreshing      atomic.Bool
 }
 
 // NewVideoService 构造视频服务；storageRoot/danmakuPath 规范化为绝对路径。
@@ -75,7 +90,7 @@ func NewVideoService(deps VideoServiceDeps) *VideoService {
 	if now == nil {
 		now = time.Now
 	}
-	return &VideoService{
+	svc := &VideoService{
 		repo:        repo,
 		storageRoot: root,
 		danmakuPath: danmaku,
@@ -84,6 +99,25 @@ func NewVideoService(deps VideoServiceDeps) *VideoService {
 		logger:      deps.Logger,
 		now:         now,
 	}
+	if deps.ProgressCache && repo != nil {
+		svc.progressCacheEnabled = true
+		svc.progressRefreshInterval = deps.ProgressRefreshInterval
+		if svc.progressRefreshInterval <= 0 {
+			svc.progressRefreshInterval = 30 * time.Second
+		}
+		svc.progressLifecycleCtx = deps.Context
+		warmCtx := deps.Context
+		if warmCtx == nil {
+			warmCtx = context.Background()
+		}
+		if err := svc.WarmProgressCache(warmCtx); err != nil && svc.logger != nil {
+			svc.logger.Warn("预热进度页快照失败", "error", err)
+		}
+		if deps.Context != nil {
+			go svc.progressCacheLoop(deps.Context)
+		}
+	}
+	return svc
 }
 
 // ReadOnly 返回只读开关（BILIBILI_SETTING_READ_ONLY）。
@@ -1025,12 +1059,52 @@ func (s *VideoService) VideoTags(ctx context.Context, id int64) (bool, json.RawM
 	return true, normalizeTagsJSON(tags, true), nil
 }
 
-// Progress 实现 GET /api/progress：stat 实时聚合，data 按 fav_time 混合排序；
+// Progress 实现 GET /api/progress：生产启用预计算快照（秒回）；单测/未启用缓存时实时计算。
 // chunk=true 时返回分页与 total/has_more。
 func (s *VideoService) Progress(ctx context.Context, chunk bool, offset, limit int) (*ProgressResult, error) {
 	if s.repo == nil {
 		return nil, errors.New("service: video repo 未初始化")
 	}
+	if s.progressCacheEnabled {
+		snap, err := s.ensureProgressSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		data := snap.Data
+		if chunk {
+			if offset < 0 {
+				offset = 0
+			}
+			if limit < 0 {
+				limit = 0
+			}
+			start := offset
+			if start > len(data) {
+				start = len(data)
+			}
+			end := start + limit
+			if end > len(data) {
+				end = len(data)
+			}
+			data = data[start:end]
+		}
+		if data == nil {
+			data = make([]ProgressVideoJSON, 0)
+		}
+		res := &ProgressResult{
+			Data:   data,
+			Stat:   snap.Stat,
+			Offset: offset,
+			Limit:  limit,
+			Total:  snap.Total,
+			Chunk:  chunk,
+		}
+		if chunk {
+			res.HasMore = int64(offset+limit) < snap.Total
+		}
+		return res, nil
+	}
+
 	stat, err := s.repo.VideoStats(ctx, storage.VideoListFilter{})
 	if err != nil {
 		return nil, err
@@ -1046,7 +1120,68 @@ func (s *VideoService) Progress(ctx context.Context, chunk bool, offset, limit i
 	if err != nil {
 		return nil, err
 	}
+	res := &ProgressResult{
+		Data:   s.progressDataFromRecords(recs),
+		Stat:   statToJSON(stat),
+		Offset: offset,
+		Limit:  limit,
+		Total:  total,
+		Chunk:  chunk,
+	}
+	if chunk {
+		res.HasMore = int64(offset+limit) < total
+	}
+	return res, nil
+}
 
+// progressSnapshot 是进度页/进度连播清单的预计算快照（不可变，按引用只读共享）。
+type progressSnapshot struct {
+	Data     []ProgressVideoJSON
+	Stat     VideoStatJSON
+	Playlist []LightweightVideo
+	Total    int64
+}
+
+// WarmProgressCache 同步重建进度页快照（列表 + stat + 连播清单）并写入内存缓存。
+func (s *VideoService) WarmProgressCache(ctx context.Context) error {
+	if s.repo == nil {
+		return errors.New("service: video repo 未初始化")
+	}
+	s.progressRefreshMu.Lock()
+	defer s.progressRefreshMu.Unlock()
+	snap, err := s.buildProgressSnapshot(ctx)
+	if err != nil {
+		return err
+	}
+	s.progressMu.Lock()
+	s.progressSnapshot = snap
+	s.progressExpiresAt = s.now().Add(s.progressRefreshInterval)
+	s.progressMu.Unlock()
+	return nil
+}
+
+func (s *VideoService) buildProgressSnapshot(ctx context.Context) (*progressSnapshot, error) {
+	stat, err := s.repo.VideoStats(ctx, storage.VideoListFilter{})
+	if err != nil {
+		return nil, err
+	}
+	recs, err := s.repo.ListProgress(ctx, false, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.repo.ListProgressPlaylist(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &progressSnapshot{
+		Data:     s.progressDataFromRecords(recs),
+		Stat:     statToJSON(stat),
+		Playlist: s.progressPlaylistFromRows(rows),
+		Total:    int64(len(recs)),
+	}, nil
+}
+
+func (s *VideoService) progressDataFromRecords(recs []storage.ProgressRecord) []ProgressVideoJSON {
 	data := make([]ProgressVideoJSON, 0, len(recs))
 	for _, r := range recs {
 		var coverURL *string
@@ -1071,31 +1206,10 @@ func (s *VideoService) Progress(ctx context.Context, chunk bool, offset, limit i
 			CoverImageURL:      coverURL,
 		})
 	}
-
-	res := &ProgressResult{
-		Data:   data,
-		Stat:   statToJSON(stat),
-		Offset: offset,
-		Limit:  limit,
-		Total:  total,
-		Chunk:  chunk,
-	}
-	if chunk {
-		res.HasMore = int64(offset+limit) < total
-	}
-	return res, nil
+	return data
 }
 
-// ProgressPlaylist 实现 GET /api/progress/playlist：进度页自动连播清单，
-// 仅含已下载视频并按最近下载时间倒序，返回结构与 /api/fav/{id}/videos 对齐。
-func (s *VideoService) ProgressPlaylist(ctx context.Context) ([]LightweightVideo, error) {
-	if s.repo == nil {
-		return nil, errors.New("service: video repo 未初始化")
-	}
-	rows, err := s.repo.ListProgressPlaylist(ctx)
-	if err != nil {
-		return nil, err
-	}
+func (s *VideoService) progressPlaylistFromRows(rows []storage.LightweightVideoRow) []LightweightVideo {
 	out := make([]LightweightVideo, 0, len(rows))
 	for _, r := range rows {
 		var coverURL *string
@@ -1134,7 +1248,91 @@ func (s *VideoService) ProgressPlaylist(ctx context.Context) ([]LightweightVideo
 			CoverImageURL:      coverURL,
 		})
 	}
-	return out, nil
+	return out
+}
+
+func (s *VideoService) progressCacheLoop(ctx context.Context) {
+	ticker := time.NewTicker(s.progressRefreshInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s.triggerProgressRefresh()
+		}
+	}
+}
+
+func (s *VideoService) triggerProgressRefresh() {
+	if !s.progressRefreshing.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer s.progressRefreshing.Store(false)
+		baseCtx := s.progressLifecycleCtx
+		if baseCtx == nil {
+			baseCtx = context.Background()
+		}
+		refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(baseCtx), 2*time.Minute)
+		defer cancel()
+		if err := s.WarmProgressCache(refreshCtx); err != nil && s.logger != nil {
+			s.logger.Warn("刷新进度页快照失败", "error", err)
+		}
+	}()
+}
+
+func (s *VideoService) ensureProgressSnapshot(ctx context.Context) (*progressSnapshot, error) {
+	s.progressMu.RLock()
+	snap := s.progressSnapshot
+	expired := !s.progressExpiresAt.IsZero() && !s.now().Before(s.progressExpiresAt)
+	s.progressMu.RUnlock()
+	if snap != nil {
+		if expired {
+			s.triggerProgressRefresh()
+		}
+		return snap, nil
+	}
+	// 冷缓存兜底：单飞构建一次，避免并发请求重复扫表。
+	s.progressRefreshMu.Lock()
+	defer s.progressRefreshMu.Unlock()
+	s.progressMu.RLock()
+	snap = s.progressSnapshot
+	s.progressMu.RUnlock()
+	if snap != nil {
+		return snap, nil
+	}
+	built, err := s.buildProgressSnapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	s.progressMu.Lock()
+	s.progressSnapshot = built
+	s.progressExpiresAt = s.now().Add(s.progressRefreshInterval)
+	s.progressMu.Unlock()
+	return built, nil
+}
+
+// ProgressPlaylist 实现 GET /api/progress/playlist：进度页自动连播清单，
+// 仅含已下载视频并按最近下载时间倒序；启用缓存时与进度快照同步刷新。
+func (s *VideoService) ProgressPlaylist(ctx context.Context) ([]LightweightVideo, error) {
+	if s.repo == nil {
+		return nil, errors.New("service: video repo 未初始化")
+	}
+	if s.progressCacheEnabled {
+		snap, err := s.ensureProgressSnapshot(ctx)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]LightweightVideo, len(snap.Playlist))
+		copy(out, snap.Playlist)
+		return out, nil
+	}
+	rows, err := s.repo.ListProgressPlaylist(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return s.progressPlaylistFromRows(rows), nil
 }
 
 // DeleteVideos 实现 DELETE /api/videos/{id}：

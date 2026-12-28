@@ -316,6 +316,38 @@ var (
 	coverPivotKeys = []string{"coverable_type", "coverable_id", "cover_id", "created_at", "updated_at"}
 )
 
+func TestFavListFallsBackToLatestVideoCoverWhenFavoriteHasNoCover(t *testing.T) {
+	env := newFavSubTestEnv(t, false, nil)
+	const favID int64 = 124416686
+	var latestVideoID int64
+	if err := env.db.MainRead().QueryRow(
+		`SELECT v.id FROM favorite_list_videos flv JOIN videos v ON v.id = flv.video_id
+		 WHERE flv.favorite_list_id = ? AND v.deleted_at IS NULL
+		 ORDER BY COALESCE(strftime('%s', v.fav_time), CAST(v.fav_time AS INTEGER), strftime('%s', v.created_at)) DESC, v.created_at DESC, v.id DESC
+		 LIMIT 1`, favID).Scan(&latestVideoID); err != nil {
+		t.Fatalf("读取收藏夹最新视频失败: %v", err)
+	}
+	const latestCover = "https://example.com/latest-video-cover.jpg"
+	if _, err := env.db.MainWrite().Exec(`UPDATE videos SET cover = ?, fav_time = '2099-01-01 00:00:00' WHERE id = ?`, latestCover, latestVideoID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.MainWrite().Exec(`UPDATE favorite_lists SET cover = '' WHERE id = ?`, favID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.db.MainWrite().Exec(`DELETE FROM coverables WHERE coverable_type = 'favorite_list' AND coverable_id = ?`, favID); err != nil {
+		t.Fatal(err)
+	}
+	rec := favSubRequest(t, env.handler, http.MethodGet, "/api/fav", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/fav = %d %s", rec.Code, rec.Body.String())
+	}
+	items := favSubDecodeArray(t, rec)
+	item := favSubFindByID(t, items, favID)
+	if got := favSubString(t, "cover", item["cover"]); got != latestCover {
+		t.Fatalf("收藏夹无封面时 cover = %q, want 最新视频封面 %q", got, latestCover)
+	}
+}
+
 func TestFavSubGetFavListAndDetail(t *testing.T) {
 	env := newFavSubTestEnv(t, false, nil)
 

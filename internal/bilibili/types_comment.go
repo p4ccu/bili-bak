@@ -1,5 +1,7 @@
 package bilibili
 
+import "time"
+
 // Comment 是旧版 CommentClient::formatCommentData 的输出结构：
 // rpid, oid, mid, uname, avatar, content, like, root, parent, ctime,
 // pictures, emotes, is_top。
@@ -44,7 +46,8 @@ type CommentSubPage struct {
 
 // CommentFetchOptions 是 FetchVideoComments 的可选参数。
 type CommentFetchOptions struct {
-	MinCount           int  // 目标根评论数（默认 20）
-	MaxPages           int  // 主评论最多页数（默认 20）
-	DisableSubComments bool // 是否跳过楼中楼抓取
+	MinCount           int           // 目标根评论数（默认 20）
+	MaxPages           int           // 主评论最多页数（默认 20）
+	DisableSubComments bool          // 是否跳过楼中楼抓取
+	MaxDuration        time.Duration // 单次抓取时间预算（默认 6 分钟；到点返回已抓取部分）
 }

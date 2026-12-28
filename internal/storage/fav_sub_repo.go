@@ -283,6 +283,58 @@ func (r *FavSubRepo) ListFavoriteVideos(ctx context.Context, favID int64) ([]Fav
 	return r.queryVideoRows(ctx, query, favID)
 }
 
+// FavoriteLatestCoverRow 是收藏夹内最新视频的封面兜底信息。
+type FavoriteLatestCoverRow struct {
+	FavoriteListID int64
+	Cover          string
+	CoverPath      sql.NullString
+}
+
+// LatestFavoriteVideoCovers 批量返回各收藏夹内最新视频的封面（按 fav_time DESC, created_at DESC, id DESC）。
+// 用于首页收藏夹封面缺失/加载失败时的兜底展示。
+func (r *FavSubRepo) LatestFavoriteVideoCovers(ctx context.Context, favIDs []int64) (map[int64]FavoriteLatestCoverRow, error) {
+	out := make(map[int64]FavoriteLatestCoverRow, len(favIDs))
+	if len(favIDs) == 0 {
+		return out, nil
+	}
+	placeholders := make([]string, len(favIDs))
+	args := make([]any, 0, len(favIDs)+1)
+	args = append(args, CoverableTypeVideo)
+	for i, id := range favIDs {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	query := `SELECT favorite_list_id, cover, cover_path FROM (
+		SELECT flv.favorite_list_id AS favorite_list_id, v.cover AS cover, c.path AS cover_path,
+			ROW_NUMBER() OVER (
+				PARTITION BY flv.favorite_list_id
+				ORDER BY COALESCE(strftime('%s', v.fav_time), CAST(v.fav_time AS INTEGER), strftime('%s', v.created_at)) DESC,
+					v.created_at DESC, v.id DESC
+			) AS rn
+		FROM favorite_list_videos flv
+		INNER JOIN videos v ON v.id = flv.video_id AND v.deleted_at IS NULL
+		LEFT JOIN coverables cb ON cb.coverable_id = v.id AND cb.coverable_type = ?
+		LEFT JOIN covers c ON c.id = cb.cover_id
+		WHERE flv.favorite_list_id IN (` + strings.Join(placeholders, ",") + `)
+	) WHERE rn = 1`
+	rows, err := r.db.mainRead.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: 查询收藏夹最新视频封面失败: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var row FavoriteLatestCoverRow
+		if err := rows.Scan(&row.FavoriteListID, &row.Cover, &row.CoverPath); err != nil {
+			return nil, fmt.Errorf("storage: 扫描收藏夹最新视频封面失败: %w", err)
+		}
+		out[row.FavoriteListID] = row
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: 遍历收藏夹最新视频封面失败: %w", err)
+	}
+	return out, nil
+}
+
 // ListSubscriptionVideos 返回订阅详情内嵌视频（pubtime DESC，可选 created_at DESC 次序）。
 func (r *FavSubRepo) ListSubscriptionVideos(ctx context.Context, subID int64, tieBreakCreatedAt bool) ([]FavSubVideoRow, error) {
 	query := `SELECT ` + embeddedVideoColumns + `

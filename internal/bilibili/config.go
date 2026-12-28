@@ -31,21 +31,23 @@ const (
 	DefaultAppSecret = "560c52ccd288fed045859ed18bffd973"
 
 	// 超时、分页与重试默认值。
-	DefaultTimeout              = 30 * time.Second
-	DefaultConnectTimeout       = 10 * time.Second
-	DefaultFavVideosPageSize    = 40
-	DefaultWBIKeyTTL            = 30 * time.Minute
-	DefaultSuspendDuration      = 2 * time.Hour
-	DefaultMaxSuspendDuration   = 8 * time.Hour
-	DefaultMaxAttempts          = 3
-	DefaultRetryBaseDelay       = time.Second
-	DefaultRetryMaxDelay        = 60 * time.Second
-	DefaultRetryJitter          = 0.2
-	DefaultCommentMinCount      = 20
-	DefaultCommentMaxPages      = 20
-	DefaultSubCommentMaxPages   = 3
-	DanmakuSegmentDuration      = 360
-	CookieExpiredNotifyInterval = 24 * time.Hour
+	DefaultTimeout            = 30 * time.Second
+	DefaultConnectTimeout     = 10 * time.Second
+	DefaultFavVideosPageSize  = 40
+	DefaultWBIKeyTTL          = 30 * time.Minute
+	DefaultSuspendDuration    = 2 * time.Hour
+	DefaultMaxSuspendDuration = 8 * time.Hour
+	DefaultMaxAttempts        = 3
+	DefaultRetryBaseDelay     = time.Second
+	DefaultRetryMaxDelay      = 60 * time.Second
+	DefaultRetryJitter        = 0.2
+	DefaultCommentMinCount    = 20
+	DefaultCommentMaxPages    = 20
+	DefaultSubCommentMaxPages = 3
+	// DefaultCommentFetchMaxDuration 是单次评论抓取时间预算：到点返回已抓部分，避免 Job 30m 超时循环。
+	DefaultCommentFetchMaxDuration = 6 * time.Minute
+	DanmakuSegmentDuration         = 360
+	CookieExpiredNotifyInterval    = 24 * time.Hour
 
 	// 限流默认值。
 	DefaultRequestsPerSecond = 5

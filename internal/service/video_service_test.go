@@ -24,6 +24,65 @@ type svcFixture struct {
 	dir        string
 }
 
+func TestProgressCacheSnapshotServesChunksAndRefreshes(t *testing.T) {
+	fx := newSvcFixture(t, true)
+	ctx := context.Background()
+	cached := NewVideoService(VideoServiceDeps{
+		DB:                      fx.db,
+		StoragePublicPath:       fx.storageDir,
+		DanmakuPath:             fx.danmakuDir,
+		ProgressCache:           true,
+		ProgressRefreshInterval: time.Hour,
+	})
+	full, err := cached.Progress(ctx, false, 0, 0)
+	if err != nil {
+		t.Fatalf("Progress full: %v", err)
+	}
+	if len(full.Data) == 0 {
+		t.Fatal("进度页快照为空")
+	}
+	if full.Total != int64(len(full.Data)) {
+		t.Fatalf("Total = %d, want %d", full.Total, len(full.Data))
+	}
+	chunked, err := cached.Progress(ctx, true, 1, 2)
+	if err != nil {
+		t.Fatalf("Progress chunk: %v", err)
+	}
+	if len(chunked.Data) != 2 || chunked.Data[0].ID != full.Data[1].ID || chunked.Data[1].ID != full.Data[2].ID {
+		t.Fatalf("chunk data 与全量切片不一致: %+v", chunked.Data)
+	}
+	if !chunked.HasMore || chunked.Total != full.Total {
+		t.Fatalf("chunk 元数据异常: total=%d has_more=%v", chunked.Total, chunked.HasMore)
+	}
+	playlist, err := cached.ProgressPlaylist(ctx)
+	if err != nil || len(playlist) == 0 {
+		t.Fatalf("ProgressPlaylist cache: len=%d err=%v", len(playlist), err)
+	}
+
+	firstID := full.Data[0].ID
+	oldTitle := full.Data[0].Title
+	if _, err := fx.db.MainWrite().ExecContext(ctx, `UPDATE videos SET title = ? WHERE id = ?`, "缓存刷新验证标题", firstID); err != nil {
+		t.Fatal(err)
+	}
+	stale, err := cached.Progress(ctx, false, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stale.Data[0].Title != oldTitle {
+		t.Fatalf("命中缓存时应保持旧标题 %q, got %q", oldTitle, stale.Data[0].Title)
+	}
+	if err := cached.WarmProgressCache(ctx); err != nil {
+		t.Fatalf("WarmProgressCache: %v", err)
+	}
+	fresh, err := cached.Progress(ctx, false, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh.Data[0].Title != "缓存刷新验证标题" {
+		t.Fatalf("刷新后标题 = %q", fresh.Data[0].Title)
+	}
+}
+
 func svcTestdata(elem ...string) string {
 	return filepath.Join(append([]string{"..", "..", "testdata"}, elem...)...)
 }

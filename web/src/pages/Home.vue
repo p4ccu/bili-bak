@@ -19,9 +19,11 @@
                         <Image class="w-full h-full object-cover transition-all duration-300"
                             draggable="false"
                             :class="{'hover:scale-105': dragIndex === null}" 
-                            :src="item.cover ? (item.cover.startsWith('http') ? item.cover : image(item.cover)) : '/assets/images/notfound.webp'" 
+                            :src="homeCover(item)"
+                            :fallback-src="'/assets/images/notfound.webp'"
                             :title="item.title" 
-                            referrerpolicy="no-referrer" />
+                            referrerpolicy="no-referrer"
+                            @error="onCoverError(item)" />
                     </div>
                 </RouterLink>
                 
@@ -49,6 +51,29 @@ const { t } = useI18n();
 
 const favList = ref<Favorite[]>([]);
 
+// 收藏夹封面加载失败时，懒加载该收藏夹内最新视频的封面作为兜底（不改变 /api/fav 契约字段）
+const fallbackCovers = ref<Record<number, string>>({});
+const fallbackLoading = new Set<number>();
+const homeCover = (item: Favorite): string => {
+    const raw = fallbackCovers.value[item.id] || item.cover || '';
+    if (!raw) return '/assets/images/notfound.webp';
+    return raw.startsWith('http') ? raw : image(raw);
+};
+const onCoverError = async (item: Favorite) => {
+    if (item.id <= 0 || fallbackLoading.has(item.id) || fallbackCovers.value[item.id]) return;
+    fallbackLoading.add(item.id);
+    try {
+        const list = await getFavVideos(item.id);
+        const latest = (list ?? []).find(video => (video.cover_image_url || video.cover || '').trim() !== '');
+        const raw = latest?.cover_image_url || latest?.cover || '';
+        if (raw) fallbackCovers.value = { ...fallbackCovers.value, [item.id]: raw };
+    } catch (e) {
+        console.error('加载收藏夹兜底封面失败:', e);
+    } finally {
+        fallbackLoading.delete(item.id);
+    }
+};
+
 // 【第20项】首页滚动位置恢复：keep-alive 页面切走时记录窗口滚动位置，返回时还原
 const savedScrollY = ref(0);
 onActivated(() => {
@@ -60,7 +85,7 @@ onDeactivated(() => {
 
 import { formatTimestamp, image } from "../lib/helper"
 import Image from '@/components/Image.vue';
-import { getFavList, reorderFavs } from '@/api/fav';
+import { getFavList, getFavVideos, reorderFavs } from '@/api/fav';
 
 
 getFavList().then((result) => {

@@ -242,8 +242,9 @@ func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
 			}
 			return d.deferDownloadOnRisk(ctx, dqID, dlErr, reason, "download_video", attrs...)
 		}
-		d.logWarn("jobs: 视频下载失败", appendLogAttrs(attrs, "video_part_id", part.ID, "error", dlErr)...)
-		d.markDownloadQueueRetryOrFailed(ctx, dqID, dlErr.Error())
+		summary := summarizeDownloadError(dlErr)
+		d.logWarn("jobs: 视频下载失败", appendLogAttrs(attrs, "video_part_id", part.ID, "error", summary)...)
+		d.markDownloadQueueRetryOrFailed(ctx, dqID, summary)
 		return nil
 	}
 	if fi, statErr := os.Stat(abs); statErr == nil && fi.Size() > 0 {
@@ -285,6 +286,7 @@ func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
 		_, _ = d.Notifier.EnqueueVideoDownloaded(ctx, video.ID, part.ID)
 	}
 	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueFast, JobType: queue.JobTriggerProcessDownloadQueue, RunAt: nowTime.Add(time.Second)})
+	d.schedulePostDownloadFollowUps(ctx, video.ID, part.ID, nowTime)
 	return nil
 }
 
@@ -371,8 +373,9 @@ func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
 			}
 			return d.deferDownloadOnRisk(ctx, dqID, dlErr, reason, "download_audio", audioAttrs...)
 		}
-		d.logWarn("jobs: 音频下载失败", appendLogAttrs(audioAttrs, "error", dlErr)...)
-		d.markDownloadQueueRetryOrFailed(ctx, dqID, dlErr.Error())
+		summary := summarizeDownloadError(dlErr)
+		d.logWarn("jobs: 音频下载失败", appendLogAttrs(audioAttrs, "error", summary)...)
+		d.markDownloadQueueRetryOrFailed(ctx, dqID, summary)
 		return nil
 	}
 	if fi, statErr := os.Stat(abs); statErr == nil && fi.Size() > 0 {
@@ -393,6 +396,7 @@ func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
 		_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
 	}
 	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueFast, JobType: queue.JobTriggerProcessDownloadQueue, RunAt: nowTime.Add(time.Second)})
+	d.schedulePostDownloadFollowUps(ctx, video.ID, 0, nowTime)
 	return nil
 }
 
@@ -423,6 +427,44 @@ func (d *Deps) deferDownloadOnRisk(ctx context.Context, dqID int64, err error, t
 		d.logWarn("jobs: 命中 412 风控，下载槽位已归还 pending，等待风控结束后重试", appendLogAttrs(logAttrs, "error", err)...)
 	}
 	return nil
+}
+
+// summarizeDownloadError 从 yt-dlp 输出中提取真正错误行（ERROR: / 最后非空行），
+// 避免把大段进度日志写进 download_queue（之前截断前 500 字导致错误原因丢失）。
+func summarizeDownloadError(err error) string {
+	if err == nil {
+		return ""
+	}
+	var de *media.DownloadError
+	if !errors.As(err, &de) || strings.TrimSpace(de.Output) == "" {
+		return err.Error()
+	}
+	lines := strings.Split(strings.ReplaceAll(de.Output, "\r", "\n"), "\n")
+	errorLines := make([]string, 0, 2)
+	lastNonEmpty := ""
+	for _, raw := range lines {
+		line := strings.TrimSpace(raw)
+		if line == "" {
+			continue
+		}
+		lastNonEmpty = line
+		upper := strings.ToUpper(line)
+		if strings.HasPrefix(upper, "ERROR:") || strings.Contains(upper, "ERROR:") {
+			errorLines = append(errorLines, line)
+		}
+	}
+	if len(errorLines) > 0 {
+		// 保留最后一条及前一条错误（部分 yt-dlp 错误会分两行给出原因）
+		start := len(errorLines) - 2
+		if start < 0 {
+			start = 0
+		}
+		return strings.Join(errorLines[start:], "\n")
+	}
+	if lastNonEmpty != "" {
+		return lastNonEmpty
+	}
+	return de.Error()
 }
 
 func writeSHA256Sidecar(path string) error {

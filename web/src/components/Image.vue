@@ -9,6 +9,7 @@
         :loading="resolvedMode === 'direct' ? 'eager' : 'lazy'"
         decoding="async"
         @load="onLoad"
+        @error="onError"
     >
 </template>
 <script lang="ts" setup>
@@ -20,9 +21,13 @@ const defaultSrc = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALA
 const props = defineProps<{
     src?: string;
     originalSrc?: string;
+    fallbackSrc?: string;
     title: string;
     directLoad?: boolean;
     mode?: 'observer' | 'observer-preload' | 'direct';
+}>();
+const emit = defineEmits<{
+    (e: 'error'): void;
 }>();
 
 const imgEle = ref<HTMLImageElement | null>(null);
@@ -40,7 +45,13 @@ const resolvedMode = computed(() => {
 // withBase：子路径部署（/mybili）补前缀；绝对地址/data URI 原样透传（根部署零变化）
 const resolvedSrc = computed(() => withBase(props.originalSrc ?? props.src ?? ''));
 // 缺省封面占位图为浅色图片；深色主题下压暗，避免订阅/进度等卡片出现大片亮白
-const isPlaceholder = computed(() => /\/assets\/images\/notfound\.webp(?:$|[?#])/.test(resolvedSrc.value));
+const isPlaceholder = computed(() =>
+    /\/assets\/images\/notfound\.webp(?:$|[?#])/.test(src.value) ||
+    /\/assets\/images\/notfound\.webp(?:$|[?#])/.test(resolvedSrc.value)
+);
+const fallbackSrcValue = computed(() => props.fallbackSrc ? withBase(props.fallbackSrc) : '');
+const fallbackTried = ref(false);
+const notFoundSrc = withBase('/assets/images/notfound.webp');
 const resolvedRootMargin = computed(() => resolvedMode.value === 'observer-preload' ? '800px 0px' : '0px');
 const resolvedThreshold = computed(() => resolvedMode.value === 'observer-preload' ? 0 : 0.1);
 
@@ -66,8 +77,25 @@ const loadImage = () => {
 
 const resetImage = () => {
     isLoaded.value = false;
+    fallbackTried.value = false;
     src.value = defaultSrc;
     clearFallbackTimer();
+};
+
+// 主封面加载失败时切换到兜底封面，再失败则回落 notfound 占位图（深色会自动压暗）。
+const onError = () => {
+    emit('error');
+    if (!fallbackTried.value && fallbackSrcValue.value && fallbackSrcValue.value !== resolvedSrc.value) {
+        fallbackTried.value = true;
+        isLoaded.value = false;
+        src.value = fallbackSrcValue.value;
+        return;
+    }
+    fallbackTried.value = true;
+    if (src.value !== notFoundSrc) {
+        isLoaded.value = false;
+        src.value = notFoundSrc;
+    }
 };
 
 const getPreloadOffset = () => {

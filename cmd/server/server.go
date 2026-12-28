@@ -122,14 +122,17 @@ func serve(ctx context.Context, cfg *config.Config, log *logger.Logger, ready ch
 		_ = ln.Close()
 		return err
 	}
-	// 冷缓存异步媒体统计：启动后后台刷新 videos/images 目录大小到 go_cache（不阻塞 HTTP）。
-	go func() {
-		scanCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-		defer cancel()
-		if err := sysSvc.RefreshMediaSizes(scanCtx); err != nil && ctx.Err() == nil {
-			log.Warn("启动时刷新媒体目录大小缓存失败", "error", err)
-		}
-	}()
+	// 启动预热系统统计缓存（数据库计数 + 触发后台媒体目录扫描）：客户端请求直接命中缓存。
+	warmStatsCtx, cancelWarmStats := context.WithTimeout(ctx, 30*time.Second)
+	if err := sysSvc.CalcSystemStats(warmStatsCtx); err != nil && ctx.Err() == nil {
+		log.Warn("启动预热系统统计缓存失败，使用后台扫盘兜底", "error", err)
+		go func() {
+			scanCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			_ = sysSvc.RefreshMediaSizes(scanCtx)
+		}()
+	}
+	cancelWarmStats()
 
 	mainPath, commentsPath, markerPath := db.Paths()
 	log.Info("bili-bak server starting",

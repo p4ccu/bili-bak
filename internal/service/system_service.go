@@ -88,6 +88,7 @@ type SystemService struct {
 	scanMu        sync.Mutex
 	scanRunning   atomic.Bool
 	scanWG        sync.WaitGroup
+	statsWarmMu   sync.Mutex
 
 	cookieChecker  CookieChecker
 	telegramTester TelegramTester
@@ -425,19 +426,34 @@ func formatSystemBytes(bytes int64) string {
 	return strconv.FormatFloat(rounded, 'f', -1, 64) + " " + units[idx]
 }
 
-// GetSystemInfo 返回系统信息与用量指标（计数实时按双库路由统计，媒体大小仅读 go_cache，缺失时后台异步扫描）。
+// GetSystemInfo 返回系统信息与用量指标：计数/DB 大小优先读 go_cache（启动时预热 + 定时刷新），
+// 媒体大小读 go_cache（缺失时后台异步扫描）；只有冷缓存（如单测首请求）才同步回填一次。
 func (s *SystemService) GetSystemInfo(ctx context.Context) (*SystemInfoResponse, error) {
 	if s.repo == nil {
 		return nil, errors.New("service: system repo 未初始化")
 	}
-	counts, err := s.repo.Counts(ctx)
-	if err != nil {
-		return nil, err
+	counts, cached := s.readCachedSystemCounts(ctx)
+	if !cached {
+		s.statsWarmMu.Lock()
+		counts, cached = s.readCachedSystemCounts(ctx)
+		if !cached {
+			live, err := s.repo.Counts(ctx)
+			if err != nil {
+				s.statsWarmMu.Unlock()
+				return nil, err
+			}
+			counts = live
+			_ = s.writeCachedSystemCounts(ctx, live)
+		}
+		s.statsWarmMu.Unlock()
 	}
 	dbVersion, _ := s.repo.SQLiteVersion(ctx)
-	dbSize, ok := s.repo.LiveDatabaseSize(ctx)
+	dbSize, ok, _ := s.repo.ReadCacheInt64(ctx, "stat_db_size")
 	if !ok {
-		dbSize, _, _ = s.repo.ReadCacheInt64(ctx, "stat_db_size")
+		dbSize, ok = s.repo.LiveDatabaseSize(ctx)
+		if ok {
+			_ = s.repo.WriteCacheInt64(ctx, "stat_db_size", dbSize)
+		}
 	}
 	videosSize, videosCached := s.readCachedMediaSize(ctx, "stat_videos_size")
 	imagesSize, imagesCached := s.readCachedMediaSize(ctx, "stat_images_size")
@@ -524,6 +540,40 @@ func measureDirSize(ctx context.Context, dir string) (int64, error) {
 		return 0, err
 	}
 	return total, nil
+}
+
+// 系统统计缓存键（与 CalcSystemStats / Legacy 统计缓存保持一致）。
+var systemCountCacheKeys = []struct {
+	key string
+	dst func(*storage.SystemCounts) *int64
+}{
+	{"stat_favorite_lists", func(c *storage.SystemCounts) *int64 { return &c.FavoriteLists }},
+	{"stat_videos", func(c *storage.SystemCounts) *int64 { return &c.Videos }},
+	{"stat_video_parts", func(c *storage.SystemCounts) *int64 { return &c.VideoParts }},
+	{"stat_danmaku", func(c *storage.SystemCounts) *int64 { return &c.Danmaku }},
+	{"stat_comments", func(c *storage.SystemCounts) *int64 { return &c.Comments }},
+	{"stat_emotes", func(c *storage.SystemCounts) *int64 { return &c.Emotes }},
+}
+
+func (s *SystemService) readCachedSystemCounts(ctx context.Context) (storage.SystemCounts, bool) {
+	var c storage.SystemCounts
+	for _, item := range systemCountCacheKeys {
+		v, ok, err := s.repo.ReadCacheInt64(ctx, item.key)
+		if err != nil || !ok {
+			return storage.SystemCounts{}, false
+		}
+		*item.dst(&c) = v
+	}
+	return c, true
+}
+
+func (s *SystemService) writeCachedSystemCounts(ctx context.Context, c storage.SystemCounts) error {
+	for _, item := range systemCountCacheKeys {
+		if err := s.repo.WriteCacheInt64(ctx, item.key, *item.dst(&c)); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // readCachedMediaSize 仅读取 go_cache 中未过期的媒体目录大小（不触发同步扫盘）。
@@ -621,19 +671,11 @@ func (s *SystemService) CalcSystemStats(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	values := map[string]int64{
-		"stat_favorite_lists": counts.FavoriteLists,
-		"stat_videos":         counts.Videos,
-		"stat_video_parts":    counts.VideoParts,
-		"stat_danmaku":        counts.Danmaku,
-		"stat_comments":       counts.Comments,
-		"stat_emotes":         counts.Emotes,
+	if err := s.writeCachedSystemCounts(ctx, counts); err != nil {
+		return err
 	}
 	if dbSize, ok := s.repo.LiveDatabaseSize(ctx); ok {
-		values["stat_db_size"] = dbSize
-	}
-	for k, v := range values {
-		if err := s.repo.WriteCacheInt64(ctx, k, v); err != nil {
+		if err := s.repo.WriteCacheInt64(ctx, "stat_db_size", dbSize); err != nil {
 			return err
 		}
 	}
