@@ -530,8 +530,12 @@
 ## 追加：服务地址误填完整推送地址导致 404
 
 - 生产日志：`POST /api/cookie/push/api/cookie/push status=404`（脚本 `cfg.server` 已包含 `/api/cookie/push`，脚本又追加一次）。
-- 修复：`normalizeServer` 自动去除 `[?#]` 后内容、末尾 `/` 及 `/api/cookie/push`、`/api/cookie` 后缀（保留子路径如 `/mybili`）；`配置服务地址` 提示可直接粘贴完整推送地址；404 报错附带实际 `pushUrl` 与升级/地址修正指引；设置页地址说明同步更新。
-- 验证：`node --check`、`npm run typecheck` / `npm run build`、`go test ./web ./internal/api -count=1`（新增 `normalizeServer` 断言）通过。
+- **最终约定（按用户确认）**：脚本发送时**不追加 `/api/cookie/push`**，以用户提交的地址为准原样发送。
+  - `getConfig()` 仅 trim 首尾空白，不剥离/不拼接路径；
+  - 配置项更名为“配置 bili-bak 推送地址”，保存时校验合法 http(s) URL；
+  - `const pushUrl = cfg.server` 直接 POST；404 报错提示确认该地址为完整推送地址（通常以 `/api/cookie/push` 结尾）且脚本不会自动追加路径；
+  - 会话页/设置页说明与步骤统一为“直接粘贴完整推送地址，原样发送、不追加路径”。
+- 验证：`node --check`、`npm run typecheck` / `npm run build`、`go test ./web ./internal/api -count=1`（`web/embed_test.go` 断言 `configurePushUrl`、`配置 bili-bak 推送地址`、`const pushUrl = cfg.server;`）通过。
 | 备注 | 未在本轮执行真实 B 站账号的油猴端到端推送（需用户在浏览器安装脚本并配置密钥）；接口/加密/UI 均由上述自动化覆盖 | 剩余验证需部署后人工确认 |
 
 

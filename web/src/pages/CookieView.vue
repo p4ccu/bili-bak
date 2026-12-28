@@ -131,6 +131,7 @@
                                     {{ t('cookie.copy') }}
                                 </button>
                             </div>
+                            <p class="text-xs text-gray-400 mt-1 leading-relaxed">{{ t('cookie.endpointHint') }}</p>
                         </div>
                         <div class="p-4 bg-gray-50 rounded-lg space-y-3">
                             <div class="text-sm text-gray-700">

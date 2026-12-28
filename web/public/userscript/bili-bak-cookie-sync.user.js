@@ -40,17 +40,10 @@
     let statusButton = null;
     let statusResetTimer = null;
 
-    function normalizeServer(input) {
-        // 服务地址允许填写根地址（含子路径如 https://host/mybili），也允许直接粘贴
-        // 页面展示的完整推送地址 .../api/cookie/push；统一去掉末尾接口后缀，避免重复拼接。
-        let server = String(input == null ? '' : input).trim().split(/[?#]/)[0].replace(/\/+$/, '');
-        server = server.replace(/\/api\/cookie(?:\/push)?$/i, '');
-        return server.replace(/\/+$/, '');
-    }
-
     function getConfig() {
         return {
-            server: normalizeServer(GM_getValue(CFG_SERVER, '') || ''),
+            // 以用户提交的完整推送地址为准，脚本不做任何路径拼接/删改（仅去除首尾空白）。
+            server: String(GM_getValue(CFG_SERVER, '') || '').trim(),
             key: String(GM_getValue(CFG_KEY, '') || '').trim(),
         };
     }
@@ -86,21 +79,24 @@
         return true;
     }
 
-    function configureServer() {
+    function configurePushUrl() {
         const cur = getConfig();
         const serverInput = window.prompt(
-            '配置 bili-bak 服务地址（例如 https://nas.example.com 或 https://nas.example.com/mybili；也可直接粘贴页面显示的加密推送地址）',
+            '配置 bili-bak 加密推送地址（请填写完整 URL，例如 https://nas.example.com/api/cookie/push 或 https://nas.example.com/mybili/api/cookie/push）',
             cur.server || ''
         );
         if (serverInput === null) return;
-        const server = normalizeServer(serverInput);
-        if (!/^https?:\/\/[^/]+/i.test(server)) {
-            notify('服务地址无效', '服务地址必须以 http:// 或 https:// 开头');
+        const url = String(serverInput).trim();
+        try {
+            const parsed = new URL(url);
+            if (!/^https?:$/i.test(parsed.protocol)) throw new Error('invalid protocol');
+        } catch (e) {
+            notify('推送地址无效', '请填写完整的 http(s) 推送地址（例如 https://host/api/cookie/push）');
             return;
         }
-        GM_setValue(CFG_SERVER, server);
+        GM_setValue(CFG_SERVER, url);
         resetPushState();
-        notify('服务地址已保存', server);
+        notify('推送地址已保存', url);
         if (!maybePushAfterConfig()) {
             setButtonStatus('地址已保存，待配置密钥', 4000);
             notify('还需配置推送密钥', '请在油猴菜单点击“配置推送密钥”');
@@ -132,7 +128,7 @@
         notify('推送密钥已保存', maskKey(key));
         if (!maybePushAfterConfig()) {
             setButtonStatus('密钥已保存，待配置地址', 4000);
-            notify('还需配置服务地址', '请在油猴菜单点击“配置服务地址”');
+            notify('还需配置推送地址', '请在油猴菜单点击“配置推送地址”');
         }
     }
 
@@ -142,7 +138,7 @@
         const lastText = lastPush ? new Date(lastPush).toLocaleString() : '尚未同步';
         window.alert(
             `Bili-bak Cookie 同步\n` +
-            `服务地址：${cfg.server || '未配置'}\n` +
+            `推送地址：${cfg.server || '未配置'}\n` +
             `推送密钥：${cfg.key ? '已配置' : '未配置'}\n` +
             `上次成功推送：${lastText}`
         );
@@ -307,8 +303,8 @@
         if (!cfg.server || !cfg.key) {
             if (manual) {
                 if (!cfg.server) {
-                    setButtonStatus('请先配置服务地址', 3000);
-                    configureServer();
+                    setButtonStatus('请先配置推送地址', 3000);
+                    configurePushUrl();
                 } else {
                     setButtonStatus('请先配置推送密钥', 3000);
                     configureKey();
@@ -348,7 +344,8 @@
             const plain = { version: 1, cookies: cookieText, timestamp, nonce: nonceText };
             const ciphertext = await encryptPayload(cfg.key, plain, nonce);
             const body = JSON.stringify({ version: 1, nonce: nonceText, timestamp, ciphertext });
-            const pushUrl = `${cfg.server}/api/cookie/push`;
+            // 以用户提交的地址为准，直接作为完整推送 URL 使用（不追加 /api/cookie/push）。
+            const pushUrl = cfg.server;
             const resp = await gmRequest({
                 method: 'POST',
                 url: pushUrl,
@@ -365,8 +362,8 @@
             if (resp.status < 200 || resp.status >= 300 || !data.success) {
                 if (resp.status === 404) {
                     throw new Error(
-                        `HTTP 404：未找到推送接口 ${pushUrl}。请确认 bili-bak 已升级到包含 /api/cookie/push 的版本，` +
-                        '并在“配置服务地址”中填写服务根地址（含子路径如 /mybili；直接粘贴完整推送地址也可）。'
+                        `HTTP 404：未找到推送接口 ${pushUrl}。请确认该地址为完整推送地址（通常以 /api/cookie/push 结尾），` +
+                        '并确认 bili-bak 已升级到包含 /api/cookie/push 的版本（脚本不会自动追加路径）。'
                     );
                 }
                 const detail = data.message ? String(data.message) : '';
@@ -399,7 +396,7 @@
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = '🍪 同步 Bili-bak';
-        btn.title = 'Bili-bak Cookie 自动同步（点击同步/继续配置；油猴菜单可分别配置服务地址与推送密钥）';
+        btn.title = 'Bili-bak Cookie 自动同步（点击同步/继续配置；油猴菜单可分别配置推送地址与推送密钥）';
         btn.style.cssText = [
             'position:fixed', 'right:16px', 'bottom:16px', 'z-index:2147483000',
             'padding:8px 12px', 'border-radius:9999px', 'border:1px solid rgba(255,255,255,.35)',
@@ -414,7 +411,7 @@
             event.preventDefault();
             event.stopPropagation();
             const cfg = getConfig();
-            if (!cfg.server) configureServer();
+            if (!cfg.server) configurePushUrl();
             else if (!cfg.key) configureKey();
             else pushCookies(true);
         });
@@ -431,7 +428,7 @@
             // ignore
         }
     };
-    registerMenu('配置 bili-bak 服务地址', configureServer);
+    registerMenu('配置 bili-bak 推送地址', configurePushUrl);
     registerMenu('配置 Cookie 推送密钥', configureKey);
     registerMenu('立即推送 Cookie 到 Bili-bak', () => pushCookies(true));
     registerMenu('查看 Bili-bak 同步状态', showStatus);

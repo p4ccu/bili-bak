@@ -300,12 +300,11 @@ func TestDistCookieSyncUserscriptServed(t *testing.T) {
 		"/api/cookie/push",
 		"所有 Cookie（包含 HttpOnly）",
 		"window.location.href",
-		"configureServer",
+		"configurePushUrl",
 		"configureKey",
-		"配置 bili-bak 服务地址",
+		"配置 bili-bak 推送地址",
 		"配置 Cookie 推送密钥",
-		"function normalizeServer",
-		"api\\/cookie(?:\\/push)?$",
+		"const pushUrl = cfg.server;",
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("userscript 缺少预期片段 %q", want)
