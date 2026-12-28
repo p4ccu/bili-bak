@@ -70,3 +70,58 @@ export async function setQueuePriority(id: number, priority: number): Promise<{ 
     })
     return res.json()
 }
+
+export type JobTaskCategory = 'danmaku' | 'comments' | 'cover' | 'transcode'
+export type JobTaskStatus = 'pending' | 'running' | 'done' | 'failed' | 'cancelled'
+
+export interface JobTaskItem {
+    id: number
+    job_type: string
+    category: JobTaskCategory
+    status: JobTaskStatus
+    attempts: number
+    max_attempts: number
+    error_msg: string | null
+    run_at: string | null
+    created_at: string | null
+    updated_at: string | null
+    video_id: number | null
+    video_part_id: number | null
+    video_title: string | null
+    video_bvid: string | null
+    video_cover: Cover | null
+    part_title: string | null
+    target: string | null
+}
+
+export interface JobTaskStat {
+    pending: number
+    running: number
+    done: number
+    failed: number
+    cancelled: number
+}
+
+export interface JobTaskListResponse {
+    list: JobTaskItem[]
+    total: number
+    stat: JobTaskStat
+}
+
+export async function getJobTaskList(params: {
+    category: JobTaskCategory
+    status?: string
+    page?: number
+    per_page?: number
+}): Promise<JobTaskListResponse> {
+    const p = new URLSearchParams()
+    p.set('category', params.category)
+    if (params.status) p.set('status', params.status)
+    if (params.page) p.set('page', String(params.page))
+    if (params.per_page) p.set('per_page', String(params.per_page))
+    const res = await fetch(`/api/download-queue/tasks?${p}`)
+    if (!res.ok) {
+        return { list: [], total: 0, stat: { pending: 0, running: 0, done: 0, failed: 0, cancelled: 0 } }
+    }
+    return res.json()
+}

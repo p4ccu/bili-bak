@@ -1,310 +1,437 @@
 <template>
-    <div class="w-full flex justify-center">
-        <div class="container mx-auto" id="main">
-        <div class="m-4">
-
-            <!-- 顶部标题栏 -->
-            <div class="flex items-center justify-between mb-4">
-                <h1 class="text-xl font-bold text-gray-800 flex items-center gap-2">
-                    <RouterLink to="/" class="text-pink-500 hover:text-pink-600">🌸</RouterLink>
-                    下载队列
-                </h1>
-                <div class="flex items-center gap-3 text-sm">
-                    <span v-if="autoRefresh"
-                        class="flex items-center gap-1 text-blue-500 text-xs">
-                        <span class="inline-block w-2 h-2 rounded-full bg-blue-400 animate-pulse"></span>
-                        自动刷新
-                    </span>
-                    <button @click="loadData(true)"
-                        :disabled="loading"
-                        class="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-gray-300 hover:bg-gray-100 transition-colors text-gray-600 disabled:opacity-50">
-                        <span :class="{ 'animate-spin': loading }">↻</span>
-                        刷新
-                    </button>
-                    <RouterLink to="/videos"
-                        class="px-3 py-1.5 rounded-lg bg-blue-500 hover:bg-blue-600 text-white transition-colors">
-                        🎬 视频管理
-                    </RouterLink>
-                </div>
+    <div class="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
+        <header class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div>
+                <h1 class="text-2xl font-semibold tracking-tight text-gray-900 dark:text-gray-100">下载队列</h1>
+                <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">视频下载与后台任务进度</p>
             </div>
+            <div class="flex items-center gap-2">
+                <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                    <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>自动刷新
+                </span>
+                <button type="button" @click="loadData(true)" :disabled="loading"
+                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    <svg class="h-4 w-4" :class="{ 'animate-spin': loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
+                    </svg>
+                    刷新
+                </button>
+                <RouterLink to="/videos"
+                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    视频管理
+                </RouterLink>
+            </div>
+        </header>
 
-            <!-- 统计卡片 -->
-            <div class="grid grid-cols-5 gap-2 mb-4">
-                <button v-for="tab in tabs" :key="tab.key"
-                    @click="switchTab(tab.key)"
-                    class="rounded-xl p-3 text-center transition-all"
-                    :class="activeTab === tab.key
-                        ? `${tab.activeBg} text-white shadow-md scale-[1.02]`
-                        : 'bg-white border border-gray-200 hover:border-gray-300 text-gray-700'">
-                    <div class="text-xl font-bold">{{ stat[tab.key] ?? 0 }}</div>
-                    <div class="text-xs mt-0.5 opacity-90">{{ tab.label }}</div>
+        <!-- 任务类型切换 -->
+        <nav class="mt-6 flex items-center gap-6 overflow-x-auto border-b border-gray-200 dark:border-gray-800">
+            <button v-for="c in categories" :key="c.key" type="button" @click="switchCategory(c.key)"
+                class="relative whitespace-nowrap pb-2.5 text-sm transition-colors"
+                :class="category === c.key
+                    ? 'font-medium text-gray-900 dark:text-white'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'">
+                {{ c.label }}
+                <span v-if="category === c.key" class="absolute inset-x-0 bottom-0 h-0.5 bg-gray-900 dark:bg-white"></span>
+            </button>
+        </nav>
+
+        <!-- 状态筛选 -->
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-5 overflow-x-auto">
+                <button v-for="tab in statusTabs" :key="tab.key" type="button" @click="statusTab = tab.key"
+                    class="whitespace-nowrap text-sm transition-colors"
+                    :class="statusTab === tab.key
+                        ? 'font-medium text-gray-900 dark:text-white'
+                        : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'">
+                    {{ tab.label }}
+                    <span class="ml-1 text-xs tabular-nums text-gray-400 dark:text-gray-500">{{ tab.count }}</span>
                 </button>
             </div>
-
-            <!-- 加载中 -->
-            <div v-if="loading && items.length === 0" class="flex justify-center py-16">
-                <div class="w-10 h-10 border-4 border-blue-400 border-t-transparent rounded-full animate-spin"></div>
-            </div>
-
-            <!-- 空状态 -->
-            <div v-else-if="!loading && items.length === 0" class="text-center py-16 text-gray-400">
-                <div class="text-5xl mb-3">📭</div>
-                <div class="text-base">暂无任务</div>
-                <div class="text-sm mt-1">当收藏夹中有视频需要下载时，任务会自动加入队列</div>
-            </div>
-
-            <!-- 队列列表 -->
-            <div v-else class="space-y-2">
-                <TransitionGroup name="list">
-                    <div v-for="item in items" :key="item.id"
-                        class="bg-white rounded-xl border border-gray-200 overflow-hidden flex gap-0 hover:shadow-sm transition-shadow">
-
-                        <!-- 封面 -->
-                        <RouterLink :to="{ name: 'video-id', params: { id: item.video_id } }" class="shrink-0 w-24 md:w-32 bg-gray-100 self-stretch">
-                            <img v-if="item.video_cover"
-                                :src="item.video_cover.image_url"
-                                :alt="item.video_title ?? ''"
-                                class="w-full h-full object-cover"
-                                style="aspect-ratio:4/3"
-                                loading="lazy" />
-                            <div v-else class="w-full h-full flex items-center justify-center text-gray-300 text-2xl"
-                                style="min-height:72px">🎬</div>
-                        </RouterLink>
-
-                        <!-- 内容 -->
-                        <div class="flex-1 p-3 flex flex-col gap-1 min-w-0">
-                            <!-- 标题行 -->
-                            <div class="flex items-start gap-2">
-                                <RouterLink :to="{ name: 'video-id', params: { id: item.video_id } }" class="flex-1 text-sm font-medium text-gray-800 line-clamp-2 leading-snug"
-                                    :title="item.video_title ?? ''">
-                                    {{ item.video_title ?? `ID: ${item.video_id}` }}
-                                </RouterLink>
-                                <!-- 状态徽章 -->
-                                <span class="shrink-0 text-xs px-2 py-0.5 rounded-full font-medium"
-                                    :class="statusClass(item.status)">
-                                    {{ statusLabel(item.status) }}
-                                </span>
-                            </div>
-
-                            <!-- 标签行 -->
-                            <div class="flex items-center gap-2 flex-wrap">
-                                <span class="text-xs px-2 py-0.5 rounded-full"
-                                    :class="item.type === 'audio'
-                                        ? 'bg-purple-100 text-purple-600'
-                                        : 'bg-blue-100 text-blue-600'">
-                                    {{ item.type === 'audio' ? '🎵 音频' : '🎬 视频' }}
-                                </span>
-                                <span class="text-xs text-gray-400">
-                                    优先级 {{ item.priority }}
-                                </span>
-                                <span v-if="item.scheduled_at" class="text-xs text-gray-400">
-                                    开始于 {{ formatDate(item.scheduled_at) }}
-                                </span>
-                                <span v-else class="text-xs text-gray-400">
-                                    入队 {{ formatDate(item.created_at) }}
-                                </span>
-                            </div>
-
-                            <!-- 错误信息 -->
-                            <div v-if="item.error_msg"
-                                class="text-xs text-red-500 bg-red-50 rounded px-2 py-1 line-clamp-2"
-                                :title="item.error_msg">
-                                {{ item.error_msg }}
-                            </div>
-
-                            <!-- running 进度条 -->
-                            <div v-if="item.status === 'running'"
-                                class="w-full h-1 bg-gray-100 rounded-full overflow-hidden mt-1">
-                                <div class="h-full bg-blue-400 rounded-full animate-progress"></div>
-                            </div>
-
-                            <!-- 操作按钮 -->
-                            <div class="flex items-center gap-2 mt-1">
-                                <!-- 取消 -->
-                                <button v-if="item.status === 'pending'"
-                                    @click="handleCancel(item)"
-                                    :disabled="actionLoading.has(item.id)"
-                                    class="text-xs px-2.5 py-1 rounded-lg border border-red-300 text-red-500 hover:bg-red-50 transition-colors disabled:opacity-50">
-                                    取消
-                                </button>
-
-                                <!-- 重试 -->
-                                <button v-if="item.status === 'failed' || item.status === 'cancelled'"
-                                    @click="handleRetry(item)"
-                                    :disabled="actionLoading.has(item.id)"
-                                    class="text-xs px-2.5 py-1 rounded-lg border border-green-300 text-green-600 hover:bg-green-50 transition-colors disabled:opacity-50">
-                                    重新排队
-                                </button>
-
-                                <!-- 优先级调整（仅 pending） -->
-                                <template v-if="item.status === 'pending'">
-                                    <button @click="handlePriority(item, item.priority + 10)"
-                                        :disabled="actionLoading.has(item.id)"
-                                        class="text-xs px-2 py-1 rounded-lg border border-gray-300 text-gray-500 hover:bg-gray-50 transition-colors disabled:opacity-50"
-                                        title="提升优先级">
-                                        ↑ 优先
-                                    </button>
-                                    <button v-if="item.priority > 0"
-                                        @click="handlePriority(item, Math.max(0, item.priority - 10))"
-                                        :disabled="actionLoading.has(item.id)"
-                                        class="text-xs px-2 py-1 rounded-lg border border-gray-300 text-gray-500 hover:bg-gray-50 transition-colors disabled:opacity-50"
-                                        title="降低优先级">
-                                        ↓ 降级
-                                    </button>
-                                </template>
-
-                                <!-- B站链接 -->
-                                <a v-if="item.video_bvid"
-                                    :href="`https://www.bilibili.com/video/${item.video_bvid}`"
-                                    target="_blank"
-                                    class="text-xs px-2.5 py-1 rounded-lg border border-gray-300 text-gray-500 hover:bg-gray-50 transition-colors ml-auto">
-                                    B站 ↗
-                                </a>
-                            </div>
-                        </div>
-                    </div>
-                </TransitionGroup>
-
-                <!-- 加载更多 -->
-                <div v-if="hasMore" class="text-center py-4">
-                    <button @click="loadMore"
-                        :disabled="loadingMore"
-                        class="px-6 py-2 rounded-lg border border-gray-300 text-gray-600 hover:bg-gray-100 transition-colors disabled:opacity-50">
-                        {{ loadingMore ? '加载中...' : '加载更多' }}
-                    </button>
-                </div>
-            </div>
-
+            <span class="text-xs tabular-nums text-gray-400">共 {{ total }} 项</span>
         </div>
+
+        <div v-if="loading && currentItemsEmpty" class="flex justify-center py-20">
+            <span class="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600 dark:border-gray-700"></span>
+        </div>
+
+        <div v-else-if="currentItemsEmpty" class="flex flex-col items-center justify-center py-24 text-gray-400">
+            <svg class="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7l8-4 8 4v10l-8 4-8-4V7zM4 7l8 4m0 0l8-4m-8 4v10"></path>
+            </svg>
+            <p class="mt-3 text-sm">暂无任务</p>
+        </div>
+
+        <!-- 视频 / 音频下载 -->
+        <div v-else-if="category === 'video'" class="divide-y divide-gray-100 dark:divide-gray-800">
+            <article v-for="item in videoItems" :key="item.id" class="flex gap-4 py-4">
+                <RouterLink :to="{ name: 'video-id', params: { id: item.video_id } }"
+                    class="relative block h-20 w-28 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800">
+                    <img v-if="item.video_cover?.image_url" :src="item.video_cover.image_url" :alt="item.video_title ?? ''"
+                        class="h-full w-full object-cover" loading="lazy" />
+                    <span v-else class="flex h-full w-full items-center justify-center text-gray-400">
+                        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.5"></rect>
+                            <path stroke-linecap="round" stroke-width="1.5" d="M9 10l5 3-5 3v-6z"></path>
+                        </svg>
+                    </span>
+                </RouterLink>
+
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-start justify-between gap-3">
+                        <RouterLink :to="{ name: 'video-id', params: { id: item.video_id } }"
+                            class="min-w-0 flex-1 text-sm font-medium leading-snug text-gray-900 hover:text-blue-600 dark:text-gray-100 dark:hover:text-blue-400 line-clamp-2"
+                            :title="item.video_title ?? ''">
+                            {{ item.video_title ?? `ID: ${item.video_id}` }}
+                        </RouterLink>
+                        <span class="flex-shrink-0 rounded-md px-2 py-0.5 text-xs font-medium" :class="statusClass(item.status)">
+                            {{ statusLabel(item.status) }}
+                        </span>
+                    </div>
+
+                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                        <span>{{ item.type === 'audio' ? '音频' : '视频' }}</span>
+                        <span>优先级 {{ item.priority }}</span>
+                        <span v-if="item.scheduled_at">开始于 {{ formatDate(item.scheduled_at) }}</span>
+                        <span v-else>入队 {{ formatDate(item.created_at) }}</span>
+                        <span v-if="item.completed_at">完成于 {{ formatDate(item.completed_at) }}</span>
+                    </div>
+
+                    <div v-if="item.error_msg" class="mt-2 rounded-md bg-red-50 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300" :title="item.error_msg">
+                        {{ item.error_msg }}
+                    </div>
+
+                    <div v-if="item.status === 'running'" class="mt-2 flex items-center gap-2">
+                        <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                            <div v-if="videoProgress(item)?.progress" class="h-full rounded-full bg-blue-600"
+                                :style="{ width: Math.max(2, Math.min(100, videoProgress(item)!.progress)) + '%' }"></div>
+                            <div v-else class="animate-progress h-full rounded-full bg-blue-500"></div>
+                        </div>
+                        <span v-if="videoProgress(item)?.progress" class="w-10 text-right text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                            {{ Math.round(videoProgress(item)!.progress) }}%
+                        </span>
+                        <span v-if="videoProgress(item)?.speed" class="w-20 text-right text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                            {{ formatSpeed(videoProgress(item)!.speed) }}
+                        </span>
+                    </div>
+
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <button v-if="item.status === 'pending'" type="button" @click="handleCancel(item)"
+                            :disabled="actionLoading.has(item.id)"
+                            class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-red-600 transition-colors hover:border-red-200 hover:bg-red-50 disabled:opacity-50 dark:border-gray-700 dark:hover:border-red-500/30 dark:hover:bg-red-500/10">
+                            取消
+                        </button>
+                        <button v-if="item.status === 'failed' || item.status === 'cancelled'" type="button" @click="handleRetry(item)"
+                            :disabled="actionLoading.has(item.id)"
+                            class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                            重新排队
+                        </button>
+                        <template v-if="item.status === 'pending'">
+                            <button type="button" @click="handlePriority(item, item.priority + 10)" :disabled="actionLoading.has(item.id)"
+                                class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
+                                提升优先级
+                            </button>
+                            <button v-if="item.priority > 0" type="button" @click="handlePriority(item, Math.max(0, item.priority - 10))" :disabled="actionLoading.has(item.id)"
+                                class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
+                                降低优先级
+                            </button>
+                        </template>
+                        <a v-if="item.video_bvid" :href="`https://www.bilibili.com/video/${item.video_bvid}`" target="_blank" rel="noopener noreferrer"
+                            class="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+                            B站
+                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 17L17 7M9 7h8v8"></path></svg>
+                        </a>
+                    </div>
+                </div>
+            </article>
+        </div>
+
+        <!-- 弹幕 / 评论 / 封面 / 转码任务 -->
+        <div v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+            <article v-for="job in jobItems" :key="job.id" class="flex gap-4 py-4">
+                <RouterLink v-if="job.video_id" :to="{ name: 'video-id', params: { id: job.video_id } }"
+                    class="relative block h-20 w-28 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800">
+                    <img v-if="job.video_cover?.image_url" :src="job.video_cover.image_url" :alt="job.video_title ?? ''"
+                        class="h-full w-full object-cover" loading="lazy" />
+                    <span v-else class="flex h-full w-full items-center justify-center text-gray-400">
+                        <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.5"></rect>
+                            <path stroke-linecap="round" stroke-width="1.5" d="M9 10l5 3-5 3v-6z"></path>
+                        </svg>
+                    </span>
+                </RouterLink>
+                <div v-else class="flex h-20 w-28 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400 dark:bg-gray-800">
+                    <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <rect x="4" y="4" width="16" height="16" rx="2" stroke-width="1.5"></rect>
+                        <path stroke-linecap="round" stroke-width="1.5" d="M4 15l4.5-4 4 3.5L16 11l4 4M9 9h.01"></path>
+                    </svg>
+                </div>
+
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-start justify-between gap-3">
+                        <RouterLink v-if="job.video_id" :to="{ name: 'video-id', params: { id: job.video_id } }"
+                            class="min-w-0 flex-1 text-sm font-medium leading-snug text-gray-900 hover:text-blue-600 dark:text-gray-100 dark:hover:text-blue-400 line-clamp-2"
+                            :title="job.video_title ?? ''">
+                            {{ job.video_title || job.target || jobTypeLabel(job.job_type) }}
+                        </RouterLink>
+                        <span v-else class="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+                            {{ job.target || jobTypeLabel(job.job_type) }}
+                        </span>
+                        <span class="flex-shrink-0 rounded-md px-2 py-0.5 text-xs font-medium" :class="statusClass(job.status)">
+                            {{ statusLabel(job.status) }}
+                        </span>
+                    </div>
+
+                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                        <span>{{ jobTypeLabel(job.job_type) }}</span>
+                        <span v-if="job.part_title" class="truncate">{{ job.part_title }}</span>
+                        <span>尝试 {{ job.attempts }}/{{ job.max_attempts }}</span>
+                        <span>更新于 {{ formatDate(job.updated_at || job.created_at) }}</span>
+                    </div>
+
+                    <div v-if="job.status === 'running'" class="mt-2 flex items-center gap-2">
+                        <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                            <div class="animate-progress h-full rounded-full bg-blue-500"></div>
+                        </div>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">进行中</span>
+                    </div>
+
+                    <div v-if="job.error_msg" class="mt-2 rounded-md bg-red-50 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300" :title="job.error_msg">
+                        {{ job.error_msg }}
+                    </div>
+                </div>
+            </article>
+        </div>
+
+        <div v-if="hasMore" class="flex justify-center py-6">
+            <button type="button" @click="loadMore" :disabled="loadingMore"
+                class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                {{ loadingMore ? '加载中…' : '加载更多' }}
+            </button>
         </div>
     </div>
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import {
-    getQueueList, getQueueStat, cancelQueueItem, retryQueueItem, setQueuePriority,
-    type QueueItem, type QueueStat, type QueueStatus,
+    getQueueList, cancelQueueItem, retryQueueItem, setQueuePriority, getJobTaskList,
+    type QueueItem, type QueueStat, type QueueStatus, type JobTaskItem, type JobTaskCategory, type JobTaskStat,
 } from '@/api/downloadQueue'
+import { getActiveDownloads } from '@/api/video'
 
-// ── 状态 ──────────────────────────────────────────────────
-const items       = ref<QueueItem[]>([])
-const stat        = ref<QueueStat>({ pending: 0, running: 0, done: 0, failed: 0, cancelled: 0 })
-const activeTab   = ref<string>('active')
-const loading     = ref(false)
+type TaskCategory = 'video' | JobTaskCategory
+type StatusTab = 'active' | 'done' | 'failed' | 'all'
+
+const categories: { key: TaskCategory; label: string }[] = [
+    { key: 'video', label: '视频下载' },
+    { key: 'danmaku', label: '弹幕' },
+    { key: 'comments', label: '评论' },
+    { key: 'cover', label: '封面' },
+    { key: 'transcode', label: '转码' },
+]
+
+const category = ref<TaskCategory>('video')
+const statusTab = ref<StatusTab>('active')
+const videoItems = ref<QueueItem[]>([])
+const jobItems = ref<JobTaskItem[]>([])
+const videoStat = ref<QueueStat>({ pending: 0, running: 0, done: 0, failed: 0, cancelled: 0 })
+const jobStat = ref<JobTaskStat>({ pending: 0, running: 0, done: 0, failed: 0, cancelled: 0 })
+const total = ref(0)
+const loading = ref(true)
 const loadingMore = ref(false)
 const actionLoading = ref<Set<number>>(new Set())
 const currentPage = ref(1)
-const hasMore     = ref(false)
-const PER_PAGE    = 30
+const hasMore = ref(false)
+const PER_PAGE = 30
 
-// ── 标签页配置 ────────────────────────────────────────────
-const tabs = [
-    { key: 'pending',   label: '待下载', activeBg: 'bg-amber-500' },
-    { key: 'running',   label: '下载中', activeBg: 'bg-blue-500'  },
-    { key: 'done',      label: '已完成', activeBg: 'bg-green-500' },
-    { key: 'failed',    label: '失败',   activeBg: 'bg-red-500'   },
-    { key: 'cancelled', label: '已取消', activeBg: 'bg-gray-400'  },
-] as const
+const currentItemsEmpty = computed(() => category.value === 'video' ? videoItems.value.length === 0 : jobItems.value.length === 0)
+const autoRefresh = computed(() => statusTab.value === 'active')
 
-// "active" 是前端逻辑 tab，映射到 pending+running
-const tabToStatusParam = (tab: string): string => {
-    if (tab === 'active') return 'pending,running'
-    return tab
+const videoStatusParam = computed(() => {
+    switch (statusTab.value) {
+        case 'active': return 'pending,running'
+        case 'done': return 'done'
+        case 'failed': return 'failed'
+        default: return 'pending,running,done,failed,cancelled'
+    }
+})
+const jobStatusParam = computed(() => {
+    switch (statusTab.value) {
+        case 'active': return 'pending,running'
+        case 'all': return 'all'
+        default: return statusTab.value
+    }
+})
+
+const statusTabs = computed(() => {
+    const s = category.value === 'video' ? videoStat.value : jobStat.value
+    const active = s.pending + s.running
+    return [
+        { key: 'active' as StatusTab, label: '进行中', count: active },
+        { key: 'done' as StatusTab, label: '已完成', count: s.done },
+        { key: 'failed' as StatusTab, label: '失败', count: s.failed },
+        { key: 'all' as StatusTab, label: '全部', count: active + s.done + s.failed + s.cancelled },
+    ]
+})
+
+function switchCategory(key: TaskCategory) {
+    if (category.value === key) return
+    category.value = key
+    statusTab.value = 'active'
+    videoItems.value = []
+    jobItems.value = []
+    total.value = 0
+    hasMore.value = false
 }
 
-// 自动刷新：pending 或 running 有任务时开启
-const autoRefresh = computed(() =>
-    activeTab.value === 'active' || activeTab.value === 'pending' || activeTab.value === 'running'
-)
-
-// ── 格式化 ────────────────────────────────────────────────
 function formatDate(dateStr: string | null): string {
     if (!dateStr) return '-'
-    const d = new Date(dateStr)
+    const d = new Date(dateStr.replace(' ', 'T'))
+    if (Number.isNaN(d.getTime())) return dateStr
     const now = new Date()
     const diff = now.getTime() - d.getTime()
-    if (diff < 60_000)  return '刚刚'
+    if (diff < 60_000) return '刚刚'
     if (diff < 3600_000) return `${Math.floor(diff / 60_000)} 分钟前`
     if (diff < 86400_000) return `${Math.floor(diff / 3600_000)} 小时前`
-    return `${d.getMonth()+1}/${d.getDate()} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`
+    return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+}
+
+function formatSpeed(bytesPerSecond: number): string {
+    if (!bytesPerSecond || bytesPerSecond <= 0) return ''
+    const units = ['B/s', 'KiB/s', 'MiB/s', 'GiB/s']
+    let value = bytesPerSecond
+    let unit = 0
+    while (value >= 1024 && unit < units.length - 1) {
+        value /= 1024
+        unit++
+    }
+    return `${value >= 100 ? Math.round(value) : value.toFixed(1)} ${units[unit]}`
 }
 
 function statusLabel(s: QueueStatus): string {
     return { pending: '等待中', running: '下载中', done: '已完成', failed: '失败', cancelled: '已取消' }[s] ?? s
 }
 
-function statusClass(s: QueueStatus): string {
+function statusClass(s: string): string {
     return {
-        pending:   'bg-amber-100 text-amber-700',
-        running:   'bg-blue-100 text-blue-700',
-        done:      'bg-green-100 text-green-700',
-        failed:    'bg-red-100 text-red-700',
-        cancelled: 'bg-gray-100 text-gray-500',
-    }[s] ?? 'bg-gray-100 text-gray-500'
+        pending: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
+        running: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
+        done: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
+        failed: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
+        cancelled: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+    }[s] ?? 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
 }
 
-// ── 数据加载 ──────────────────────────────────────────────
+function jobTypeLabel(jobType: string): string {
+    return {
+        download_danmaku: '弹幕下载',
+        download_comments: '评论下载',
+        download_cover_image: '封面下载',
+        transcode_video: '视频转码',
+    }[jobType] ?? jobType
+}
+
+type ActiveDownloadState = { status: 'pending' | 'running'; progress: number; speed: number }
+const activeDownloads = ref<Record<number, ActiveDownloadState>>({})
+let activeTimer: number | undefined
+
+async function refreshActiveDownloads() {
+    try {
+        const res = await getActiveDownloads()
+        const next: Record<number, ActiveDownloadState> = {}
+        for (const item of res.list ?? []) {
+            const prev = next[item.video_id]
+            if (!prev) {
+                next[item.video_id] = { status: item.status, progress: item.progress ?? 0, speed: item.speed ?? 0 }
+                continue
+            }
+            if (item.status === 'running') {
+                prev.status = 'running'
+                prev.progress = Math.max(prev.progress, item.progress ?? 0)
+                prev.speed += item.speed ?? 0
+            }
+        }
+        activeDownloads.value = next
+    } catch {
+        // 下载进度轮询失败不打断列表
+    }
+}
+
+function videoProgress(item: QueueItem): ActiveDownloadState | null {
+    return activeDownloads.value[item.video_id] ?? null
+}
+
 async function loadData(reset = false) {
     if (reset) {
         currentPage.value = 1
-        items.value = []
+        hasMore.value = false
     }
-    loading.value = true
+    if (reset) loading.value = true
     try {
-        const res = await getQueueList({
-            status: tabToStatusParam(activeTab.value),
-            page: currentPage.value,
-            per_page: PER_PAGE,
-        })
-        if (reset) {
-            items.value = res.list
+        if (category.value === 'video') {
+            const res = await getQueueList({ status: videoStatusParam.value, page: currentPage.value, per_page: PER_PAGE })
+            if (reset) videoItems.value = res.list
+            else videoItems.value.push(...res.list)
+            videoStat.value = res.stat
+            total.value = res.total
+            hasMore.value = videoItems.value.length < res.total
         } else {
-            items.value.push(...res.list)
+            const res = await getJobTaskList({ category: category.value, status: jobStatusParam.value, page: currentPage.value, per_page: PER_PAGE })
+            if (reset) jobItems.value = res.list
+            else jobItems.value.push(...res.list)
+            jobStat.value = res.stat
+            total.value = res.total
+            hasMore.value = jobItems.value.length < res.total
         }
-        stat.value  = res.stat
-        hasMore.value = items.value.length < res.total
     } finally {
-        loading.value = false
+        if (reset) loading.value = false
     }
 }
 
 async function loadMore() {
+    if (loadingMore.value || !hasMore.value) return
     loadingMore.value = true
     currentPage.value++
     try {
-        const res = await getQueueList({
-            status: tabToStatusParam(activeTab.value),
-            page: currentPage.value,
-            per_page: PER_PAGE,
-        })
-        items.value.push(...res.list)
-        stat.value  = res.stat
-        hasMore.value = items.value.length < res.total
+        await loadData(false)
     } finally {
         loadingMore.value = false
     }
 }
 
-function switchTab(key: string) {
-    activeTab.value = key
-    loadData(true)
+async function refreshSilently() {
+    if (currentPage.value !== 1 || loading.value || loadingMore.value) return
+    if (category.value === 'video') {
+        const res = await getQueueList({
+            status: videoStatusParam.value,
+            page: 1,
+            per_page: Math.max(PER_PAGE, videoItems.value.length),
+        }).catch(() => null)
+        if (!res) return
+        videoItems.value = res.list
+        videoStat.value = res.stat
+        total.value = res.total
+        hasMore.value = res.list.length < res.total
+    } else {
+        const res = await getJobTaskList({
+            category: category.value,
+            status: jobStatusParam.value,
+            page: 1,
+            per_page: Math.max(PER_PAGE, jobItems.value.length),
+        }).catch(() => null)
+        if (!res) return
+        jobItems.value = res.list
+        jobStat.value = res.stat
+        total.value = res.total
+        hasMore.value = res.list.length < res.total
+    }
 }
 
-// ── 操作 ──────────────────────────────────────────────────
 async function handleCancel(item: QueueItem) {
     actionLoading.value.add(item.id)
     try {
         const res = await cancelQueueItem(item.id)
-        if (res.success) {
-            item.status = 'cancelled'
-            stat.value.pending = Math.max(0, stat.value.pending - 1)
-            stat.value.cancelled++
-            // 若当前在 pending 标签则移出列表
-            if (activeTab.value === 'pending') {
-                items.value = items.value.filter(i => i.id !== item.id)
-            }
-        }
+        if (res.success) await loadData(true)
     } finally {
         actionLoading.value.delete(item.id)
     }
@@ -314,17 +441,7 @@ async function handleRetry(item: QueueItem) {
     actionLoading.value.add(item.id)
     try {
         const res = await retryQueueItem(item.id)
-        if (res.success) {
-            const prev = item.status as QueueStatus
-            item.status = 'pending'
-            if (prev === 'failed')    stat.value.failed    = Math.max(0, stat.value.failed - 1)
-            if (prev === 'cancelled') stat.value.cancelled = Math.max(0, stat.value.cancelled - 1)
-            stat.value.pending++
-            // 若当前不是 pending 标签则移出列表
-            if (activeTab.value !== 'active' && activeTab.value !== 'pending') {
-                items.value = items.value.filter(i => i.id !== item.id)
-            }
-        }
+        if (res.success) await loadData(true)
     } finally {
         actionLoading.value.delete(item.id)
     }
@@ -336,75 +453,41 @@ async function handlePriority(item: QueueItem, newPriority: number) {
         const res = await setQueuePriority(item.id, newPriority)
         if (res.success) {
             item.priority = newPriority
-            // 重新按优先级排序
-            items.value.sort((a, b) => b.priority - a.priority || a.id - b.id)
+            videoItems.value.sort((a, b) => b.priority - a.priority || a.id - b.id)
         }
     } finally {
         actionLoading.value.delete(item.id)
     }
 }
 
-// ── 自动刷新 ──────────────────────────────────────────────
-let timer: ReturnType<typeof setInterval> | null = null
-
-function startAutoRefresh() {
-    if (timer) return
-    timer = setInterval(async () => {
-        if (!autoRefresh.value) return
-        // 只刷新 stat + 当前页第一页数据（不重置滚动位置，只更新已有项）
-        const res = await getQueueList({
-            status: tabToStatusParam(activeTab.value),
-            page: 1,
-            per_page: Math.max(PER_PAGE, items.value.length),
-        }).catch(() => null)
-        if (res) {
-            stat.value = res.stat
-            // 增量合并：用新数据更新现有条目状态，同时插入新增条目
-            const newMap = new Map(res.list.map(i => [i.id, i]))
-            // 更新已有条目（不在新列表里的直接移除，避免列表不缩减导致“不同步”）
-            items.value = items.value
-                .filter(i => newMap.has(i.id))
-                .map(i => newMap.get(i.id)!)
-            // 过滤掉不再属于当前 tab 的条目（如 running→done）
-            const validStatuses = tabToStatusParam(activeTab.value).split(',')
-            items.value = items.value.filter(i => validStatuses.includes(i.status))
-            // 插入新增条目（排在前面）
-            const existIds = new Set(items.value.map(i => i.id))
-            const newItems = res.list.filter(i => !existIds.has(i.id))
-            if (newItems.length > 0) {
-                items.value = [...newItems, ...items.value]
-            }
-        }
-    }, 5000)
-}
-
-function stopAutoRefresh() {
-    if (timer) { clearInterval(timer); timer = null }
-}
+let refreshTimer: number | undefined
 
 onMounted(() => {
     loadData(true)
-    startAutoRefresh()
+    refreshActiveDownloads()
+    activeTimer = window.setInterval(() => {
+        if (!document.hidden) refreshActiveDownloads()
+    }, 2000)
+    refreshTimer = window.setInterval(() => {
+        if (!document.hidden && autoRefresh.value) refreshSilently()
+    }, 4000)
 })
 
-onUnmounted(() => stopAutoRefresh())
+onUnmounted(() => {
+    if (activeTimer !== undefined) window.clearInterval(activeTimer)
+    if (refreshTimer !== undefined) window.clearInterval(refreshTimer)
+})
+
+watch([category, statusTab], () => {
+    loadData(true)
+})
 </script>
 
 <style scoped>
-.list-enter-active,
-.list-leave-active {
-    transition: all 0.3s ease;
-}
-.list-enter-from,
-.list-leave-to {
-    opacity: 0;
-    transform: translateX(-12px);
-}
-
 @keyframes progress-indeterminate {
-    0%   { transform: translateX(-100%) scaleX(0.5); }
-    50%  { transform: translateX(0%)    scaleX(1);   }
-    100% { transform: translateX(100%)  scaleX(0.5); }
+    0% { transform: translateX(-100%) scaleX(0.5); }
+    50% { transform: translateX(0%) scaleX(1); }
+    100% { transform: translateX(100%) scaleX(0.5); }
 }
 .animate-progress {
     animation: progress-indeterminate 1.6s ease-in-out infinite;

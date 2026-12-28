@@ -171,6 +171,7 @@ func (h *SystemToolsHandler) Register(r chi.Router) {
 	r.Post("/api/system/maintenance/run-command", h.runMaintenanceCommand)
 	r.Get("/api/download-queue", h.downloadQueueList)
 	r.Get("/api/download-queue/stat", h.downloadQueueStat)
+	r.Get("/api/download-queue/tasks", h.downloadQueueTasks)
 	r.Post("/api/download-queue/{id}/cancel", h.downloadQueueCancel)
 	r.Post("/api/download-queue/{id}/retry", h.downloadQueueRetry)
 	r.Post("/api/download-queue/{id}/priority", h.downloadQueuePriority)

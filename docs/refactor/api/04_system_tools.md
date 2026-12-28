@@ -898,3 +898,12 @@
 - 版本同步：`web/public/userscript/bili-bak-cookie-sync.user.js` 源文件 `@version` 与 `.env` 的 `VERSION` 对齐；本地 `npm run build` 通过 Vite 插件按 `APP_VERSION`（或根 `.env` `VERSION`）重写 `dist` 中的 `@version`；Go 运行时 `web.NewSPAHandler(Options{Version: cfg.AppVersion})` 在响应脚本时再次按容器环境 `APP_VERSION` 重写，确保 Tampermonkey 能随镜像发版检测到新版本。
 - 油猴推送地址：配置项为完整推送 URL（如 `https://host/mybili/api/cookie/push`）；脚本发送时**以用户提交地址为准原样 POST**，不追加也不剥离 `/api/cookie/push`；保存时校验合法 http(s) URL。404 报错会显示实际 `pushUrl` 并提示确认地址完整及服务端版本。
 - Cookie 校验反馈（`/api/cookie/status`、`/api/cookie/upload`、`/api/cookie/push`）：保留原 `logged`/`valid` 字段，同时新增 `format_valid`、`cookie_count`、`has_sessdata`、`suspended`、`suspend_until`、`reason`。先做 Netscape 7 列格式与 `SESSDATA` 检查（格式/内容正确即 `format_valid=true`、`has_sessdata=true`）；若 `bilibili:suspend` 生效则返回 `suspended=true`、`suspend_until` 并不向 B 站发起校验（`valid/logged=false` 仅表示未校验/未登录，不是格式错误）。会话页分开展示“内容检查/登录状态”，油猴脚本通知也会说明“格式有效、已保存；B 站风控暂停中暂未校验”。
+
+## 9. Go 扩展：下载队列多任务进度（`GET /api/download-queue/tasks`）
+
+> 该接口为 Go 重构新增（不改变既有 `/api/download-queue*` 5 条接口），供下载队列页切换查看弹幕/评论/封面/转码任务进度；API 路由总数 49→50。
+
+- Query：`category=danmaku|comments|cover|transcode`（缺省 `danmaku`，非法返回 400）；`status` 支持逗号分隔五状态或 `all`（缺省 `pending,running`）；`page`（默认 1）、`per_page`（默认 30，上限 100）。
+- 数据源：主库 `go_jobs`（按分类映射 `download_danmaku` / `download_comments` / `download_cover_image` / `transcode_video`），`ORDER BY CASE status running→pending→其它 END, id DESC`。
+- 响应：`{list:[{id,job_type,category,status,attempts,max_attempts,error_msg,run_at,created_at,updated_at,video_id,video_part_id,video_title,video_bvid,video_cover,part_title,target}], total, stat:{pending,running,done,failed,cancelled}}`；`list` 恒为非 null 数组。
+- 摘要解析：`video_id` 直接关联 `videos`；`video_part_id` 关联 `video_parts` 后回填视频；封面任务 `model_type=video` 时 `model_id` 作为视频 ID，其余（upper/favorite/subscription）输出 `target` 文案。

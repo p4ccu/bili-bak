@@ -21,6 +21,7 @@ type DownloadQueueServiceDeps struct {
 
 // DownloadQueueService 封装 download_queue 列表/统计/取消/重试/优先级。
 type DownloadQueueService struct {
+	db        *storage.DBManager
 	repo      *storage.DownloadQueueRepo
 	videoRepo *storage.VideoRepo
 	basePath  string
@@ -40,6 +41,7 @@ func NewDownloadQueueService(deps DownloadQueueServiceDeps) *DownloadQueueServic
 		videoRepo = storage.NewVideoRepo(deps.DB)
 	}
 	return &DownloadQueueService{
+		db:        deps.DB,
 		repo:      repo,
 		videoRepo: videoRepo,
 		basePath:  strings.TrimSpace(deps.BasePath),

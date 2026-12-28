@@ -2,6 +2,7 @@ package api
 
 import (
 	"database/sql"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -125,5 +126,112 @@ func TestDownloadQueueEndpoints(t *testing.T) {
 	rec = env.request(http.MethodPost, "/api/download-queue/999999/priority", "application/json", `{"priority":1}`)
 	if rec.Code != http.StatusOK || rec.JSON(t)["success"] != false {
 		t.Errorf("priority 不存在 = %d %s", rec.Code, rec.Body)
+	}
+}
+
+func TestDownloadQueueTasksEndpoint(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	now := time.Now().In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
+	var videoID, partID int64
+	if err := env.db.MainRead().QueryRow(`SELECT id FROM videos WHERE deleted_at IS NULL LIMIT 1`).Scan(&videoID); err != nil {
+		t.Fatalf("查询样本视频失败: %v", err)
+	}
+	if err := env.db.MainRead().QueryRow(`SELECT id FROM video_parts WHERE video_id = ? LIMIT 1`, videoID).Scan(&partID); err != nil {
+		partID = 21916
+	}
+	insertJob := func(jobType, status, payload, lastError string) {
+		t.Helper()
+		var errMsg any
+		if lastError != "" {
+			errMsg = lastError
+		}
+		if _, err := env.db.MainWrite().Exec(`INSERT INTO go_jobs
+			(queue, job_type, payload, status, attempts, max_attempts, run_at, last_error, created_at, updated_at)
+			VALUES ('default', ?, ?, ?, 1, 3, ?, ?, ?, ?)`,
+			jobType, payload, status, now, errMsg, now, now); err != nil {
+			t.Fatalf("insert job %s: %v", jobType, err)
+		}
+	}
+	commentsPending := fmt.Sprintf(`{"video_id":%d}`, videoID)
+	commentsRunning := fmt.Sprintf(`{"video_id":%d}`, videoID)
+	insertJob("download_comments", "pending", commentsPending, "")
+	insertJob("download_comments", "running", commentsRunning, "")
+	insertJob("download_comments", "failed", commentsPending, "boom")
+	insertJob("download_danmaku", "pending", fmt.Sprintf(`{"video_part_id":%d}`, partID), "")
+	insertJob("download_cover_image", "running", fmt.Sprintf(`{"url":"http://example.com/v.jpg","type":"video","model_type":"video","model_id":%d}`, videoID), "")
+	insertJob("download_cover_image", "pending", `{"url":"http://example.com/face.jpg","type":"avatar","model_type":"upper","model_id":12345}`, "")
+	insertJob("transcode_video", "done", fmt.Sprintf(`{"video_part_id":%d}`, partID), "")
+
+	rec := env.request(http.MethodGet, "/api/download-queue/tasks?category=comments", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("comments tasks = %d %s", rec.Code, rec.Body)
+	}
+	body := rec.JSON(t)
+	if total, _ := body["total"].(float64); total != 2 {
+		t.Errorf("comments active total = %v, want 2", body["total"])
+	}
+	stat, _ := body["stat"].(map[string]any)
+	if stat == nil || stat["pending"].(float64) != 1 || stat["running"].(float64) != 1 || stat["failed"].(float64) != 1 {
+		t.Errorf("stat = %v", body["stat"])
+	}
+	list, _ := body["list"].([]any)
+	if len(list) != 2 {
+		t.Fatalf("comments active list len = %d, want 2: %s", len(list), rec.Body)
+	}
+	item := list[0].(map[string]any)
+	for _, key := range []string{"id", "job_type", "category", "status", "attempts", "max_attempts", "error_msg",
+		"run_at", "created_at", "updated_at", "video_id", "video_part_id", "video_title", "video_bvid", "video_cover", "part_title", "target"} {
+		if _, ok := item[key]; !ok {
+			t.Errorf("tasks 项缺键 %s: %v", key, item)
+		}
+	}
+	if item["video_title"] == nil || item["video_id"] == nil {
+		t.Errorf("comments 任务未解析视频摘要: %v", item)
+	}
+
+	rec = env.request(http.MethodGet, "/api/download-queue/tasks?category=danmaku&status=all", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("danmaku tasks = %d %s", rec.Code, rec.Body)
+	}
+	danmakuList, _ := rec.JSON(t)["list"].([]any)
+	if len(danmakuList) != 1 {
+		t.Fatalf("danmaku list len = %d, want 1", len(danmakuList))
+	}
+	dItem := danmakuList[0].(map[string]any)
+	if dItem["part_title"] == nil || dItem["video_id"] == nil {
+		t.Errorf("danmaku 任务未解析分P/视频: %v", dItem)
+	}
+
+	rec = env.request(http.MethodGet, "/api/download-queue/tasks?category=cover&status=all", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cover tasks = %d %s", rec.Code, rec.Body)
+	}
+	coverBody := rec.JSON(t)
+	coverList, _ := coverBody["list"].([]any)
+	if len(coverList) != 2 {
+		t.Fatalf("cover list len = %d, want 2: %s", len(coverList), rec.Body)
+	}
+	foundTarget := false
+	for _, raw := range coverList {
+		ci := raw.(map[string]any)
+		if s, _ := ci["target"].(string); strings.HasPrefix(s, "UP 头像 #12345") {
+			foundTarget = true
+		}
+	}
+	if !foundTarget {
+		t.Errorf("cover 列表缺少 UP 头像 target: %s", rec.Body)
+	}
+
+	rec = env.request(http.MethodGet, "/api/download-queue/tasks?category=transcode&status=done", "", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("transcode tasks = %d %s", rec.Code, rec.Body)
+	}
+	if trList, _ := rec.JSON(t)["list"].([]any); len(trList) != 1 {
+		t.Errorf("transcode done list = %d, want 1", len(trList))
+	}
+
+	rec = env.request(http.MethodGet, "/api/download-queue/tasks?category=bogus", "", "")
+	if rec.Code != http.StatusBadRequest {
+		t.Errorf("invalid category = %d, want 400", rec.Code)
 	}
 }
