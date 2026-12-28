@@ -238,7 +238,7 @@
                                     class="form-radio h-5 w-5 text-purple-600 rounded-full border-2 border-gray-300 focus:ring-2 focus:ring-purple-500 transition duration-200" />
                                 <span class="text-gray-700">{{ t('settings.filters.customSize') }}</span>
                             </label>
-                            <input v-if="sizeExclude.type === 'custom'" v-model="sizeExclude.custom_size" type="number"
+                            <input v-if="sizeExclude.type === 'custom'" v-model.number="sizeExclude.custom_size" type="number"
                                 class="ml-8 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200"
                                 :placeholder="t('settings.placeholders.enterSizeMB')" />
                         </div>
@@ -272,7 +272,7 @@
                                     class="form-radio h-5 w-5 text-purple-600 rounded-full border-2 border-gray-300 focus:ring-2 focus:ring-purple-500 transition duration-200" />
                                 <span class="text-gray-700">{{ t('settings.filters.customDuration') }}</span>
                             </label>
-                            <input v-if="durationVideoExclude.type === 'custom'" v-model="durationVideoExclude.custom_duration" type="number"
+                            <input v-if="durationVideoExclude.type === 'custom'" v-model.number="durationVideoExclude.custom_duration" type="number"
                                 class="ml-8 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200"
                                 :placeholder="t('settings.placeholders.enterDuration')" />
                         </div>
@@ -307,7 +307,7 @@
                                     class="form-radio h-5 w-5 text-purple-600 rounded-full border-2 border-gray-300 focus:ring-2 focus:ring-purple-500 transition duration-200" />
                                 <span class="text-gray-700">{{ t('settings.filters.customDuration') }}</span>
                             </label>
-                            <input v-if="durationVideoPartExclude.type === 'custom'" v-model="durationVideoPartExclude.custom_duration" type="number"
+                            <input v-if="durationVideoPartExclude.type === 'custom'" v-model.number="durationVideoPartExclude.custom_duration" type="number"
                                 class="ml-8 w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200"
                                 :placeholder="t('settings.placeholders.enterDuration')" />
                         </div>
@@ -724,6 +724,101 @@
             </div>
 
 
+            <!-- Cookie 自动同步（加密推送密钥，始终显示） -->
+            <div v-show="tab === 'cookieSync'" class="space-y-6 mb-6">
+                <div class="bg-white rounded-lg shadow-lg p-6">
+                    <h2 class="text-xl font-semibold mb-2 text-gray-800">
+                        <span class="inline-flex items-center">
+                            <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                            </svg>
+                            {{ t('settings.cookieSync.title') }}
+                        </span>
+                    </h2>
+                    <p class="text-sm text-gray-500 mb-6 border-b border-gray-200 pb-4">{{ t('settings.cookieSync.subtitle') }}</p>
+                    <div class="space-y-5">
+                        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 p-4 bg-gray-50 rounded-lg">
+                            <div>
+                                <h3 class="text-sm font-semibold text-gray-800">{{ t('settings.cookieSync.statusLabel') }}</h3>
+                                <p class="text-xs text-gray-500 mt-1">
+                                    {{ cookiePushConfigured ? t('settings.cookieSync.statusDescConfigured') : t('settings.cookieSync.statusDescUnconfigured') }}
+                                </p>
+                            </div>
+                            <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold self-start sm:self-center', cookiePushConfigured ? 'bg-green-100 text-green-700' : 'bg-amber-100 text-amber-700']">
+                                {{ cookiePushConfigured ? t('settings.cookieSync.statusConfigured') : t('settings.cookieSync.statusUnconfigured') }}
+                            </span>
+                        </div>
+                        <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                            <div class="p-4 bg-gray-50 rounded-lg space-y-3">
+                                <label class="block text-sm font-medium text-gray-700">{{ t('settings.cookieSync.currentKey') }}</label>
+                                <div class="flex items-center gap-2">
+                                    <input :value="displayedCookiePushKey()" readonly
+                                        class="flex-1 min-w-0 px-4 py-3 border border-gray-300 rounded-lg bg-white text-sm font-mono text-gray-700" />
+                                    <button @click="cookiePushKeyMasked = !cookiePushKeyMasked" :disabled="!cookiePushKey"
+                                        class="px-4 py-3 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-50">
+                                        {{ cookiePushKeyMasked ? t('settings.cookieSync.keyShow') : t('settings.cookieSync.keyHide') }}
+                                    </button>
+                                </div>
+                                <div class="flex flex-wrap gap-3">
+                                    <button @click="copyCookiePushKey" :disabled="!cookiePushKey"
+                                        class="bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-6 rounded-lg hover:from-purple-600 hover:to-pink-600 transition duration-200 font-medium shadow disabled:opacity-60 disabled:cursor-not-allowed">
+                                        {{ t('settings.cookieSync.keyCopy') }}
+                                    </button>
+                                    <button @click="rotateCookiePushKeyHandler" :disabled="cookiePushKeyLoading"
+                                        class="border border-amber-200 text-amber-600 hover:bg-amber-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium disabled:opacity-60 disabled:cursor-not-allowed">
+                                        {{ t('settings.cookieSync.keyRotate') }}
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="p-4 bg-gray-50 rounded-lg space-y-3">
+                                <label class="block text-sm font-medium text-gray-700">{{ t('settings.cookieSync.customKey') }}</label>
+                                <input v-model="cookiePushKeyInput" type="password" autocomplete="new-password"
+                                    class="w-full px-4 py-3 border border-gray-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200"
+                                    :placeholder="t('settings.cookieSync.customKeyPlaceholder')" />
+                                <p class="text-xs text-gray-400 mt-1">{{ t('settings.cookieSync.customKeyHint') }}</p>
+                                <button @click="saveCookiePushKeyHandler" :disabled="cookiePushKeyLoading"
+                                    class="bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-6 rounded-lg hover:from-purple-600 hover:to-pink-600 transition duration-200 font-medium shadow disabled:opacity-60 disabled:cursor-not-allowed">
+                                    {{ cookiePushKeyLoading ? t('settings.cookieSync.saving') : t('settings.cookieSync.saveKey') }}
+                                </button>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-gray-50 rounded-lg space-y-2">
+                            <label class="block text-sm font-medium text-gray-700">{{ t('settings.cookieSync.endpoint') }}</label>
+                            <div class="flex items-center gap-2">
+                                <input :value="cookiePushEndpoint" readonly
+                                    class="flex-1 min-w-0 px-4 py-3 border border-gray-300 rounded-lg bg-white text-xs md:text-sm font-mono text-gray-700" />
+                                <button @click="copyCookiePushEndpoint"
+                                    class="px-4 py-3 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition">
+                                    {{ t('settings.cookieSync.copy') }}
+                                </button>
+                            </div>
+                            <p class="text-xs text-gray-400">{{ t('settings.cookieSync.endpointHint') }}</p>
+                        </div>
+                        <div class="p-4 bg-blue-50 border border-blue-200/60 rounded-xl text-sm text-blue-800 space-y-3">
+                            <div class="font-semibold">{{ t('settings.cookieSync.usageTitle') }}</div>
+                            <ol class="list-decimal ml-5 space-y-1 text-xs leading-relaxed">
+                                <li>{{ t('settings.cookieSync.step1') }}</li>
+                                <li>{{ t('settings.cookieSync.step2') }}</li>
+                                <li>{{ t('settings.cookieSync.step3') }}</li>
+                            </ol>
+                            <div class="flex flex-wrap gap-3 pt-1">
+                                <a :href="cookieSyncUserscriptUrl"
+                                    class="inline-flex items-center justify-center bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-6 rounded-lg hover:from-purple-600 hover:to-pink-600 transition duration-200 text-sm font-medium shadow">
+                                    {{ t('settings.cookieSync.downloadScript') }}
+                                </a>
+                                <router-link :to="{ path: '/cookie' }"
+                                    class="inline-flex items-center justify-center py-2.5 px-6 rounded-lg border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 transition duration-200 text-sm font-medium">
+                                    {{ t('settings.cookieSync.openCookiePage') }}
+                                </router-link>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-amber-50 border border-amber-200/60 rounded-xl text-sm text-amber-800 leading-relaxed">
+                            {{ t('settings.cookieSync.securityNote') }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+
             <!-- 安全设置分组（密码登录 + 接口 API Key）：功能开启才显示 -->
             <div v-show="tab === 'security'" v-if="passwordLoginEnabled || ssoEnabled" class="space-y-6 mb-6">
                 <!-- 修改登录密码（仅密码登录开启时显示） -->
@@ -838,7 +933,7 @@
                 </div>
             </div>
 
-            <div class="text-center" v-show="tab !== 'security'">
+            <div class="text-center" v-show="tab !== 'security' && tab !== 'cookieSync'">
                 <button @click="saveSettingHandler"
                     class="bg-gradient-to-r from-purple-500 to-pink-500 text-white py-3 px-8 rounded-lg hover:from-purple-600 hover:to-pink-600 focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition duration-200 text-lg font-medium shadow-lg">
                     {{ t('settings.saveSettings') }}
@@ -873,12 +968,14 @@
 
 <script lang="ts" setup>
 import { getFavList } from '@/api/fav';
-import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getSecurityStatus, changePasswordLogin as changePasswordLoginAPI, getApiKey, rotateApiKey } from '@/api/settings';
+import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getSecurityStatus, changePasswordLogin as changePasswordLoginAPI, getApiKey, rotateApiKey, getCookiePushKey, saveCookiePushKey, rotateCookiePushKey } from '@/api/settings';
 import { withBase } from '@/lib/url';
-import { onMounted, ref, nextTick } from 'vue';
+import { computed, onMounted, ref, nextTick } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useRoute } from 'vue-router';
 
 const { t } = useI18n();
+const route = useRoute();
 
 // --- 新增：通知状态管理 ---
 const toastMsg = ref('');
@@ -993,10 +1090,19 @@ const buildTabs = () => {
         { key: 'comments', label: t('settings.groups.comments') },
         { key: 'transcode', label: t('settings.groups.transcode') },
         { key: 'notify', label: t('settings.groups.notify') },
+        { key: 'cookieSync', label: t('settings.groups.cookieSync') },
     ];
     // 安全分组（密码登录/接口 API Key）：任一开启时出现，全部未开启整组隐藏
     if (passwordLoginEnabled.value || ssoEnabled.value) {
         tabs.value.push({ key: 'security', label: t('settings.groups.security') });
+    }
+};
+
+/** 支持 /settings?tab=cookieSync 直达指定分组（会话页“配置密钥”入口） */
+const applyInitialTab = () => {
+    const queryTab = typeof route.query.tab === 'string' ? route.query.tab : '';
+    if (queryTab && tabs.value.some((item) => item.key === queryTab)) {
+        tab.value = queryTab;
     }
 };
 
@@ -1080,6 +1186,103 @@ const rotateApiKeyHandler = async () => {
         showNotification(t('settings.security.apiKeyRotateFailed'), true);
     } finally {
         apiKeyLoading.value = false;
+    }
+};
+
+// ===== Cookie 自动推送密钥（加密通信）=====
+const cookiePushConfigured = ref(false);
+const cookiePushKey = ref('');
+const cookiePushKeyMasked = ref(true);
+const cookiePushKeyInput = ref('');
+const cookiePushKeyLoading = ref(false);
+
+const cookiePushEndpoint = computed(() => `${window.location.origin}${withBase('/api/cookie/push')}`);
+const cookieSyncUserscriptUrl = computed(() => withBase('/userscript/bili-bak-cookie-sync.user.js'));
+
+const loadCookiePushKey = async () => {
+    cookiePushKeyLoading.value = true;
+    try {
+        const data = await getCookiePushKey();
+        cookiePushKey.value = data?.key ?? '';
+        cookiePushConfigured.value = !!data?.configured;
+    } catch {
+        cookiePushConfigured.value = false;
+    } finally {
+        cookiePushKeyLoading.value = false;
+    }
+};
+
+const displayedCookiePushKey = () => {
+    if (!cookiePushKey.value) return '';
+    return cookiePushKeyMasked.value
+        ? cookiePushKey.value.slice(0, 6) + '••••••••' + cookiePushKey.value.slice(-4)
+        : cookiePushKey.value;
+};
+
+const copyToClipboard = async (text: string, okKey: string, failKey: string) => {
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        }
+        showNotification(t(okKey));
+    } catch {
+        showNotification(t(failKey), true);
+    }
+};
+
+const copyCookiePushKey = () => {
+    if (!cookiePushKey.value) return;
+    copyToClipboard(cookiePushKey.value, 'settings.cookieSync.keyCopied', 'settings.cookieSync.keyCopyFailed');
+};
+
+const copyCookiePushEndpoint = () => {
+    copyToClipboard(cookiePushEndpoint.value, 'settings.cookieSync.copied', 'settings.cookieSync.copyFailed');
+};
+
+const saveCookiePushKeyHandler = async () => {
+    const key = cookiePushKeyInput.value.trim();
+    if (key.length < 16) {
+        showNotification(t('settings.cookieSync.customKeyHint'), true);
+        return;
+    }
+    cookiePushKeyLoading.value = true;
+    try {
+        const data = await saveCookiePushKey(key);
+        cookiePushKey.value = data?.key ?? key;
+        cookiePushConfigured.value = !!data?.configured;
+        cookiePushKeyMasked.value = true;
+        cookiePushKeyInput.value = '';
+        showNotification(t('settings.cookieSync.keySaved'));
+    } catch (e: any) {
+        const detail = e?.errors ? Object.values(e.errors).flat().join('；') : (e?.message ?? '');
+        showNotification(t('settings.cookieSync.keySaveFailed') + (detail ? '：' + detail : ''), true);
+    } finally {
+        cookiePushKeyLoading.value = false;
+    }
+};
+
+const rotateCookiePushKeyHandler = async () => {
+    if (!window.confirm(t('settings.cookieSync.keyRotateConfirm'))) return;
+    cookiePushKeyLoading.value = true;
+    try {
+        const data = await rotateCookiePushKey();
+        cookiePushKey.value = data?.key ?? '';
+        cookiePushConfigured.value = !!data?.configured;
+        cookiePushKeyMasked.value = true;
+        showNotification(t('settings.cookieSync.keyRotated'));
+    } catch (e: any) {
+        showNotification(t('settings.cookieSync.keyRotateFailed'), true);
+    } finally {
+        cookiePushKeyLoading.value = false;
     }
 };
 
@@ -1179,12 +1382,15 @@ const testTelegramConnection = async () => {
 
 onMounted(()=>{
     buildTabs();
+    applyInitialTab();
+    loadCookiePushKey();
 
     // 安全设置状态（密码登录/SSO）：任一开启时出现"安全"分组，全部未开启整组隐藏
     getSecurityStatus().then((data) => {
         passwordLoginEnabled.value = !!data?.password_login_enabled;
         ssoEnabled.value = !!data?.sso_enabled;
         buildTabs();
+        applyInitialTab();
         if (passwordLoginEnabled.value || ssoEnabled.value) {
             loadApiKey();
         }

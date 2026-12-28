@@ -11,7 +11,8 @@ import (
 
 // Auth 是 EnsureSsoAuthenticated 门禁的 Go 骨架：
 //   - SSO_ENABLED 与 PASSWORD_LOGIN_ENABLED 都关 → 完全放行；
-//   - 白名单：path 以 auth/ 开头、根路径 ?local=true、api/cookie* 携带有效 API Key；
+//   - 白名单：path 以 auth/ 开头、根路径 ?local=true、API Key 仅对 api/cookie* 生效；
+//     POST api/cookie/push 为加密推送自认证端点（handler 内 AES-256-GCM 解密校验）；
 //   - Cookie sso_ticket 验签通过且未过期放行（sub=password 时额外比对 pwd 指纹）；
 //   - 未登录：expectsJson 或 api/* → 401 JSON（sso_redirect/login_redirect 相同）；
 //     页面请求 → 302 到 SSO 或密码登录跳转地址。
@@ -56,6 +57,11 @@ func (a *Auth) gate(w http.ResponseWriter, r *http.Request) bool {
 	}
 	// 隐藏本地登录：仅根路径且 ?local=true 放行
 	if (relPath == "" || relPath == "/") && r.URL.Query().Get("local") == "true" {
+		return true
+	}
+	// Cookie 自动推送端点使用配置的共享密钥做 AES-256-GCM 自认证（handler 内解密校验），
+	// 不依赖 sso_ticket/API Key；其余 api/cookie* 路径仍按 API Key 放行。
+	if relPath == "api/cookie/push" {
 		return true
 	}
 	// API Key 仅对 api/cookie* 路径生效

@@ -864,3 +864,33 @@
 10. **`test-telegram` 空串 `telegram_bot_api_url` 不回退默认 URL**（§2.7）；`test-mail` 恒 200 `{code,message}`；`testConnection` 失败仍返回固定成功文案。
 11. **密钥/密码文件位于 `{主库同目录}`**，需持久化卷与 0600 权限；`GET /api/settings/api-key` 回显绝对路径；`/auth/sso/callback` 签发的 Cookie 恒 `secure=true`（纯 http 内网不回传）。
 12. **前端零修改约束**：`getQueueStats` 读 `{data,queue_total,sampled}`；`getSystemLogs` 读 `{data:"..."}`；`getSettings` 读 22 键；`getScheduledTasks` 读 `{tasks,frequencies}`；`maintenance/metadata` 读 `{success,data}`；`run-command` 读 `{success,message}`——以上包装形态不可改动。
+
+---
+
+## 8. Go 扩展：Cookie 自动加密推送（v1.0.8+，非旧 Laravel 路由）
+
+> 本节记录 Go 重构中新增的加密自动同步能力；原有 `/api/cookie/exist|status|upload`、22 键设置和 API Key 语义保持不变。
+
+### 8.1 密钥与文件
+
+- `COOKIE_PUSH_KEY_FILE`（默认 `{主库同目录}/cookie-push-key.txt`，0600，原子写；可由设置页自定义/随机生成）。
+- 密钥仅存于文件，不写入 `settings` 表；`GET /api/settings` 仍只返回 22 个预设键。
+- 推送密钥与 `/api/cookie/upload` 使用的 `api-key.txt` 相互独立；前者用于 `POST /api/cookie/push` 的 AES-256-GCM 自认证，后者保持原 `/api/cookie*` API Key 门禁。
+
+### 8.2 新增接口
+
+| Method | 路径 | 鉴权 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/settings/cookie-push-key` | 页面登录门禁（未启用时开放） | 返回 `{configured, key, file}`；未配置时 `configured=false,key=""`，不自动创建密钥 |
+| POST | `/api/settings/cookie-push-key` | 同上；`BILIBILI_SETTING_READ_ONLY` 为真时 403 | JSON `{key}` 保存自定义密钥（16–128 位，禁止控制字符）；`{rotate:true}` 生成 43 位 base64url 随机密钥；返回 `{configured:true,key,file}`；非法密钥 422 `errors.key` |
+| POST | `/api/cookie/push` | 自认证（SSO/密码门禁中放行，handler 内解密校验） | 加密 Cookie 推送，60 次/分钟/IP 限流；成功保存 `settings.cookies_content`（JSON 字符串） |
+
+### 8.3 加密协议（v1）
+
+- 请求体：`{"version":1,"nonce":"<Base64URL 12字节>","timestamp":<Unix秒>,"ciphertext":"<Base64URL>"}`。
+- 密钥派生：`key = SHA-256(UTF-8(推送密钥))`（32 字节）；算法 `AES-256-GCM`，AAD=`bili-bak-cookie-push:v1`。
+- 明文 JSON：`{"version":1,"cookies":"<Netscape Cookie 文本>","timestamp":<同请求>,"nonce":"<同请求>"}`。
+- 服务端校验：版本/格式、时间戳与服务器时间差 ≤ 600 秒、AES-GCM 解密/完整性、明文与请求字段绑定、nonce 进程内防重放、Netscape 7 列格式且含 `SESSDATA`。
+- 成功响应：`{"success":true,"valid":bool,"unchanged":false}`（内容变化时校验登录并有效则入队 `update_fav_list`）；内容未变返回 `{"success":true,"unchanged":true}` 且不重复触发 B 站校验/入队。
+- 错误：未配置密钥 503；格式/时间戳/缺 SESSDATA 400；密钥错误或篡改 401；限流 429。
+- 前端：会话页（`CookieView.vue`）提供状态/拖拽上传/自动同步入口；设置页新增「Cookie 同步」分组（`SettingsView.vue`）配置自定义/随机密钥；油猴脚本静态托管于 `/userscript/bili-bak-cookie-sync.user.js`（`GM_cookie` 读取含 HttpOnly 的 Cookie，WebCrypto AES-GCM 加密，自动/菜单推送）。

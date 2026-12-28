@@ -78,6 +78,7 @@ func newSysTestEnv(t *testing.T, mutate func(*config.Config)) *sysTestEnv {
 		PasswordLoginFile:     filepath.Join(dir, "password-login.txt"),
 		LocalPasswordFile:     filepath.Join(dir, "sso-local-password.txt"),
 		APIKeyFile:            filepath.Join(dir, "api-key.txt"),
+		CookiePushKeyFile:     filepath.Join(dir, "cookie-push-key.txt"),
 	}
 	if mutate != nil {
 		mutate(cfg)

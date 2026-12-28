@@ -99,3 +99,44 @@ export const rotateApiKey = async () => {
     }
     return data;
 };
+
+/** Cookie 自动推送密钥状态（未配置时 configured=false） */
+export const getCookiePushKey = () => {
+    return fetch('/api/settings/cookie-push-key', { headers: { Accept: 'application/json' } }).then((res) => res.json());
+};
+
+/** 保存自定义 Cookie 推送密钥（至少 16 位，立即生效） */
+export const saveCookiePushKey = async (key: string) => {
+    const res = await fetch('/api/settings/cookie-push-key', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+        },
+        body: JSON.stringify({ key }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const err: any = new Error(data.message ?? 'Failed to save cookie push key');
+        err.errors = data.errors;
+        throw err;
+    }
+    return data;
+};
+
+/** 轮换生成随机 Cookie 推送密钥（旧密钥立即失效） */
+export const rotateCookiePushKey = async () => {
+    const res = await fetch('/api/settings/cookie-push-key', {
+        method: 'POST',
+        headers: {
+            'Content-Type': 'application/json',
+            Accept: 'application/json',
+        },
+        body: JSON.stringify({ rotate: true }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        throw new Error(data.message ?? 'Failed to rotate cookie push key');
+    }
+    return data;
+};

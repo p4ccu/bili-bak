@@ -282,6 +282,43 @@ func TestDistImageAssetsServed(t *testing.T) {
 	}
 }
 
+// TestDistCookieSyncUserscriptServed 校验油猴脚本随前端构建产物内嵌并支持根路径/子路径访问。
+func TestDistCookieSyncUserscriptServed(t *testing.T) {
+	const name = "userscript/bili-bak-cookie-sync.user.js"
+	raw, err := fs.ReadFile(DistFS(), name)
+	if err != nil {
+		t.Fatalf("dist/%s 缺失（请确认 web/public/userscript 存在并已 npm run build）: %v", name, err)
+	}
+	body := string(raw)
+	for _, want := range []string{
+		"// ==UserScript==",
+		"@match        *://*.bilibili.com/*",
+		"@grant        GM_cookie",
+		"@grant        GM_xmlhttpRequest",
+		"AES-GCM",
+		"/api/cookie/push",
+		"configureServer",
+		"configureKey",
+		"配置 bili-bak 服务地址",
+		"配置 Cookie 推送密钥",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("userscript 缺少预期片段 %q", want)
+		}
+	}
+	h := NewSPAHandler(Options{BasePath: "/mybili"})
+	for _, target := range []string{"/" + name, "/mybili/" + name} {
+		rec := serve(h, http.MethodGet, target, nil)
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d, want 200", target, rec.Code)
+			continue
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
+			t.Errorf("GET %s Content-Type = %q, want javascript", target, ct)
+		}
+	}
+}
+
 // TestDistIndexTitleAndBrand 校验构建产物已切换到 Bili-bak 品牌。
 func TestDistIndexTitleAndBrand(t *testing.T) {
 	raw, err := fs.ReadFile(DistFS(), "index.html")

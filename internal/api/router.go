@@ -23,7 +23,7 @@ type RouterDeps struct {
 	Cfg        *config.Config
 	Logger     *logger.Logger
 	Tickets    *TicketManager
-	DB         *storage.DBManager // 主/评论库连接池（注入后 NewRouter 自动装配 45 条 API 路由）
+	DB         *storage.DBManager // 主/评论库连接池（注入后 NewRouter 自动装配 49 条 API 路由）
 	APIHandler http.Handler       // 可选外部 API 处理器；优先于 DB 自动装配
 	AuthRoutes http.Handler       // 可选外部 Auth 处理器；优先于内置 8 条 Auth 路由
 	WebsiteID  string             // 非空时注入 umami（调用方需已结合 usage_analytics_enabled == "on"）
@@ -158,7 +158,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	return r
 }
 
-// buildAPIRouter 统一装配 4 组共 45 条有效 API 路由（收藏夹/视频/评论弹幕/系统工具）。
+// buildAPIRouter 统一装配 4 组共 49 条有效 API 路由（收藏夹/视频/评论弹幕/系统工具）。
 func buildAPIRouter(cfg *config.Config, db *storage.DBManager, log *logger.Logger, lifecycle ...context.Context) chi.Router {
 	var bgCtx context.Context
 	if len(lifecycle) > 0 {

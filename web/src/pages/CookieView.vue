@@ -1,72 +1,320 @@
 <template>
-    <div class="m-4">
-        <div class="flex flex-col align-items justify-center mt-8 mt-0">
-            <h2 class="my-4">{{ t('cookie.fileStatus') }}：<span class="text-white p-2"
-                    :class="{ 'bg-green-600': state.exist, 'bg-red-600': !state.exist }">{{ state.exist ?
-                        t('cookie.exist') : t('cookie.notExist')
-                    }}</span></h2>
-            <button class="w-40 text-base bg-sky-600 text-white px-6 py-2 rounded-lg" @click="uploadFile">{{
-                t('cookie.upload') }}</button>
-            <h2 class="my-4">{{ t('cookie.cookieStatus') }}：<span class="text-white p-2"
-                    :class="{ 'bg-green-600': state.valid, 'bg-red-600': !state.valid }">{{ state.valid ?
-                        t('cookie.valid') : t('cookie.invalid')
-                    }}</span></h2>
-            <button class="w-40 text-base bg-sky-600 text-white px-6 py-2 rounded-lg" @click="checkValid">{{
-                t('cookie.check') }}</button>
+    <div class="min-h-screen bg-gray-100 p-4 md:p-6">
+        <div class="max-w-5xl mx-auto">
+            <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
+                <div>
+                    <h1 class="text-2xl md:text-3xl font-bold text-gray-800 flex items-center gap-2">
+                        <span>🍪</span>{{ t('cookie.title') }}
+                    </h1>
+                    <p class="text-sm text-gray-500 mt-1">{{ t('cookie.subtitle') }}</p>
+                </div>
+                <button @click="refreshAll" :disabled="refreshing"
+                    class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-60 disabled:cursor-not-allowed">
+                    <svg :class="['w-4 h-4', refreshing ? 'animate-spin' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                            d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
+                    </svg>
+                    {{ refreshing ? t('cookie.refreshing') : t('cookie.refresh') }}
+                </button>
+            </div>
+
+            <transition
+                enter-active-class="transition duration-200 ease-out"
+                enter-from-class="-translate-y-2 opacity-0"
+                enter-to-class="translate-y-0 opacity-100"
+                leave-active-class="transition duration-150 ease-in"
+                leave-from-class="translate-y-0 opacity-100"
+                leave-to-class="-translate-y-2 opacity-0">
+                <div v-if="notice" :class="[
+                    'mb-5 flex items-start justify-between gap-3 rounded-lg border px-4 py-3 text-sm shadow-sm',
+                    notice.error ? 'bg-red-50 border-red-200 text-red-700' : 'bg-green-50 border-green-200 text-green-700'
+                ]">
+                    <span class="leading-relaxed">{{ notice.text }}</span>
+                    <button @click="notice = null" class="text-current opacity-60 hover:opacity-100 transition">✕</button>
+                </div>
+            </transition>
+            <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <!-- 左列：状态 + 手动上传 -->
+                <div class="space-y-6">
+                    <section class="bg-white rounded-lg shadow-lg overflow-hidden">
+                        <div class="p-5 md:p-6 border-b border-gray-200">
+                            <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                                <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+                                        d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
+                                </svg>
+                                {{ t('cookie.statusTitle') }}
+                            </h2>
+                            <p class="text-sm text-gray-500 mt-1">{{ t('cookie.statusDesc') }}</p>
+                        </div>
+                        <div class="p-5 md:p-6 space-y-4">
+                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg">
+                                <div>
+                                    <div class="text-sm font-medium text-gray-700">{{ t('cookie.fileStatus') }}</div>
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        {{ exist === true ? t('cookie.existDesc') : exist === false ? t('cookie.notExistDesc') : t('cookie.loading') }}
+                                    </div>
+                                </div>
+                                <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold', exist === true ? 'bg-green-100 text-green-700' : exist === false ? 'bg-red-100 text-red-700' : 'bg-gray-200 text-gray-600']">
+                                    {{ exist === true ? t('cookie.exist') : exist === false ? t('cookie.notExist') : '—' }}
+                                </span>
+                            </div>
+                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg">
+                                <div>
+                                    <div class="text-sm font-medium text-gray-700">{{ t('cookie.cookieStatus') }}</div>
+                                    <div class="text-xs text-gray-500 mt-1">
+                                        <span v-if="valid === true">{{ t('cookie.validDesc') }}</span>
+                                        <span v-else-if="valid === false">{{ t('cookie.invalidDesc') }}</span>
+                                        <span v-else>{{ t('cookie.uncheckedDesc') }}</span>
+                                        <span v-if="lastChecked"> · {{ t('cookie.lastChecked') }} {{ lastChecked }}</span>
+                                    </div>
+                                </div>
+                                <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold', valid === true ? 'bg-green-100 text-green-700' : valid === false ? 'bg-red-100 text-red-700' : 'bg-amber-100 text-amber-700']">
+                                    {{ valid === true ? t('cookie.valid') : valid === false ? t('cookie.invalid') : t('cookie.unchecked') }}
+                                </span>
+                            </div>
+                            <div class="flex flex-wrap gap-3 pt-1">
+                                <button @click="chooseFile" :disabled="uploading"
+                                    class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-6 rounded-lg hover:from-purple-600 hover:to-pink-600 transition duration-200 text-sm font-medium shadow disabled:opacity-60 disabled:cursor-not-allowed">
+                                    {{ uploading ? t('cookie.uploading') : t('cookie.upload') }}
+                                </button>
+                                <button @click="checkValid" :disabled="checking || uploading || exist !== true"
+                                    class="inline-flex items-center justify-center gap-2 py-2.5 px-6 rounded-lg border border-purple-200 text-purple-700 bg-white hover:bg-purple-50 transition duration-200 text-sm font-medium disabled:opacity-60 disabled:cursor-not-allowed">
+                                    {{ checking ? t('cookie.checking') : t('cookie.check') }}
+                                </button>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="bg-white rounded-lg shadow-lg p-5 md:p-6">
+                        <div role="button" tabindex="0" @click="chooseFile" @keydown.enter.prevent="chooseFile"
+                            @dragenter.prevent="dragActive = true" @dragover.prevent="dragActive = true"
+                            @dragleave.prevent="dragActive = false" @drop.prevent="onDrop"
+                            :class="[
+                                'rounded-xl border-2 border-dashed p-6 text-center cursor-pointer transition duration-200',
+                                dragActive ? 'border-purple-500 bg-purple-50' : 'border-gray-300 hover:border-purple-400 hover:bg-gray-50',
+                                uploading ? 'opacity-60 pointer-events-none' : ''
+                            ]">
+                            <div class="text-3xl mb-2">{{ uploading ? '⏳' : '📄' }}</div>
+                            <div class="font-medium text-gray-700">{{ uploading ? t('cookie.uploading') : t('cookie.dropTitle') }}</div>
+                            <div class="text-xs text-gray-500 mt-1">{{ t('cookie.dropDesc') }}</div>
+                        </div>
+                        <p class="text-xs text-gray-400 mt-3 leading-relaxed">{{ t('cookie.dropHint') }}</p>
+                        <input ref="fileInput" class="hidden" type="file" accept=".txt,text/plain" @change="onFileChange" />
+                    </section>
+                </div>
+                <!-- 右列：自动同步 -->
+                <section class="bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
+                    <div class="p-5 md:p-6 border-b border-gray-200">
+                        <div class="flex items-start justify-between gap-3">
+                            <div>
+                                <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                                    <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
+                                    </svg>
+                                    {{ t('cookie.autoSyncTitle') }}
+                                </h2>
+                                <p class="text-sm text-gray-500 mt-1">{{ t('cookie.autoSyncDesc') }}</p>
+                            </div>
+                            <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold flex-shrink-0', configured === true ? 'bg-green-100 text-green-700' : configured === false ? 'bg-amber-100 text-amber-700' : 'bg-gray-200 text-gray-600']">
+                                {{ configured === true ? t('cookie.pushConfigured') : configured === false ? t('cookie.pushNotConfigured') : '—' }}
+                            </span>
+                        </div>
+                    </div>
+                    <div class="p-5 md:p-6 space-y-5 flex-1">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('cookie.endpointLabel') }}</label>
+                            <div class="flex items-center gap-2">
+                                <input :value="endpoint" readonly
+                                    class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-xs md:text-sm font-mono text-gray-700" />
+                                <button @click="copy(endpoint, t('cookie.endpointLabel'))"
+                                    class="flex-shrink-0 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition">
+                                    {{ t('cookie.copy') }}
+                                </button>
+                            </div>
+                        </div>
+                        <div class="p-4 bg-gray-50 rounded-lg space-y-3">
+                            <div class="text-sm text-gray-700">
+                                {{ configured === true ? t('cookie.keyHintConfigured') : t('cookie.keyHintNotConfigured') }}
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <router-link :to="{ path: '/settings', query: { tab: 'cookieSync' } }"
+                                    class="inline-flex items-center justify-center gap-2 bg-gradient-to-r from-purple-500 to-pink-500 text-white py-2.5 px-5 rounded-lg hover:from-purple-600 hover:to-pink-600 transition text-sm font-medium shadow">
+                                    {{ t('cookie.configureKey') }}
+                                </router-link>
+                                <a :href="userscriptUrl"
+                                    class="inline-flex items-center justify-center gap-2 py-2.5 px-5 rounded-lg border border-purple-200 text-purple-700 bg-white hover:bg-purple-50 transition text-sm font-medium">
+                                    {{ t('cookie.installScript') }}
+                                </a>
+                            </div>
+                        </div>
+                        <ol class="space-y-3 text-sm text-gray-600">
+                            <li v-for="(step, idx) in steps" :key="idx" class="flex items-start gap-3">
+                                <span class="flex-shrink-0 w-6 h-6 rounded-full bg-purple-100 text-purple-700 text-xs font-bold flex items-center justify-center">{{ idx + 1 }}</span>
+                                <span class="leading-relaxed">{{ step }}</span>
+                            </li>
+                        </ol>
+                        <div class="p-4 bg-blue-50 border border-blue-200/60 rounded-xl text-xs text-blue-800 leading-relaxed">
+                            <div class="font-semibold mb-1">{{ t('cookie.securityTitle') }}</div>
+                            {{ t('cookie.securityDesc') }}
+                        </div>
+                    </div>
+                </section>
+            </div>
         </div>
     </div>
 </template>
-
 <script lang="ts" setup>
-import { ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { withBase } from '@/lib/url';
+import { getCookieExist, getCookiePushKeyStatus, getCookieStatus, uploadCookieFile } from '@/api/cookie';
 
 const { t } = useI18n();
 
-const state = ref({
-    exist: null,
-    valid: null,
-})
+const exist = ref<boolean | null>(null);
+const valid = ref<boolean | null>(null);
+const configured = ref<boolean | null>(null);
+const checking = ref(false);
+const uploading = ref(false);
+const refreshing = ref(false);
+const dragActive = ref(false);
+const lastChecked = ref('');
+const fileInput = ref<HTMLInputElement | null>(null);
+const notice = ref<{ text: string; error: boolean } | null>(null);
+let noticeTimer: ReturnType<typeof setTimeout> | null = null;
 
-const checkFile = () => {
-    fetch(`/api/cookie/exist`).then(async (rsp) => {
-        if (rsp.ok) {
-            const data = await rsp.json()
-            state.value.exist = data.exist
-        }
-    })
-}
-const checkValid = () => {
-    fetch(`/api/cookie/status`).then(async (rsp) => {
-        if (rsp.ok) {
-            const data = await rsp.json()
-            state.value.valid = data.logged
+const endpoint = computed(() => `${window.location.origin}${withBase('/api/cookie/push')}`);
+const userscriptUrl = computed(() => withBase('/userscript/bili-bak-cookie-sync.user.js'));
+const steps = computed(() => [t('cookie.step1'), t('cookie.step2'), t('cookie.step3')]);
 
-        }
-    })
-}
+const showNotice = (text: string, error = false) => {
+    notice.value = { text, error };
+    if (noticeTimer) clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(() => {
+        notice.value = null;
+    }, 6000);
+};
 
-const uploadFile = () => {
-    const input: HTMLInputElement = document.createElement('input')
-    input.type = "file"
-    input.onchange = (res) => {
-        const files = input.files
-        if (!files || files.length <= 0) {
-            return
+const errorText = (e: unknown, fallback: string) => {
+    if (e instanceof Error && e.message) return e.message;
+    return fallback;
+};
+
+const loadExist = async () => {
+    try {
+        const data = await getCookieExist();
+        exist.value = !!data.exist;
+        if (!data.exist) {
+            valid.value = null;
+            lastChecked.value = '';
         }
-        var data = new FormData()
-        data.append('file', files[0])
-        fetch(`/api/cookie/upload`, {
-            method: 'POST',
-            body: data
-        }).then(async (rsp) => {
-            checkFile()
-            checkValid()
-        })
+    } catch (e) {
+        showNotice(errorText(e, t('cookie.existFail')), true);
     }
-    input.click()
-}
+};
 
-checkFile()
-checkValid()
+const loadPushStatus = async () => {
+    try {
+        const data = await getCookiePushKeyStatus();
+        configured.value = !!data.configured;
+    } catch {
+        configured.value = null;
+    }
+};
+
+const checkValid = async () => {
+    if (checking.value) return;
+    checking.value = true;
+    try {
+        const data = await getCookieStatus();
+        valid.value = !!data.logged;
+        lastChecked.value = new Date().toLocaleTimeString();
+    } catch (e) {
+        showNotice(errorText(e, t('cookie.checkFailed')), true);
+    } finally {
+        checking.value = false;
+    }
+};
+
+const refreshAll = async () => {
+    if (refreshing.value) return;
+    refreshing.value = true;
+    try {
+        await loadExist();
+        if (exist.value) await checkValid();
+        await loadPushStatus();
+    } finally {
+        refreshing.value = false;
+    }
+};
+const chooseFile = () => {
+    if (uploading.value) return;
+    fileInput.value?.click();
+};
+
+const uploadFile = async (file: File) => {
+    if (!file || uploading.value) return;
+    if (!/\.txt$/i.test(file.name) && !file.type.startsWith('text/')) {
+        showNotice(t('cookie.fileInvalid'), true);
+        return;
+    }
+    uploading.value = true;
+    try {
+        const data = await uploadCookieFile(file);
+        await loadExist();
+        valid.value = !!data.valid;
+        lastChecked.value = new Date().toLocaleTimeString();
+        if (data.valid) {
+            showNotice(t('cookie.uploadSuccess'));
+        } else {
+            showNotice(t('cookie.uploadSuccessInvalid'), true);
+        }
+    } catch (e) {
+        showNotice(errorText(e, t('cookie.uploadFailed')), true);
+    } finally {
+        uploading.value = false;
+    }
+};
+
+const onFileChange = (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (file) uploadFile(file);
+    input.value = '';
+};
+
+const onDrop = (event: DragEvent) => {
+    dragActive.value = false;
+    const file = event.dataTransfer?.files?.[0];
+    if (file) uploadFile(file);
+};
+
+const copy = async (text: string, label: string) => {
+    try {
+        if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+        } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            ta.style.position = 'fixed';
+            ta.style.opacity = '0';
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            document.body.removeChild(ta);
+        }
+        showNotice(`${label} ${t('cookie.copied')}`);
+    } catch {
+        showNotice(t('cookie.copyFailed'), true);
+    }
+};
+
+onMounted(async () => {
+    await Promise.all([loadExist(), loadPushStatus()]);
+    if (exist.value) await checkValid();
+});
+
+onBeforeUnmount(() => {
+    if (noticeTimer) clearTimeout(noticeTimer);
+});
 </script>

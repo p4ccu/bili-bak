@@ -57,6 +57,9 @@ type Config struct {
 
 	// APIKeyFile 对应 API_KEY_FILE，默认为主库同目录 api-key.txt。
 	APIKeyFile string
+	// CookiePushKeyFile 对应 COOKIE_PUSH_KEY_FILE，默认为主库同目录 cookie-push-key.txt。
+	// 用于 POST /api/cookie/push 的 AES-256-GCM 共享密钥（用户可在设置页自定义/轮换）。
+	CookiePushKeyFile string
 }
 
 // Load 读取环境变量并返回配置快照；非法数值回退默认值。
@@ -110,7 +113,8 @@ func Load() (*Config, error) {
 		PasswordLoginTTLHours: envPositiveInt("PASSWORD_LOGIN_TTL_HOURS", 24),
 		PasswordLoginBasePath: NormalizeBasePath(os.Getenv("PASSWORD_LOGIN_BASE_PATH")),
 
-		APIKeyFile: envTrimmed("API_KEY_FILE", filepath.Join(dbDir, "api-key.txt")),
+		APIKeyFile:        envTrimmed("API_KEY_FILE", filepath.Join(dbDir, "api-key.txt")),
+		CookiePushKeyFile: envTrimmed("COOKIE_PUSH_KEY_FILE", filepath.Join(dbDir, "cookie-push-key.txt")),
 	}
 
 	return cfg, nil

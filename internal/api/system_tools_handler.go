@@ -47,7 +47,7 @@ type SystemToolsDeps struct {
 	MailTester     service.MailTester
 }
 
-// SystemToolsHandler 实现 23 条系统设置/Cookie/下载队列路由。
+// SystemToolsHandler 实现 26 条系统设置/Cookie/下载队列路由。
 type SystemToolsHandler struct {
 	sys       *service.SystemService
 	queue     *service.DownloadQueueService
@@ -56,6 +56,9 @@ type SystemToolsHandler struct {
 	now       func() time.Time
 	limiter   *memoryRateLimiter
 	scheduler SchedulerReloader
+
+	cookiePushMu     sync.Mutex
+	cookiePushNonces map[string]time.Time
 }
 
 var (
@@ -135,12 +138,12 @@ func NewSystemToolsHandler(deps SystemToolsDeps) *SystemToolsHandler {
 	}
 }
 
-// RegisterSystemToolsRoutes 挂载系统/设置/Cookie/下载队列 23 条有效路由。
+// RegisterSystemToolsRoutes 挂载系统/设置/Cookie/下载队列 26 条有效路由。
 func RegisterSystemToolsRoutes(r chi.Router) {
 	NewSystemToolsHandler(getSystemToolsDeps()).Register(r)
 }
 
-// Register 挂载 23 条路由（含 /api 前缀；不实现已移除的 /api/system/media-usage）。
+// Register 挂载 26 条路由（含 /api 前缀；不实现已移除的 /api/system/media-usage）。
 func (h *SystemToolsHandler) Register(r chi.Router) {
 	if r == nil {
 		return
@@ -148,6 +151,9 @@ func (h *SystemToolsHandler) Register(r chi.Router) {
 	r.Get("/api/cookie/exist", h.cookieExist)
 	r.Get("/api/cookie/status", h.cookieStatus)
 	r.Post("/api/cookie/upload", h.cookieUpload)
+	r.Post("/api/cookie/push", h.cookiePush)
+	r.Get("/api/settings/cookie-push-key", h.getCookiePushKey)
+	r.Post("/api/settings/cookie-push-key", h.saveCookiePushKey)
 	r.Get("/api/settings", h.getSettings)
 	r.Post("/api/settings", h.saveSettings)
 	r.Get("/api/settings/security/status", h.securityStatus)

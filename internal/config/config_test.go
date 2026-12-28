@@ -10,7 +10,7 @@ var configEnvKeys = []string{
 	"SSO_REDIRECT_URI", "SSO_POST_LOGOUT_REDIRECT_URI", "SSO_SCOPE",
 	"SSO_TICKET_TTL_HOURS", "SSO_BASE_PATH", "SSO_LOCAL_PASSWORD_FILE", "LOCAL_LOGIN_PASSWORD",
 	"PASSWORD_LOGIN_ENABLED", "PASSWORD_LOGIN_FILE", "PASSWORD_LOGIN_TTL_HOURS",
-	"PASSWORD_LOGIN_BASE_PATH", "API_KEY_FILE",
+	"PASSWORD_LOGIN_BASE_PATH", "API_KEY_FILE", "COOKIE_PUSH_KEY_FILE",
 }
 
 func resetEnv(t *testing.T) {
@@ -45,6 +45,7 @@ func TestLoadDefaults(t *testing.T) {
 		{"LocalPasswordFile", cfg.LocalPasswordFile, "database/sso-local-password.txt"},
 		{"PasswordLoginFile", cfg.PasswordLoginFile, "database/password-login.txt"},
 		{"APIKeyFile", cfg.APIKeyFile, "database/api-key.txt"},
+		{"CookiePushKeyFile", cfg.CookiePushKeyFile, "database/cookie-push-key.txt"},
 		{"SSOScope", cfg.SSOScope, "openid profile email"},
 	}
 	for _, c := range checks {
@@ -95,6 +96,7 @@ func TestLoadOverrides(t *testing.T) {
 	t.Setenv("PASSWORD_LOGIN_TTL_HOURS", "12")
 	t.Setenv("PASSWORD_LOGIN_FILE", "/data/pw.txt")
 	t.Setenv("API_KEY_FILE", "/data/api.txt")
+	t.Setenv("COOKIE_PUSH_KEY_FILE", "/data/cookie-push.txt")
 	t.Setenv("COMMENTS_DB_MARKER", "/data/marker.json")
 
 	cfg, err := Load()
@@ -122,8 +124,8 @@ func TestLoadOverrides(t *testing.T) {
 	if cfg.SSOTicketTTLHours != 48 || cfg.PasswordLoginTTLHours != 12 {
 		t.Errorf("ttl = %d/%d", cfg.SSOTicketTTLHours, cfg.PasswordLoginTTLHours)
 	}
-	if cfg.PasswordLoginFile != "/data/pw.txt" || cfg.APIKeyFile != "/data/api.txt" {
-		t.Errorf("files = %q/%q", cfg.PasswordLoginFile, cfg.APIKeyFile)
+	if cfg.PasswordLoginFile != "/data/pw.txt" || cfg.APIKeyFile != "/data/api.txt" || cfg.CookiePushKeyFile != "/data/cookie-push.txt" {
+		t.Errorf("files = %q/%q/%q", cfg.PasswordLoginFile, cfg.APIKeyFile, cfg.CookiePushKeyFile)
 	}
 	if cfg.LocalPasswordFile != "/data/sso-local-password.txt" || cfg.LocalLoginPassword != "local-pass" {
 		t.Errorf("local password = %q/%q", cfg.LocalPasswordFile, cfg.LocalLoginPassword)
