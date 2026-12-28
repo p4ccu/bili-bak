@@ -144,7 +144,8 @@ const messages = {
             searchButtonTitlePC: '搜索视频 (Ctrl+F)',
             searchResultsFound: '找到 {count} 个结果',
             searchNoResults: '未找到匹配的视频',
-            searchNavigateHint: '按 Enter 或 F3 跳转到下一个结果'
+            searchNavigateHint: '按 Enter 或 F3 跳转到下一个结果',
+            empty: '暂无视频'
         },
 
         // 收藏夹页面
@@ -448,9 +449,9 @@ const messages = {
                 botTokenDescription: '从 BotFather 获取的 Bot Token',
                 chatIdDescription: '接收通知的聊天 ID（个人或群组）',
                 testConnectionDescription: '测试 Telegram Bot 连接是否正常',
-                connectionSuccess: '✅ 连接成功！Telegram Bot 配置正确',
-                connectionFailed: '❌ 连接失败！请检查 Bot Token 和聊天 ID 是否正确',
-                connectionError: '❌ 连接测试失败！请检查网络连接或稍后重试',
+                connectionSuccess: '连接成功！Telegram Bot 配置正确',
+                connectionFailed: '连接失败！请检查 Bot Token 和聊天 ID 是否正确',
+                connectionError: '连接测试失败！请检查网络连接或稍后重试',
                 fillRequiredFields: '请先填写 Bot Token 和聊天 ID'
             }
         },
@@ -822,7 +823,8 @@ const messages = {
             searchButtonTitlePC: 'Search videos (Ctrl+F)',
             searchResultsFound: 'Found {count} results',
             searchNoResults: 'No matching videos found',
-            searchNavigateHint: 'Press Enter or F3 to jump to next result'
+            searchNavigateHint: 'Press Enter or F3 to jump to next result',
+            empty: 'No videos'
         },
 
         // 收藏夹页面
@@ -1117,9 +1119,9 @@ const messages = {
                 botTokenDescription: 'Bot Token obtained from BotFather',
                 chatIdDescription: 'Chat ID to receive notifications (personal or group)',
                 testConnectionDescription: 'Test if Telegram Bot connection is working properly',
-                connectionSuccess: '✅ Connection successful! Telegram Bot configuration is correct',
-                connectionFailed: '❌ Connection failed! Please check if Bot Token and Chat ID are correct',
-                connectionError: '❌ Connection test failed! Please check network connection or try again later',
+                connectionSuccess: 'Connection successful! Telegram Bot configuration is correct',
+                connectionFailed: 'Connection failed! Please check if Bot Token and Chat ID are correct',
+                connectionError: 'Connection test failed! Please check network connection or try again later',
                 fillRequiredFields: 'Please fill in Bot Token and Chat ID first'
             }
         },

@@ -518,7 +518,7 @@
             <!-- 邮件推送配置（第22项） -->
             <div v-show="tab === 'notify'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3">
-                    <span class="inline-flex items-center">✉️ {{ t('settings.mail.title') }}</span>
+                    {{ t('settings.mail.title') }}
                 </h2>
                 <p class="text-sm text-gray-500 mb-6">{{ t('settings.mail.subtitle') }}</p>
 
@@ -619,7 +619,7 @@
             <!-- 评论下载设置（第15项） -->
             <div v-show="tab === 'comments'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3">
-                    <span class="inline-flex items-center">💬 {{ t('settings.comments.title') }}</span>
+                    {{ t('settings.comments.title') }}
                 </h2>
                 <p class="text-sm text-gray-500 mb-6">{{ t('settings.comments.subtitle') }}</p>
 
@@ -681,7 +681,7 @@
             <!-- 转码设置（第19项） -->
             <div v-show="tab === 'transcode'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
                 <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3">
-                    <span class="inline-flex items-center">🎬 {{ t('settings.transcode.title') }}</span>
+                    {{ t('settings.transcode.title') }}
                 </h2>
                 <p class="text-sm text-gray-500 mb-6">{{ t('settings.transcode.subtitle') }}</p>
 

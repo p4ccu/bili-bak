@@ -42,7 +42,7 @@
         </div>
         <div v-if="queueStats.length === 0" class="text-green-600 font-medium text-sm flex items-center">
           <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-          当前队列极其健康，无任何积压任务！🎉
+          当前队列极其健康，无任何积压任务
         </div>
         <div v-else class="flex flex-wrap gap-3">
           <div v-for="stat in queueStats" :key="stat.name" class="inline-flex items-center bg-white border border-gray-200 rounded-lg px-3 py-1 shadow-sm">
@@ -400,7 +400,7 @@ const execSyncTarget = () => {
 
 const execClearQueue = () => {
   const qName = clearQueueName.value === 'all' ? '所有' : clearQueueName.value;
-  openConfirmModal('强制清理队列', `⚠️ 危险操作：\n确认清空 ${qName} 队列中积压的任务吗？\n清空后未执行的任务将永久丢失！`, () => {
+  openConfirmModal('强制清理队列', `危险操作：\n确认清空 ${qName} 队列中积压的任务吗？\n清空后未执行的任务将永久丢失！`, () => {
     execCmd('clear-queue', { queue: clearQueueName.value });
   })
 }

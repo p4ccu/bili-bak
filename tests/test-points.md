@@ -211,3 +211,17 @@
 
 
 
+
+## 2026-12-28 迭代：封面/播放量丢失修复、队列多任务进度、UI 重设计与去 emoji
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 订阅同步保留播放量 | 上游 stat 缺失或为 0 且已有播放量 >0 时不覆写；新视频可写入正数 | `internal/jobs/video_meta_test.go`（`TestApplyVideoViewField`、`TestSyncUpSubscriptionPreservesViewAndEnqueuesCover`） |
+| 下载/同步后封面补齐 | 订阅/收藏/详情同步发现 `coverables` 无记录或 URL 变化时派发 `download_cover_image`，相同 URL 不重复；pull 对同 URL 缺本地封面也派发；上游空 pic 不覆盖已有 cover | 同上 + `TestPullVideoInfoPreservesCoverAndViewThenEnqueuesCover` |
+| 队列任务接口 | 四分类过滤/状态统计/分页/视频与分P摘要/封面 target/`list` 非 null/非法分类 400；路由 50 条 | `internal/api/download_queue_handler_test.go`（`TestDownloadQueueTasksEndpoint`）、`internal/api/router_routes_test.go` |
+| 主题切换 | 导航语言按钮左侧存在日/月主题按钮；切换写入 `theme` 并给 `html` 加/去 `dark`；刷新后保持 | Playwright 本地隔离实例（浅/深截图、`document.documentElement.className` 与 `localStorage.theme` 校验） |
+| 进度页重设计 | 无「查看任务」链接；搜索为常驻输入框；无渐变/发光；扁平选择下划线 + 计数；仅异常/多P显示标签；桌面/移动自适应 | Playwright 桌面浅色、桌面深色、移动端深色截图 + 类型检查/构建 |
+| 下载队列多任务 | 视频/弹幕/评论/封面/转码切换；视频运行态显示进度百分比/速度（无进度则 indeterminate）；任务分类显示状态/重试次数/分P/封面/target | Playwright 本地实例视频与弹幕页截图 + API 响应检查 |
+| 视频页操作栏 | 7 个操作同一行（横向可滚动兜底）、统一中性描边样式、删除红色语义、无 emoji | Playwright 1440px 截图；模板检查 |
+| 全站去 emoji | `web/src` 与油猴脚本 UI 字符串中无 emoji（B站抓取的标题/弹幕/评论内容原样保留） | Python emoji 正则扫描结果为 0 |
+

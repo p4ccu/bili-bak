@@ -1,40 +1,50 @@
 <template>
     <div>
         <div class="relative">
+            <svg
+                class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
+                fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"
+            >
+                <circle cx="11" cy="11" r="6.5" stroke-width="1.8"></circle>
+                <path stroke-linecap="round" stroke-width="1.8" d="M16 16l4 4"></path>
+            </svg>
             <input
                 ref="inputRef"
                 :value="modelValue"
-                type="text"
+                type="search"
                 :placeholder="placeholder"
-                class="w-full pl-10 pr-10 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent"
+                class="w-full rounded-lg border border-gray-200 bg-gray-50 py-2 pl-9 pr-9 text-sm text-gray-800 outline-none transition-colors placeholder:text-gray-400 focus:border-gray-300 focus:bg-white focus:ring-0 dark:border-gray-700 dark:bg-transparent dark:text-gray-100 dark:focus:border-gray-600 dark:focus:bg-gray-900"
                 @input="onInput"
                 @keydown.enter.prevent="$emit('enter')"
                 @keydown.esc="$emit('esc')"
             />
-            <span class="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400">🔍</span>
             <button
                 v-if="modelValue"
+                type="button"
                 @click="$emit('clear')"
-                class="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                class="absolute right-2.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
                 title="清空搜索"
+                aria-label="清空搜索"
             >
-                ✕
+                <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>
+                </svg>
             </button>
         </div>
 
-        <div v-if="modelValue && resultCount > 0" class="mt-2 text-sm text-gray-600 flex items-center gap-2 flex-wrap">
+        <div v-if="modelValue && resultCount > 0" class="mt-1.5 flex flex-wrap items-center gap-2 text-xs text-gray-500">
             <span>{{ resultFoundText }}</span>
-            <span v-if="currentIndex >= 0" class="text-blue-600 font-semibold">
-                ({{ currentIndex + 1 }}/{{ resultCount }})
+            <span v-if="currentIndex >= 0" class="font-medium text-blue-600">
+                {{ currentIndex + 1 }}/{{ resultCount }}
             </span>
-            <span v-if="navigateHintText" class="text-xs text-gray-500">{{ navigateHintText }}</span>
+            <span v-if="navigateHintText" class="text-gray-400">{{ navigateHintText }}</span>
         </div>
 
-        <div v-else-if="modelValue && resultCount === 0" class="mt-2 text-sm text-red-600">
+        <div v-else-if="modelValue && resultCount === 0" class="mt-1.5 text-xs text-red-600">
             {{ noResultText }}
         </div>
 
-        <div v-else-if="idleHintText" class="mt-2 text-sm text-gray-500">
+        <div v-else-if="idleHintText" class="mt-1.5 text-xs text-gray-500">
             {{ idleHintText }}
         </div>
     </div>

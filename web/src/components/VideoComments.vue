@@ -13,7 +13,6 @@
         </div>
         
         <div v-else-if="comments.length === 0" class="py-12 text-center flex flex-col items-center">
-            <span class="text-4xl mb-3">😶</span>
             <p class="text-gray-400">暂无评论</p>
         </div>
         

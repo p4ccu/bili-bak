@@ -81,7 +81,9 @@
                     </div>
                 </RouterLink>
 
-                <div class="absolute top-2 left-2 z-10 pointer-events-none" v-if="item.frozen == 1">💾</div>
+                <div class="absolute top-2 left-2 z-10 pointer-events-none" v-if="item.frozen == 1">
+                    <span class="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">冻结</span>
+                </div>
                 
                 <span 
                     class="mt-4 text-center h-12 line-clamp-2" 

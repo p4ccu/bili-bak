@@ -16,25 +16,18 @@
                                 <!-- 移动端（第16项）：标题/元信息自适应字号；标题即"在哔哩哔哩观看"入口（原按钮改为超链接） -->
                                 <h2 class="text-xl md:text-2xl font-bold leading-tight break-words">
                                     <a :href="bilibiliUrl(videoInfo)" target="_blank" rel="noopener noreferrer"
-                                        class="text-gray-800 hover:text-pink-600 hover:underline decoration-2 underline-offset-4 transition-colors duration-200">
-                                        {{ videoInfo.title }}
-                                        <span class="inline-block text-base text-gray-400 hover:text-pink-500 align-middle ml-1">↗</span>
+                                        class="inline-flex items-start gap-1.5 text-gray-800 transition-colors duration-200 hover:text-blue-600">
+                                        <span>{{ videoInfo.title }}</span>
+                                        <svg class="mt-1.5 h-3.5 w-3.5 flex-shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
+                                        </svg>
                                     </a>
                                 </h2>
                                 <!-- 元信息行：播放量 / 弹幕数 / 视频发布时间 -->
                                 <div class="mt-2 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-xs sm:text-sm text-gray-600">
-                                    <span class="inline-flex items-center">
-                                        <span class="mr-1 text-blue-500">▶</span>
-                                        {{ t('video.viewCount') }} {{ (videoInfo.view ?? 0).toLocaleString() }}
-                                    </span>
-                                    <span class="inline-flex items-center">
-                                        <span class="mr-1 text-purple-500">💬</span>
-                                        {{ t('video.danmakuCount') }} {{ (videoInfo.danmaku_count ?? 0).toLocaleString() }}
-                                    </span>
-                                    <span class="inline-flex items-center">
-                                        <span class="mr-1 text-green-500">🕐</span>
-                                        {{ t('video.publishTime') }} {{ formatTimestamp(videoInfo.pubtime, "yyyy-mm-dd hh:ii:ss") }}
-                                    </span>
+                                    <span>{{ t('video.viewCount') }} {{ (videoInfo.view ?? 0).toLocaleString() }}</span>
+                                    <span>{{ t('video.danmakuCount') }} {{ (videoInfo.danmaku_count ?? 0).toLocaleString() }}</span>
+                                    <span>{{ t('video.publishTime') }} {{ formatTimestamp(videoInfo.pubtime, "yyyy-mm-dd hh:ii:ss") }}</span>
                                     <!-- 第21项：连播开关（苹果风格 iOS 开关）+ 连播范围胶囊标签 -->
                                     <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
                                         :class="autoPlayNext ? 'bg-green-100 text-green-700 border border-green-200' : 'bg-gray-100 text-gray-500 border border-gray-200'">
@@ -60,9 +53,11 @@
                                     <span class="text-xs text-gray-500">UID: {{ videoInfo.upper.mid }}</span>
                                 </div>
                                 <a :href="upperSpaceUrl(videoInfo.upper.mid)" target="_blank" rel="noopener noreferrer"
-                                    class="hidden md:inline-flex items-center space-x-1 px-2.5 py-1.5 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 hover:border-gray-400 transition-all duration-200 text-xs font-medium text-gray-700 hover:text-gray-900 flex-shrink-0">
+                                    class="hidden md:inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-50 hover:text-gray-900 dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:bg-gray-800 flex-shrink-0">
                                     <span>{{ t('video.visitSpace') }}</span>
-                                    <span class="text-gray-400">↗</span>
+                                    <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
+                                    </svg>
                                 </a>
                             </div>
                         </div>
@@ -81,8 +76,7 @@
                         <div class="space-y-4">
                             <!-- 收藏时间（其余元信息保留在描述卡片中） -->
                             <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
-                                <span class="inline-flex items-center">
-                                    <span class="mr-1">⭐</span>
+                                <span>
                                     {{ t('video.favoriteTime') }}：
                                     {{ videoInfo.fav_time ? formatTimestamp(videoInfo.fav_time, "yyyy-mm-dd hh:ii:ss") : '-' }}
                                 </span>
@@ -121,42 +115,34 @@
                                 </div>
                             </div>
 
-                            <div class="flex flex-nowrap overflow-x-auto gap-1.5 pt-3 border-t border-gray-200/50">
-                                <button @click="downloadVideo" class="flex flex-shrink-0 whitespace-nowrap items-center justify-center space-x-1 rounded-lg px-2 py-1.5 border bg-gradient-to-r from-blue-50 to-indigo-50 border-blue-200/50 hover:shadow hover:from-blue-100 hover:to-indigo-100 transition-all duration-300 group">
-                                    <span class="text-blue-500 text-sm group-hover:scale-110 transition-transform duration-300">🎬</span>
-                                    <span class="text-xs font-semibold text-gray-700 group-hover:text-blue-800">{{ t('video.downloadVideo') }}</span>
+                            <div class="flex flex-nowrap items-stretch gap-2 overflow-x-auto border-t border-gray-200/60 pt-3 dark:border-gray-700/60">
+                                <button type="button" @click="downloadVideo"
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    {{ t('video.downloadVideo') }}
                                 </button>
-
-                                <button @click="downloadDanmaku" class="flex flex-shrink-0 whitespace-nowrap items-center justify-center space-x-1 rounded-lg px-2 py-1.5 border bg-gradient-to-r from-purple-50 to-pink-50 border-purple-200/50 hover:shadow hover:from-purple-100 hover:to-pink-100 transition-all duration-300 group">
-                                    <span class="text-purple-500 text-sm group-hover:scale-110 transition-transform duration-300">💬</span>
-                                    <span class="text-xs font-semibold text-gray-700 group-hover:text-purple-800">{{ t('video.downloadDanmaku') }}</span>
+                                <button type="button" @click="downloadDanmaku"
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    {{ t('video.downloadDanmaku') }}
                                 </button>
-
-                                <button @click="downloadCover" class="flex flex-shrink-0 whitespace-nowrap items-center justify-center space-x-1 rounded-lg px-2 py-1.5 border bg-gradient-to-r from-pink-50 to-rose-50 border-pink-200/50 hover:shadow hover:from-pink-100 hover:to-rose-100 transition-all duration-300 group">
-                                    <span class="text-pink-500 text-sm group-hover:scale-110 transition-transform duration-300">🖼️</span>
-                                    <span class="text-xs font-semibold text-gray-700 group-hover:text-pink-800">{{ t('video.downloadCover') }}</span>
+                                <button type="button" @click="downloadCover"
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    {{ t('video.downloadCover') }}
                                 </button>
-
-                                <button @click="openDeleteModal" class="flex flex-shrink-0 whitespace-nowrap items-center justify-center space-x-1 rounded-lg px-2 py-1.5 border bg-gradient-to-r from-red-50 to-rose-50 border-red-200/50 hover:shadow hover:from-red-100 hover:to-rose-100 transition-all duration-300 group">
-                                    <span class="text-red-500 text-sm group-hover:scale-110 transition-transform duration-300">🗑️</span>
-                                    <span class="text-xs font-semibold text-gray-700 group-hover:text-red-800">{{ t('video.deleteVideo') }}</span>
+                                <button type="button" @click="openDeleteModal"
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-600 transition-colors hover:border-red-300 hover:bg-red-50 sm:text-sm dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/10">
+                                    {{ t('video.deleteVideo') }}
                                 </button>
-                            </div>
-
-                            <div class="grid grid-cols-3 gap-3 pt-1">
-                                <button @click="handleUpdateStats" class="flex flex-shrink-0 whitespace-nowrap items-center justify-center space-x-1 rounded-lg px-2 py-1.5 border bg-gradient-to-r from-amber-50 to-yellow-50 border-amber-200/50 hover:shadow hover:from-amber-100 hover:to-yellow-100 transition-all duration-300 group">
-                                    <span class="text-amber-500 text-sm group-hover:scale-110 transition-transform duration-300">📊</span>
-                                    <span class="text-xs font-semibold text-gray-700 group-hover:text-amber-800">{{ t('video.updateStat') }}</span>
+                                <button type="button" @click="handleUpdateStats"
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    {{ t('video.updateStat') }}
                                 </button>
-                                
-                                <button @click="handleUpdateDanmaku" class="flex flex-shrink-0 whitespace-nowrap items-center justify-center space-x-1 rounded-lg px-2 py-1.5 border bg-gradient-to-r from-orange-50 to-amber-50 border-orange-200/50 hover:shadow hover:from-orange-100 hover:to-amber-100 transition-all duration-300 group">
-                                    <span class="text-orange-500 text-sm group-hover:scale-110 transition-transform duration-300">🔄</span>
-                                    <span class="text-xs font-semibold text-gray-700 group-hover:text-orange-800">{{ t('video.updateDanmaku') }}</span>
+                                <button type="button" @click="handleUpdateDanmaku"
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    {{ t('video.updateDanmaku') }}
                                 </button>
-
-                                <button @click="handleUpdateComments" class="flex flex-shrink-0 whitespace-nowrap items-center justify-center space-x-1 rounded-lg px-2 py-1.5 border bg-gradient-to-r from-teal-50 to-emerald-50 border-teal-200/50 hover:shadow hover:from-teal-100 hover:to-emerald-100 transition-all duration-300 group">
-                                    <span class="text-teal-500 text-sm group-hover:scale-110 transition-transform duration-300">📝</span>
-                                    <span class="text-xs font-semibold text-gray-700 group-hover:text-teal-800">{{ t('video.updateComment') }}</span>
+                                <button type="button" @click="handleUpdateComments"
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    {{ t('video.updateComment') }}
                                 </button>
                             </div>
                         </div>
@@ -188,7 +174,7 @@
                                 }">
                                 <div class="flex items-center justify-between">
                                     <span class="font-medium truncate">{{ part.title }}</span>
-                                    <span v-if="currentPart?.id === part.id" class="text-white/80">▶</span>
+                                    <span v-if="currentPart?.id === part.id" class="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-current"></span>
                                 </div>
                             </button>
                         </div>
@@ -228,17 +214,20 @@
                                         {{ item.title }}
                                     </h4>
                                     <div class="text-[11px] text-gray-500 space-y-0.5">
-                                        <div class="flex items-center gap-1 truncate">
-                                            <span class="text-gray-400">👤</span>
-                                            <span class="truncate">{{ item.upper_name ?? '-' }}</span>
-                                        </div>
+                                        <div class="truncate">{{ item.upper_name ?? '-' }}</div>
                                         <div class="flex items-center gap-2.5">
-                                            <!-- 播放量/弹幕数：图标标识（不显示中文标签） -->
-                                            <span class="inline-flex items-center gap-0.5" :title="t('video.viewCount')">
-                                                <span class="text-blue-400">▶</span>{{ formatCount(item.view) }}
+                                            <span class="inline-flex items-center gap-1 tabular-nums" :title="t('video.viewCount')">
+                                                <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                                    <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                                                    <path d="M10 9l5 3-5 3V9z" fill="currentColor" stroke="none"></path>
+                                                </svg>
+                                                {{ formatCount(item.view) }}
                                             </span>
-                                            <span class="inline-flex items-center gap-0.5" :title="t('video.danmakuCount')">
-                                                <span class="text-purple-400">💬</span>{{ formatCount(item.danmaku_count) }}
+                                            <span class="inline-flex items-center gap-1 tabular-nums" :title="t('video.danmakuCount')">
+                                                <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                                                    <path stroke-linecap="round" stroke-linejoin="round" d="M20 12a7 7 0 01-7 7H8l-3 2 1-4.5A7 7 0 1120 12z"></path>
+                                                </svg>
+                                                {{ formatCount(item.danmaku_count) }}
                                             </span>
                                         </div>
                                     </div>
@@ -256,7 +245,6 @@
         </div>
 
         <div v-if="notfound" class="text-center py-16">
-            <div class="text-6xl mb-4">😢</div>
             <div class="text-3xl font-semibold text-gray-700 mb-2">{{ t('video.videoNotFound') }}</div>
             <div class="text-gray-500">{{ t('video.videoNotFoundDescription') }}</div>
             <RouterLink to="/"

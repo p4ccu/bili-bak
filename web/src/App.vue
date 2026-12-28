@@ -20,13 +20,33 @@
               {{ t(`navigation.${link.key}`) }}
             </router-link>
             
+            <!-- Theme Toggle (left of language selector) -->
+            <button
+              type="button"
+              @click="toggleTheme"
+              class="nav-link p-2 rounded-md transition-colors hover:bg-white/20 flex items-center justify-center"
+              :title="themeToggleLabel"
+              :aria-label="themeToggleLabel"
+            >
+              <svg v-if="isDarkTheme" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" stroke-width="1.8"></circle>
+                <path stroke-linecap="round" stroke-width="1.8" d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"></path>
+              </svg>
+              <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.2 14.5A8.5 8.5 0 019.5 3.8a8.5 8.5 0 1010.7 10.7z"></path>
+              </svg>
+            </button>
+
             <!-- Language Selector -->
             <div class="relative">
               <button 
                 @click="isLanguageDropdownOpen = !isLanguageDropdownOpen"
                 class="nav-link px-3 py-2 rounded-md transition-all duration-300 hover:bg-white/20 flex items-center"
               >
-                <span class="mr-1">🌐</span>
+                <svg class="w-4 h-4 mr-1.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke-width="1.8"></circle>
+                  <path stroke-linecap="round" stroke-width="1.8" d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"></path>
+                </svg>
                 {{ currentLanguageName }}
                 <svg class="w-4 h-4 ml-1 transition-transform" :class="{ 'rotate-180': isLanguageDropdownOpen }" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path>
@@ -52,13 +72,33 @@
 
           <!-- Mobile Menu Button -->
           <div class="md:hidden flex items-center space-x-2">
+            <!-- Mobile Theme Toggle -->
+            <button
+              type="button"
+              @click="toggleTheme"
+              class="text-white p-2 rounded-md hover:bg-white/20 transition-colors"
+              :title="themeToggleLabel"
+              :aria-label="themeToggleLabel"
+            >
+              <svg v-if="isDarkTheme" class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="4" stroke-width="1.8"></circle>
+                <path stroke-linecap="round" stroke-width="1.8" d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M18.7 5.3l-1.4 1.4M6.7 17.3l-1.4 1.4"></path>
+              </svg>
+              <svg v-else class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20.2 14.5A8.5 8.5 0 019.5 3.8a8.5 8.5 0 1010.7 10.7z"></path>
+              </svg>
+            </button>
             <!-- Mobile Language Selector -->
             <div class="relative">
               <button 
                 @click="isMobileLanguageDropdownOpen = !isMobileLanguageDropdownOpen"
                 class="text-white p-2 rounded-md hover:bg-white/20 transition-all duration-300"
+                aria-label="Language"
               >
-                <span class="text-lg">🌐</span>
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9" stroke-width="1.8"></circle>
+                  <path stroke-linecap="round" stroke-width="1.8" d="M3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9S14.5 18.5 12 21c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z"></path>
+                </svg>
               </button>
               
               <!-- Mobile Language Dropdown -->
@@ -122,7 +162,7 @@
 </template>
 
 <script lang="ts" setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { useI18n } from 'vue-i18n';
 import ToastContainer from './components/ToastContainer.vue';
 import { withBase } from './lib/url';
@@ -131,6 +171,35 @@ const { t, locale } = useI18n();
 const isDrawerOpen = ref(false);
 const isLanguageDropdownOpen = ref(false);
 const isMobileLanguageDropdownOpen = ref(false);
+
+// 主题：浅色 / 深色（持久化到 localStorage，默认跟随系统）
+const THEME_STORAGE_KEY = 'theme';
+type ThemeMode = 'light' | 'dark';
+const readInitialTheme = (): ThemeMode => {
+  const saved = localStorage.getItem(THEME_STORAGE_KEY);
+  if (saved === 'dark' || saved === 'light') return saved;
+  return window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+};
+const theme = ref<ThemeMode>(readInitialTheme());
+const isDarkTheme = computed(() => theme.value === 'dark');
+const themeToggleLabel = computed(() => {
+  const zh = locale.value.startsWith('zh');
+  if (isDarkTheme.value) return zh ? '切换为浅色主题' : 'Switch to light theme';
+  return zh ? '切换为深色主题' : 'Switch to dark theme';
+});
+const applyTheme = () => {
+  const dark = theme.value === 'dark';
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.style.colorScheme = theme.value;
+};
+const toggleTheme = () => {
+  theme.value = theme.value === 'dark' ? 'light' : 'dark';
+};
+watch(theme, (value) => {
+  localStorage.setItem(THEME_STORAGE_KEY, value);
+  applyTheme();
+});
+applyTheme();
 
 const navLinks = [
   { key: 'home', path: '/' },

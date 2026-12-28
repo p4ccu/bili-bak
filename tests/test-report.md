@@ -549,3 +549,34 @@
 
 
 
+
+# 迭代：封面/播放量丢失修复、队列多任务进度、UI 重设计与全站去 emoji（2026-12-28）
+
+## 根因定位
+
+- 收藏夹同步会派发封面下载，但订阅（UP/合集/系列）同步只写入 `videos.cover` 原始 URL，不派发 `download_cover_image`；随后 `pull_video_info` 以 `oldCover == info.Pic` 跳过封面下载，导致 `coverables` 无记录、视频详情 `cover_info=null`（生产实测 4 条新下载订阅视频缺封面）。
+- 订阅周期同步在上游统计缺失/为 0 时以 `view:0` 覆写 `videos.view`，导致新视频真实播放量被清零（本地保留合并后不再覆写）。
+
+## 修复
+
+- `internal/jobs/video_meta.go`：`applyVideoViewField` 非破坏式合并 `view`；`enqueueVideoCoverIfNeeded` 以 `coverables`+`covers.url` 判定缺封面/URL 变化并派发 `download_cover_image`（`unique_key=download_cover_image:video:<id>`）。
+- `sync_jobs.go`：收藏夹同步、`pull_video_info`、UP/收藏夹/合集/系列订阅同步统一套用上述逻辑，并在上游 cover 为空时保留既有 cover；`pull_video_info` 保留空 pic 时的既有封面。
+- 新增 `GET /api/download-queue/tasks`（`DownloadQueueService.ListJobTasks` + handler）返回弹幕/评论/封面/转码任务列表与五状态统计。
+- 前端：App 主题切换（`dark` class + localStorage + 全局深色覆盖）、进度页重写、下载队列分类/状态切换与视频实时进度、视频页单行操作栏、SearchBar 重做、全站 emoji 清理；油猴悬浮按钮去 🍪。
+
+## 验证结果
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `gofmt -l internal cmd`、`go vet ./...` | 无输出/通过 |
+| Go 构建 + 全量测试 | `go build ./...`、`go test ./... -count=1` | 全部通过（12 包 ok） |
+| 并发 race | `CGO_ENABLED=1 go test -race ./internal/jobs ./internal/api ./internal/service -count=1` | 通过（见最终执行） |
+| 前端类型/构建 | `cd web && npm run typecheck && npm run build` | 通过（dist 已更新） |
+| 脚本语法 | `node --check web/public/userscript/bili-bak-cookie-sync.user.js` | 通过 |
+| 浏览器实测 | 隔离临时样本库启动本地 server（不接触生产库），Playwright 截图验证进度页（浅色/深色/移动端）、下载队列视频/弹幕页、视频播放页 7 按钮操作行、主题切换（`html.dark` + localStorage） | 布局/交互符合预期，无控制台 JS 异常（样本媒体文件 404 除外） |
+| emoji 扫描 | Python emoji 正则遍历 `web/src` 与 `web/public` | 0 处 UI emoji |
+
+## 生产历史数据修复建议（部署新版本后执行）
+
+- `app:scan-cover-image --target=video`：为既有缺本地封面的视频补派发封面下载（新同步也会自动补齐）。
+- `app:update-video-stats`：为既有 `view=0` 的失效统计重新拉取播放量（新数据不再被同步清零）。

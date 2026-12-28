@@ -11,9 +11,10 @@
                     </svg>
                     <!-- Link Item -->
                     <router-link v-if="item.to" :to="item.to"
-                        class="inline-flex items-center text-sm font-medium text-gray-700 hover:text-purple-600 whitespace-nowrap">
-                        <span v-if="index === 0"
-                            class="text-xl mr-1  font-bold bg-gradient-to-r from-pink-500 to-purple-600 bg-clip-text text-transparent hover:from-pink-600 hover:to-purple-700 transition-all duration-300">🌸</span>
+                        class="inline-flex items-center gap-1.5 text-sm font-medium text-gray-700 hover:text-blue-600 whitespace-nowrap">
+                        <svg v-if="index === 0" class="h-4 w-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3.5 10.5L12 3.5l8.5 7M5.5 9.5V20h13V9.5"></path>
+                        </svg>
                         {{ item.text }}
                     </router-link>
                     <!-- Current Page Item -->

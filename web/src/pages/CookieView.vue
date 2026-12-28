@@ -4,7 +4,7 @@
             <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
                 <div>
                     <h1 class="text-2xl md:text-3xl font-bold text-gray-800 flex items-center gap-2">
-                        <span>🍪</span>{{ t('cookie.title') }}
+                        {{ t('cookie.title') }}
                     </h1>
                     <p class="text-sm text-gray-500 mt-1">{{ t('cookie.subtitle') }}</p>
                 </div>
@@ -32,7 +32,11 @@
                             : 'bg-green-50 border-green-200 text-green-700'
                 ]">
                     <span class="leading-relaxed">{{ notice.text }}</span>
-                    <button @click="notice = null" class="text-current opacity-60 hover:opacity-100 transition">✕</button>
+                    <button @click="notice = null" class="text-current opacity-60 hover:opacity-100 transition" aria-label="关闭">
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>
+                        </svg>
+                    </button>
                 </div>
             </transition>
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -112,7 +116,15 @@
                                 dragActive ? 'border-purple-500 bg-purple-50' : 'border-gray-300 hover:border-purple-400 hover:bg-gray-50',
                                 uploading ? 'opacity-60 pointer-events-none' : ''
                             ]">
-                            <div class="text-3xl mb-2">{{ uploading ? '⏳' : '📄' }}</div>
+                            <div class="mb-2 flex justify-center text-gray-400">
+                                <svg v-if="uploading" class="h-7 w-7 animate-spin" fill="none" viewBox="0 0 24 24" aria-hidden="true">
+                                    <circle class="opacity-25" cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"></circle>
+                                    <path class="opacity-75" fill="currentColor" d="M12 3a9 9 0 00-9 9h2a7 7 0 017-7V3z"></path>
+                                </svg>
+                                <svg v-else class="h-7 w-7" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M12 16V4m0 0L8 8m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"></path>
+                                </svg>
+                            </div>
                             <div class="font-medium text-gray-700">{{ uploading ? t('cookie.uploading') : t('cookie.dropTitle') }}</div>
                             <div class="text-xs text-gray-500 mt-1">{{ t('cookie.dropDesc') }}</div>
                         </div>

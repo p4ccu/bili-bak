@@ -4,14 +4,14 @@
             <div class="m-4">
                 <div class="flex justify-between items-center">
                     <h1 class="my-8 text-2xl">
-                        <RouterLink to="/">🌸</RouterLink> {{ t('videoManagement.title') }}
+                        {{ t('videoManagement.title') }}
                     </h1>
                     <div class="flex items-center gap-3 text-sm">
                         <RouterLink to="/progress" class="text-blue-600 hover:text-blue-800">
-                            📊 {{ t('navigation.progress') }}
+                            {{ t('navigation.progress') }}
                         </RouterLink>
                         <RouterLink to="/download-queue" class="text-blue-600 hover:text-blue-800">
-                            📥 下载队列
+                            下载队列
                         </RouterLink>
                     </div>
                 </div>
@@ -23,9 +23,16 @@
                                 :placeholder="t('videoManagement.searchPlaceholder')"
                                 class="w-full px-4 py-3 pl-12 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                                 @input="handleSearch" />
-                            <span class="absolute left-4 top-3.5 text-gray-400 text-xl">🔍</span>
-                            <button v-if="searchQuery" @click="clearSearch"
-                                class="absolute right-4 top-3.5 text-gray-400 hover:text-gray-600">✕</button>
+                            <svg class="pointer-events-none absolute left-4 top-3.5 h-5 w-5 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <circle cx="11" cy="11" r="6.5" stroke-width="1.8"></circle>
+                                <path stroke-linecap="round" stroke-width="1.8" d="M16 16l4 4"></path>
+                            </svg>
+                            <button v-if="searchQuery" @click="clearSearch" aria-label="清空搜索"
+                                class="absolute right-3 top-3.5 flex h-6 w-6 items-center justify-center rounded text-gray-400 hover:bg-gray-100 hover:text-gray-600">
+                                <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>
+                                </svg>
+                            </button>
                         </div>
                     </div>
 
@@ -153,7 +160,6 @@
                 </div>
 
                 <div v-else-if="filteredVideos.length === 0" class="text-center py-12">
-                    <div class="text-6xl mb-4">📭</div>
                     <p class="text-gray-600 text-lg">{{ t('videoManagement.noVideos') }}</p>
                 </div>
 
@@ -194,8 +200,11 @@
                             <div class="mt-auto pt-3 space-y-1">
                                 <div class="flex justify-between text-xs text-gray-500">
                                     <span>{{ t('videoManagement.published') }}: {{ formatTimestamp(item.pubtime, "yyyy.mm.dd") }}</span>
-                                    <span v-if="item.video_downloaded_num > 0 || item.audio_downloaded_num > 0" class="text-green-600 font-medium">
-                                        ✓ {{ t('videoManagement.cached') }}
+                                    <span v-if="item.video_downloaded_num > 0 || item.audio_downloaded_num > 0" class="inline-flex items-center gap-1 text-green-600 font-medium">
+                                        <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 12l5 5L20 7"></path>
+                                        </svg>
+                                        {{ t('videoManagement.cached') }}
                                     </span>
                                 </div>
                                 <div v-if="item.fav_time > 0" class="text-xs text-gray-500">

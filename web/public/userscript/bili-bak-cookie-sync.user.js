@@ -288,11 +288,11 @@
     }
     function setButtonStatus(text, resetMs) {
         if (!statusButton) return;
-        statusButton.textContent = `🍪 ${text}`;
+        statusButton.textContent = text;
         if (statusResetTimer) clearTimeout(statusResetTimer);
         if (resetMs) {
             statusResetTimer = setTimeout(() => {
-                if (statusButton) statusButton.textContent = '🍪 同步 Bili-bak';
+                if (statusButton) statusButton.textContent = '同步 Bili-bak';
             }, resetMs);
         }
     }
@@ -409,7 +409,7 @@
         if (statusButton || !document.body) return;
         const btn = document.createElement('button');
         btn.type = 'button';
-        btn.textContent = '🍪 同步 Bili-bak';
+        btn.textContent = '同步 Bili-bak';
         btn.title = 'Bili-bak Cookie 自动同步（点击同步/继续配置；油猴菜单可分别配置推送地址与推送密钥）';
         btn.style.cssText = [
             'position:fixed', 'right:16px', 'bottom:16px', 'z-index:2147483000',

@@ -17,7 +17,19 @@
                     class="pointer-events-auto flex w-full items-start gap-3 rounded-xl border px-4 py-3 shadow-lg backdrop-blur-sm"
                     :class="toastClass(item.type)"
                 >
-                    <span class="mt-0.5 shrink-0 text-lg leading-none" aria-hidden="true">{{ toastIcon(item.type) }}</span>
+                    <span class="mt-0.5 shrink-0" aria-hidden="true">
+                        <svg v-if="item.type === 'success'" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.2" d="M5 12l5 5L20 7"></path>
+                        </svg>
+                        <svg v-else-if="item.type === 'error'" class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 7v6m0 4h.01"></path>
+                            <circle cx="12" cy="12" r="9" stroke-width="1.8"></circle>
+                        </svg>
+                        <svg v-else class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                            <circle cx="12" cy="12" r="9" stroke-width="1.8"></circle>
+                            <path stroke-linecap="round" stroke-width="1.8" d="M12 11v6m0-10h.01"></path>
+                        </svg>
+                    </span>
                     <p class="min-w-0 flex-1 text-sm leading-relaxed">
                         {{ item.message }}
                     </p>
@@ -57,16 +69,6 @@ function toastClass(type: ToastType): string {
     }
 }
 
-function toastIcon(type: ToastType): string {
-    switch (type) {
-        case 'success':
-            return '✓';
-        case 'error':
-            return '!';
-        default:
-            return 'ⓘ';
-    }
-}
 </script>
 
 <style scoped>

@@ -32,7 +32,9 @@
                             </div>
                         </div>
 
-                        <div class="absolute top-2 left-2 z-10" v-if="item.frozen == 1">💾</div>
+                        <div class="absolute top-2 left-2 z-10" v-if="item.frozen == 1">
+                            <span class="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">冻结</span>
+                        </div>
                         <span v-if="item.page > 1" class="text-sm text-white bg-gray-600 rounded-lg min-w-10 px-1.5 text-center absolute top-2 right-2 z-10">{{ item.page }}</span>
                     </div>
                 </RouterLink>
