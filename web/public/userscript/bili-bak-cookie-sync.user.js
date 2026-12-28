@@ -40,9 +40,17 @@
     let statusButton = null;
     let statusResetTimer = null;
 
+    function normalizeServer(input) {
+        // 服务地址允许填写根地址（含子路径如 https://host/mybili），也允许直接粘贴
+        // 页面展示的完整推送地址 .../api/cookie/push；统一去掉末尾接口后缀，避免重复拼接。
+        let server = String(input == null ? '' : input).trim().split(/[?#]/)[0].replace(/\/+$/, '');
+        server = server.replace(/\/api\/cookie(?:\/push)?$/i, '');
+        return server.replace(/\/+$/, '');
+    }
+
     function getConfig() {
         return {
-            server: String(GM_getValue(CFG_SERVER, '') || '').trim().replace(/\/+$/, ''),
+            server: normalizeServer(GM_getValue(CFG_SERVER, '') || ''),
             key: String(GM_getValue(CFG_KEY, '') || '').trim(),
         };
     }
@@ -81,12 +89,12 @@
     function configureServer() {
         const cur = getConfig();
         const serverInput = window.prompt(
-            '配置 bili-bak 服务地址（例如 https://nas.example.com 或 https://nas.example.com/mybili）',
+            '配置 bili-bak 服务地址（例如 https://nas.example.com 或 https://nas.example.com/mybili；也可直接粘贴页面显示的加密推送地址）',
             cur.server || ''
         );
         if (serverInput === null) return;
-        const server = String(serverInput).trim().replace(/\/+$/, '');
-        if (!/^https?:\/\//i.test(server)) {
+        const server = normalizeServer(serverInput);
+        if (!/^https?:\/\/[^/]+/i.test(server)) {
             notify('服务地址无效', '服务地址必须以 http:// 或 https:// 开头');
             return;
         }
@@ -340,9 +348,10 @@
             const plain = { version: 1, cookies: cookieText, timestamp, nonce: nonceText };
             const ciphertext = await encryptPayload(cfg.key, plain, nonce);
             const body = JSON.stringify({ version: 1, nonce: nonceText, timestamp, ciphertext });
+            const pushUrl = `${cfg.server}/api/cookie/push`;
             const resp = await gmRequest({
                 method: 'POST',
-                url: `${cfg.server}/api/cookie/push`,
+                url: pushUrl,
                 headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
                 data: body,
                 timeout: 15000,
@@ -354,7 +363,14 @@
                 data = {};
             }
             if (resp.status < 200 || resp.status >= 300 || !data.success) {
-                throw new Error(data.message || `HTTP ${resp.status}`);
+                if (resp.status === 404) {
+                    throw new Error(
+                        `HTTP 404：未找到推送接口 ${pushUrl}。请确认 bili-bak 已升级到包含 /api/cookie/push 的版本，` +
+                        '并在“配置服务地址”中填写服务根地址（含子路径如 /mybili；直接粘贴完整推送地址也可）。'
+                    );
+                }
+                const detail = data.message ? String(data.message) : '';
+                throw new Error(detail ? `${detail}（HTTP ${resp.status}，${pushUrl}）` : `HTTP ${resp.status}（${pushUrl}）`);
             }
             GM_setValue(CFG_LAST_HASH, hash);
             GM_setValue(CFG_LAST_PUSH, now);

@@ -526,6 +526,12 @@
   - `APP_VERSION=2.3.4 npm run build` → `@version      2.3.4`；再次普通构建恢复 `1.0.10`；
   - `go test ./web ./internal/api -count=1`：通过（含 `SPAHandler` 按 `Options.Version=9.9.9` 重写、Router 按 `cfg.AppVersion=1.2.3` 重写断言）；
   - `node --check web/public/userscript/bili-bak-cookie-sync.user.js`：通过。
+
+## 追加：服务地址误填完整推送地址导致 404
+
+- 生产日志：`POST /api/cookie/push/api/cookie/push status=404`（脚本 `cfg.server` 已包含 `/api/cookie/push`，脚本又追加一次）。
+- 修复：`normalizeServer` 自动去除 `[?#]` 后内容、末尾 `/` 及 `/api/cookie/push`、`/api/cookie` 后缀（保留子路径如 `/mybili`）；`配置服务地址` 提示可直接粘贴完整推送地址；404 报错附带实际 `pushUrl` 与升级/地址修正指引；设置页地址说明同步更新。
+- 验证：`node --check`、`npm run typecheck` / `npm run build`、`go test ./web ./internal/api -count=1`（新增 `normalizeServer` 断言）通过。
 | 备注 | 未在本轮执行真实 B 站账号的油猴端到端推送（需用户在浏览器安装脚本并配置密钥）；接口/加密/UI 均由上述自动化覆盖 | 剩余验证需部署后人工确认 |
 
 
