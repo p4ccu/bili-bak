@@ -343,3 +343,158 @@
 | 首次改造后构建 | — | 69s（一次性） |
 
 - 校验：`dockerfile-check.sh` FAIL 0/WARN 0；`run-hadolint.sh` 通过；`docker compose config -q` 通过；镜像内 `APP_VERSION`/`/app/VERSION`、yt-dlp 2026.12.12、ffmpeg 7.1.6、HOME/XDG 与入口降权均正常；`--build-arg APP_VERSION=9.9.9` 产物 `/app/VERSION=9.9.9`。
+
+# 生产日志修复（412 风控 / 头像权限 / 合集 -404 / 视频日志 BV+标题）测试报告
+
+## 生产日志根因
+
+- **412 雪崩**：`app:sync-media --fav-videos --fav=124416686`（单收藏夹 2.8 万条 → 约 720 个 `update_fav_videos` 分页任务）瞬间并发派发，`fav/resource/list` 持续打满触发 HTTP 412；Go 熔断器打开后未持久化 `bilibili:suspend`（`processDownloadQueue` 的 suspend 判断成死代码）、未安排 `bilibili_suspend_resume`，队列任务遇 `CircuitOpenError` 直接消耗 3 次重试后 437 个永久 `failed`（旧版 `BilibiliSuspendService` 会写 Redis suspend 2h + 延迟恢复 Job + 暂停限流 worker）。
+- **头像 permission denied**：旧版 PHP 容器遗留的 `avatars/*.jpg` 为 `root:root 0644`；目录虽为 `777 root:root`（可写可 rename），但 Go `os.WriteFile` 直接 `open(O_WRONLY|O_CREAT|O_TRUNC)` 覆盖旧文件被内核拒绝。
+- **合集 -404**：订阅 #10（seasons `mid=650825426 list_id=7449808`）上游返回 `code=-404 message=啥都木有`（合集已不存在/为空），每次定时任务重试 3 次后失败并刷错误日志。
+- **视频日志缺 BV/标题**：队列 WARN/ERROR 只有 `job_id/job_type`；job 内日志多为 `video_id`/`video_part_id`/`cid`，未带 `bvid`/`title`。该视频（`117852963080733` / `BV17uSnzhEjw`）其实已于 `00:58:18` 入下载队列、`00:59:03` 下载完成（status=done），故默认「待下载+下载中」页签不显示，需切到「已完成」。
+
+## 修复（对齐旧版 `/workspace/mybili` 风控方案 + 只增强，不改数据/接口契约）
+
+- `internal/bilibili`：`BreakerConfig.OnTrip`（锁外回调）；新增 `Config.SuspendUntil` 在 `waitPermission` 中依据持久化 `bilibili:suspend` 拦截出站请求（进程重启后仍遵守 2h 暂停）。
+- `internal/queue`：新增 `DeferError/DeferUntil` 与 `JobStore.Defer`（回退 attempts、不消耗重试次数）；Worker 处理 DeferError（记录延后日志）；`Pool.SetLabeler` 为队列日志注入视频字段。
+- `internal/jobs`：`NewRiskControlHook`（写 `bilibili:suspend` 值=恢复 Unix 秒/TTL=冷却时长，安排或顺延唯一 `bilibili_suspend_resume` 任务）；`handleBilibiliSuspendResume` 按缓存续延/恢复并触发下载队列；`gateBilibili` 包装全部 B 站依赖 Job（暂停期延后；下载 Job 归还 `download_queue` pending 干净退出）；`deferDownloadOnRisk` 处理 yt-dlp 412；批量收藏夹分页任务按 `FavVideoSyncStagger=1.5s` 错峰派发；seasons/series `-404` 记 WARN 并跳过；`labels.go` 统一查询 `video_id/bvid/title` 并覆盖全部视频相关日志（含 yt-dlp / 转码 / 弹幕存储 / Emby 硬链 / 评论图片/头像/表情）。
+- `internal/media`：`WriteFileAtomic`（同目录临时文件 + rename，可替换旧 root 属主只读文件）；图片优化器转换前移除旧 `.webp`；yt-dlp/转码/优化器日志支持透传视频字段。
+- `internal/service` / `internal/api`：弹幕存储与视频删除、弹幕/评论/数据刷新入队失败日志补 `video_id/bvid/title`。
+
+## 验证
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `gofmt -l cmd internal web` / `go vet ./...` | 无输出 / rc=0 |
+| 构建 | `go build ./...` | 通过 |
+| 定向测试 | `go test ./internal/bilibili ./internal/queue ./internal/jobs ./internal/media -run 'OnTrip\|SuspendUntil\|Defer\|Labeler\|RiskControl\|GateBilibili\|Seasons\|DownloadVideo412\|Avatar\|Staggers\|WriteFileAtomic\|StaleTarget' -count=1 -v` | 全部 PASS |
+| 全量回归 | `go test ./... -count=1` | 12 包全部 ok |
+| Race | `CGO_ENABLED=1 go test -race ...` | 环境无 gcc，无法执行（记录为剩余风险；新增回调/标签器已按锁外回调+mutex 设计并有并发相关单测） |
+
+## 运维后续（需重建镜像部署后生效）
+
+- 重建并推送镜像后更新生产容器（当前 v1.0.5 不含本轮修复；`NavInfo.money` 修复已在 v1.0.5）。
+- 部署后旧的 437 条 failed `update_fav_videos` 不会自动补跑；重新同步收藏夹（工具箱「同步该收藏夹」）即可，新的批量任务会错峰执行，遇 412 自动暂停 2h 并在恢复后继续而非 failed。
+- 头像/配图/封面此前的 root 属主文件：新写入路径通过 rename 自动替换；无需手工递归 chown（4.25TB 媒体目录不动）。
+- 下载队列中该视频已完成：请切换到「已完成」页签查看；当前 `pending/running` 为 0、容器内无 yt-dlp/ffmpeg 进程。
+
+
+# 进度页标注 / UP 头像 / 存量补偿 / 自动转码 / 设置表单 / 旧队列清理 测试与排查报告
+
+## 生产只读排查结论
+
+- **「好晕，难道是晕碳了吗」灰色封面且不在下载队列**：视频 `117785065693169`（`BV1PUC9zHEYv`）于 `00:30` 在旧镜像（1.0.3）中创建，仅建了 `video_parts`（id 29833），当时版本没有 `enqueuePartFollowUps`，因此既无 `download_queue` 行也无 `download_danmaku`；后续收藏夹同步因 `page` 未变化不再派发 `pull_video_info`。封面文件本身存在（`images/df8e0ab4…webp`）；灰色是进度页对 `video_downloaded_num=0 && audio_downloaded_num=0` 的 `grayscale-image` 样式。全库同类存量仅 **8 个视频**（00:30 批次），已加自动补偿。
+- **「11.26 李大霄直播」UP 主头像缺失**：`coverables` 存在 `App\Models\Upper` + `coverable_id=3546762616769022`（=UP 主 mid），封面文件 `images/3f6b9ce7…webp` 也存在；`VideoService.GetVideoDetail` 误用 upper 表自增主键 `u.ID`（11806）查封面，导致 API 返回 `upper.cover_info: null`。已改为 `u.Mid`。
+- **自动转码**：`transcode_video_enabled=on`、`transcode_config={auto,26,veryfast}`；目标视频 `117852963080733` 下载于 `00:59:02`，`transcode_video` Job 24354 在 `00:59:26` 产出 `_mobile.mp4`，ffprobe 为 **H.264 High / yuv420p / AAC LC / +faststart**；容器内 `/dev/dri` 映射且业务进程 `Uid=1000 Gid=100 Groups=18`，实测以该身份运行 `ffmpeg -hwaccel qsv -c:v h264_qsv` 成功（`rc=0`）。存量已下载但缺 mobile 的分 P 42 个（多为 12-26 旧数据），可用 `app:transcode-all --hwaccel=auto` 补跑。
+- **设置页**：读取线上 `settings` 行与前端 `SettingsView.vue` 绑定逐项核对；9 个开关 + 过滤/合集/定时任务/评论/转码/Telegram/邮件表单结构均可通过校验并回写；唯一小问题为 `size_exclude.custom_size` 未用 `.number`（提交字符串，后端可解析但类型不一致），已改 `v-model.number`。
+- **旧 PHP 队列机制**：Go 生产 `go_jobs` 仅出现 `default/fast/slow/transcode/comments`，`bilibili-rate-limit` 队列 0 条；旧 PHP Horizon/Redis 队列已不再是运行依赖。`supervisor-bilibili-rate-limit` 在旧 PHP 中也没有具体 Job，仅服务 suspend Pause/Continue，Go 由共享限流器 + 412 熔断 + suspend 缓存门禁替代。`download_queue` 是共享业务事实表（非队列实现），继续保留。`scheduled-rate-limit:status`、`app:upgrade-redis-to-sqlite` 为无副作用的 Legacy 只读/提示命令，保留作迁移排查用。
+- **yt-dlp 依赖**：视频 DASH（bestvideo+bestaudio）仍需处理 B 站 playurl/WBI 签名、登录 Cookie、格式选择、分片重试与 ffmpeg 合并；Go 目前只实现了 API 元数据/弹幕/评论与 audio-sid 直链，替换成本高且易受上游签名变更影响。建议继续保留 yt-dlp（固定版本，已由构建参数管理），仅通过解析其输出提供实时进度（本轮已完成）；若未来要移除，可评估新增 Go 原生 playurl+DASH+ffmpeg mux 通道（保留 yt-dlp 作兜底）。
+
+## 本轮修改
+
+- **进度标注**：`media.DownloadProgressTracker`（内存、无 schema 变更）；`media.ParseYTDLPProgressLine`；`ExecRunner.CommandSpec.OnLine` 流式行回调；`YTDLP` 解析 `[download]` 进度并写入进度表（`TrackKey=video_part_id`）；新接口 `GET /api/progress/downloads`；`ProgressView.vue` 2s 轮询并在灰色封面叠加「待下载」/「下载中 XX% · 速度 · 进度条」（`/api/progress` 原契约不变，`/api/download-queue` 14 键不变）。
+- **UP 头像**：`video_service.go` 详情封面查询 `u.ID` → `u.Mid`。
+- **存量补偿**：`enqueuePartFollowUpsByVideo`；`updateNoPartsValidVideo` 增加「有分 P 无下载无活动队列」扫描（24h 缓存；`--force` 可绕过）。
+- **自动转码/iOS**：ffmpeg 模板增加 `-pix_fmt yuv420p`、`-ac 2`；硬件编码失败清理半成品后回退 CPU 重试；新增自动入队转码断言与回退测试。
+- **设置表单**：新增覆盖 9 开关 + 全部嵌套表单与 422 校验的回归测试；`custom_size` 改 `v-model.number`。
+- **旧队列清理**：`DefaultQueueConfigs` 移除空闲 `bilibili-rate-limit` Worker 组（保留队列名常量供运维元数据兼容）。
+- **前端类型**：修复 `VideoView.vue` 既有 4 处类型错误，`npm run typecheck` 通过。
+
+## 验证
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `gofmt -l cmd internal web` / `go vet ./...` | 无输出 / rc=0 |
+| Go 构建 | `go build ./...` | 通过 |
+| Go 全量测试 | `go test ./... -count=1` | 12 包全部 ok |
+| 前端类型 | `cd web && npm run typecheck` | 通过（0 error） |
+| 前端构建 | `cd web && npm run build` | 通过（vite 5.4.21） |
+
+## 部署后建议动作
+
+1. 重建推送镜像并更新容器（当前容器 v1.0.6 不含本轮改动）。
+2. 立即补跑存量分 P 视频（好晕等 8 条）：`docker exec -it bili-bak /usr/local/bin/entrypoint.sh /app/bili-bak app:update-no-parts-valid-video --force`；之后它们会进入下载队列，进度页显示「待下载/下载中」。
+3. 如历史 42 个已下载缺 mobile 的分 P 需要 iOS 播放：`docker exec -it bili-bak /usr/local/bin/entrypoint.sh /app/bili-bak app:transcode-all --hwaccel=auto`。
+4. 刷新视频详情页确认「11.26 李大霄直播」UP 头像恢复（API `upper.cover_info.image_url`）。
+
+# 生产 2 小时监控报告复盘：412 反复触发与恢复雪崩修复
+
+## 2 小时监控/日志结论（2026-12-28 02:28–15:40）
+
+- 自动化脚本 04:28 产出报告：`PASS=2 / WARN=7 / FAIL=1`；FAIL 为下载测试视频 `117845581111128` 停留在 `download_queue=pending`，原因是 04:00:34 再次触发 HTTP 412 并进入 2h suspend，`process_download_queue` 被风控门禁跳过（预期保护，不是下载逻辑失败）。
+- 412 时间线：`04:00:34 → 06:01:16 → 08:01:42 → 10:02:08 → 12:02:36 → 14:03:17`，**每 2 小时恢复后约 30–60 秒再次 412**，循环 6 次；`bilibili:suspend` 最近一次写入 `14:03:17`，到期 `16:03:17`。
+- 积压规模：`go_jobs` pending 5032→5247，其中 `update_fav_videos` 2766 行仅 56 种 payload（多数为每 10 分钟增量任务反复堆积，单 payload 重复 60+ 次）、`update_subscription` 1544 行仅 23 种、`update_fav_list` 67 行仅 1 种；唯一待办约 950 个（`pull_video_info` 648、`download_comments` 202、fav 页 56、订阅 23、fix_invalid 20、fav_list 1）。
+- 根因：
+  1. `fix_invalid_fav_videos` 定时任务为每个收藏夹派发 `page=0` 单 Job，handler 对 page=0 调用 `GetFavResourceList(ctx,id,0)` 会**循环拉取该收藏夹全部页**；43 个 Job 并发循环分页，04:00 与全量 552 个 `update_fav_videos` 页任务叠加，34 秒内打爆 `fav/resource/list` 触发 412。
+  2. suspend 期间 10 分钟一次的 `update_fav_videos`/`update_subscription` 等定时任务仍继续派发新 Job，12 小时累积 4000+ 重复 pending。
+  3. 每次 `bilibili_suspend_resume` 到期先 `Breaker().Reset()` 清空 strikes 并把全部 pending 的 `run_at` 同时到期，恢复瞬间数百请求并发 → 立刻再次 412（冷却永远回到 2h，无法指数退避）。
+- v1.0.7 于 15:22 部署后验证：`/api/progress/downloads`=200、视频 `117852963080733` 的 `upper.cover_info.image_url=/storage/images/3f6b9ce7…webp`（UP 头像修复生效）；容器仍遵守 `bilibili:suspend` 至 16:03:17。
+
+## 本轮修复
+
+- **暂停期不派发**：`skipScheduledBilibiliTask` 在 suspend 期间跳过 8 个依赖 B 站 API 的定时任务（`no_parts_valid --force` 保留手动执行）。
+- **恢复前去重 + 错峰**：`prepareBilibiliResume` 在恢复 Job 中把重复 pending 置 `cancelled`，并将剩余 B 站任务在 30 分钟内均匀错峰（1.5s–30s，按 `update_fav_list → update_subscription → update_fav_videos → fix_invalid → pull_video_info → download_comments` 优先级）。
+- **保留指数退避**：恢复仅清理 suspend 缓存；熔断器自然到期不再 `Reset()`，连续 412 才能 2h→4h→8h。
+- **修复 `fix_invalid` 扇出**：定时与 CLI 均改为按页派发 + `unique_key` + 1.5s 错峰；handler page<=0 限制为第 1 页；CLI `--fix-invalid` 支持 `--fav/--fav-page`。
+- **唯一 key 防堆积**：`update_fav_videos` / `fix_invalid_fav_videos` / `update_subscription` / `update_fav_list` / `pull_video_info` / 批量 `download_comments` 全部加 `unique_key`；`update_subscription` 也加入 1.5s 错峰。
+- **生产即时止血（仅 `go_jobs`）**：15:39 以 uid=1000:100 执行 `/tmp/bili-bak-prod-dedupe.py --apply`：取消重复 pending **4297** 条（`update_fav_videos` 2710、`update_subscription` 1521、`update_fav_list` 66），保留 950 条唯一任务并从 16:03:20 起按 1.895s 间隔错峰到 16:33:18；另设 16:02:35 二次执行捕获暂停倒计时期间新增的重复任务。
+
+## 验证
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `gofmt -l cmd internal web` / `go vet ./...` | 无输出 / rc=0 |
+| 构建 | `go build ./...` | 通过 |
+| 全量测试 | `go test ./... -count=1` | 12 包全部 ok（含新增 3 个回归测试） |
+| 前端 | `npm run typecheck` / `npm run build` | 上一轮已通过；本轮未改前端 |
+| 生产即时验证 | 15:39 dedupe 脚本 dry-run + apply；`suspend` 仍生效且 pending=950 唯一任务错峰 | 待 16:03 恢复后复核日志（预期无 412、任务逐个消化） |
+
+# 会话页交互优化 + Cookie 加密自动同步（v1.0.8）测试报告
+
+## 功能与安全设计
+
+- **会话页（CookieView）**：状态卡片（文件/登录状态徽章、加载/检查/上传禁用态）、支持点击与拖拽上传 `.txt`、操作反馈提示、自动刷新、最近检查时间；右侧“自动同步”卡片展示加密推送地址（一键复制）、密钥配置状态、设置入口、油猴脚本安装链接、3 步指引与加密安全说明。保持现有白卡片/紫粉渐变按钮/圆角徽章风格。
+- **设置页新增“Cookie 同步”分组**：始终可见；状态徽章、当前密钥（掩码/显隐/复制）、随机生成（43 位 base64url）、自定义密钥（≥16 位保存）、推送地址复制、使用步骤与安全说明；`/settings?tab=cookieSync` 可以直接从会话页跳转定位；该分组有独立保存动作，故隐藏底部全局“保存设置”。
+- **密钥与加密**：
+  - 新增配置 `COOKIE_PUSH_KEY_FILE`（默认 `{主库同目录}/cookie-push-key.txt`，0600 原子写），不写入 22 键 `settings` 表；
+  - `POST /api/cookie/push` 请求 `{version,nonce,timestamp,ciphertext}`，密钥 `SHA-256(UTF-8)`，AES-256-GCM，AAD=`bili-bak-cookie-push:v1`，12 字节随机 nonce，±600s 时间窗 + 进程内 nonce 防重放 + 60 次/分钟/IP 限流；解密后校验 Netscape 7 列格式且包含 `SESSDATA`；内容未变化返回 `unchanged:true`（避免重复触发 B 站校验/收藏夹同步）；变化时写入 `cookies_content`（JSON 字符串），校验有效则按原逻辑入队 `update_fav_list`；
+  - SSO/密码登录门禁对 `/api/cookie/push` 精确路径放行（handler 解密校验即鉴权），其它 Cookie/设置密钥接口仍要求票据或 API Key。
+- **油猴脚本**：`web/public/userscript/bili-bak-cookie-sync.user.js`（静态托管 `/userscript/...`），通过 `GM_cookie` 读取包含 HttpOnly `SESSDATA` 的 B 站 Cookie（无 GM_cookie 时回退 `document.cookie` 并提示），生成 Netscape 7 列文本；使用 WebCrypto AES-GCM 加密，`GM_xmlhttpRequest` 跨域提交；支持菜单配置/立即推送/查看状态、右下角同步按钮、每 5 分钟自动检测 Cookie 变化（30 分钟内未变化不重复推送）；不记录 Cookie/密钥明文。
+- **其它兼容**：原 `/api/cookie/upload`、`/api/cookie/exist|status`、`GET /api/settings` 22 键与 API Key 语义保持不变；新增 API 路由使总数 46→49；`.env.example` / `README.md` / `docs/refactor/api/04_system_tools.md §8` 已同步。
+
+## 验证
+
+| 层级 | 命令 | 结果 |
+| --- | --- | --- |
+| 静态检查 | `gofmt -l cmd internal web` / `go vet ./...` | 无输出 / rc=0 |
+| Go 构建 | `go build ./...` | 通过 |
+| Go 全量测试 | `go test ./... -count=1` | 12 包全部 ok（含新增加密/密钥/推送/门禁/路由/脚本托管/Node 向量互通测试） |
+| 前端类型 | `cd web && npm run typecheck` | 0 error |
+| 前端构建 | `cd web && npm run build` | 通过（Vite 5.4.21，dist/userscript 已生成） |
+| 脚本语法 | `node --check web/public/userscript/bili-bak-cookie-sync.user.js` | 通过 |
+| 协议互通 | Node WebCrypto 按脚本算法生成固定密文向量 → Go `decryptCookiePushRequest` 解密还原 cookies | 通过（`TestCookiePushInteropWithUserscriptVector`） |
+| 本地实机 UI/E2E | 临时样例库启动本地产物（端口 18081）：Playwright 打开 `/cookie`、`/settings?tab=cookieSync`，确认中文排版/卡片/按钮/文案正常；页面点击“随机生成”/保存自定义密钥后文件 0600 且状态变为已配置；Node WebCrypto 按脚本协议 POST `/api/cookie/push` 返回 200 `{success:true,valid:false,unchanged:false}`（测试假 Cookie），`cookies_content` 落库为 JSON 字符串且 `/api/cookie/exist=true` | 通过 |
+| 油猴脚本独立配置项 | 菜单拆分为“配置 bili-bak 服务地址”和“配置 Cookie 推送密钥”两个独立命令；分别校验/保存（URL http(s)、密钥 16–128 位；已有密钥时提示掩码且留空不变）；单项保存后提示另一项待配置，两项齐备后自动推送一次；悬浮按钮按缺失项分别进入对应配置 | `node --check` 通过；`web/embed_test.go` 断言新命令存在 |
+
+# Race 测试补齐记录（2026-12-28 17:02）
+
+- 环境更新：`gcc (Ubuntu 13.3.0-6ubuntu2~24.04.2) 13.3.0` 可用，`go1.26.0 linux/amd64`，`CGO_ENABLED=1`、`CC=gcc`。
+- 执行命令：`CGO_ENABLED=1 go test -race ./... -count=1`（后台运行，日志 `/tmp/bili-bak-race.log`）。
+- 结果：**EXIT=0，12 个包全部 ok，无 data race**：
+  - `cmd/server` 1.483s
+  - `internal/api` 9.805s
+  - `internal/bilibili` 1.463s
+  - `internal/cli` 8.874s
+  - `internal/config` 1.035s
+  - `internal/jobs` 21.747s
+  - `internal/logger` 1.198s
+  - `internal/media` 2.337s
+  - `internal/queue` 8.396s
+  - `internal/service` 2.414s
+  - `internal/storage` 3.790s
+  - `web` 1.070s
+- 说明：此前各阶段报告中“环境无 gcc / 跳过 `-race`”的记录均已由本次全量 race 运行覆盖；剩余风险不再包含缺少 gcc，历史记录保留仅作当时上下文。
+| 备注 | 未在本轮执行真实 B 站账号的油猴端到端推送（需用户在浏览器安装脚本并配置密钥）；接口/加密/UI 均由上述自动化覆盖 | 剩余验证需部署后人工确认 |
+
+
+

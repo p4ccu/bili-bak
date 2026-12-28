@@ -143,3 +143,67 @@
 | --- | --- | --- |
 | nav 字段兼容 | 登录态 `nav` 返回 `money: 908.2`（小数）与 `email_verified: true` 时 `GetNavInfo`/`GetCurrentUser` 解析成功（Money=908.2、EmailVerified=1） | `internal/bilibili/wbi_nav_test.go`（`TestGetNavInfoToleratesFloatMoney`） |
 | WBI 隔离 | nav 其它字段类型漂移（如 `money:"not-a-number"`）使严格 `GetNavInfo` 报错时，仅解析 `wbi_img` 的 WBI 取键仍成功，`GetCommentMainPage`/`GetDanmaku` 不受影响 | 同上（`TestWBIFetchIsolatesNavFieldDrift`） |
+
+# 生产日志修复：412 风控（兼容旧版方案）、头像权限、合集 -404 与视频日志 BV/标题测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 熔断回调 | `BreakerConfig.OnTrip` 仅在首次触发/冷却延长时回调（已打开重复 Trip 不重复回调）；回调在锁外执行（回调内读 `Status()` 不死锁）；`TripFor` 延长触发回调、缩短冷却不触发 | `internal/bilibili/breaker_test.go`（`TestCircuitBreakerOnTripCallback`） |
+| 持久化 suspend 门禁 | 进程重启（内存熔断器关闭）但 `go_cache bilibili:suspend` 未到期时，客户端在任何上游请求前返回 `CircuitOpenError{Source:"bilibili:suspend"}` 且上游零请求；到期后自动放行 | `internal/bilibili/suspend_gate_test.go` |
+| 412 suspend 持久化 | 熔断触发时写入 `bilibili:suspend`（值为恢复时间 Unix 秒，`expires_at`=until）并安排 `bilibili_suspend_resume`（unique_key 固定）；冷却顺延更新已有 pending 恢复任务 run_at 不重复入队 | `internal/jobs/risk_control_test.go`（`TestRiskControlHookPersistsSuspendAndSchedulesResume`） |
+| 恢复任务 | 暂停未结束执行恢复任务返回 `DeferError`（不提前清缓存）；结束后重置熔断器、删除 suspend 缓存并入队 `trigger_process_download_queue` | 同上 |
+| B 站任务门禁 | suspend 期间所有 B 站依赖任务直接延后不触达上游；执行中 `RiskControlError` 转为 `DeferError`；普通错误保持原样不误判风控 | `internal/jobs/risk_control_test.go`（`TestGateBilibiliDefersWhileSuspendedAndOnRiskError`） |
+| 下载槽位归还 | yt-dlp 输出 412：触发熔断并持久化 suspend、`download_queue.status` 归还 `pending` 且 `retry_count` 不变、任务干净退出（不消耗 attempts）；暂停期间被派发的下载任务同样归还槽位、不执行 yt-dlp | `internal/jobs/risk_control_test.go`（`TestDownloadVideo412DefersAndReleasesDownloadQueue`、`TestGateBilibiliReleasesDownloadQueueDuringSuspend`） |
+| 队列延后机制 | `queue.DeferError` 让任务退回 `pending`、回退 attempts（不消耗重试次数）、`run_at=Until`；到期后重新执行成功；延后日志含 labeler 视频字段且不产生“任务最终失败” | `internal/queue/defer_test.go`（`TestPoolDeferErrorDefersWithoutConsumingAttempt`） |
+| 队列日志视频字段 | 最终失败/重试/延后日志合并 labeler 注入的 `video_id/bvid/title` | `internal/queue/defer_test.go`（`TestPoolFinalFailureLogIncludesLabelerAttrs`） |
+| 风控风暴错峰 | 批量收藏夹分页同步（`update_fav_videos` / `update_fav_videos_all` / `fix_invalid_fav_videos`）首条立即、后续按 `FavVideoSyncStagger`(1.5s) 递增 `run_at` 错峰派发（降低 fav/resource/list 持续打满触发 412） | `internal/jobs/risk_control_test.go`（`TestEnqueueFavVideosStaggersBulkPages`） |
+| 合集 -404 | 上游 `seasons_archives_list` 返回 `-404 啥都木有` 时不重试报错：WARN 日志带 `subscription_id/name/mid/season_id`、刷新 `last_check_at`、任务成功（series 同理） | `internal/jobs/risk_control_test.go`（`TestSeasonsSubscription404SkipsGracefully`） |
+| 头像权限（root 属主旧文件） | `WriteFileAtomic` 以同目录临时文件 + rename 替换只读既有文件（旧版 root:root 0644 在降权后可写目录中可被替换），无临时文件残留、权限符合预期；图片优化器先移除旧 `.webp` 目标再转换 | `internal/media/fsutil_test.go` |
+| 视频日志 BV/标题 | 队列日志 labeler 覆盖 `video_part_id`/`video_id`/`bvid`/`model_type=video`（含 `video` 字段冻结通知）；UP 头像封面不误报；评论头像失败等 job 内日志携带 `video_id/bvid/title`（`processCommentAvatar` 回归）；yt-dlp/转码/弹幕存储/Emby 硬链失败日志透传视频字段 | `internal/jobs/risk_control_test.go`（`TestJobLogLabelerIncludesBVIDAndTitle`、`TestCommentAvatarWarningIncludesVideoIdentity`） |
+
+
+# 进度页下载标注 / UP 头像 / 存量补偿 / 转码 / 设置表单 / 旧队列清理测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| yt-dlp 进度解析 | `[download] 12.3% of ... at 1.23MiB/s` / `Unknown B/s` / `100% ... in` / KiB/s 解析百分比与字节/秒；非进度行忽略 | `internal/media/progress_test.go` |
+| 子进程流式行回调 | `ExecRunner` 设置 `OnLine` 时按 `\r`/`\n` 切分实时回调且完整保留 `Output`；不设置 `OnLine` 行为不变 | `internal/media/progress_test.go`、`internal/media/exec_test.go` |
+| 进度表与完成清理 | `DownloadRequest.TrackKey` 开始登记、收到 yt-dlp 进度行后更新百分比/速度、下载结束（成功/失败）清理条目 | `internal/media/progress_test.go` |
+| 进度页活动下载接口 | `GET /api/progress/downloads`：running 优先、pending 计数；running 返回实时 `progress`/`speed`（1 位小数/字节每秒）；清空后 `list:[]` 非 null；路由总数 46（旧 45 + 新增 1） | `internal/api/progress_downloads_test.go`、`internal/api/router_routes_test.go` |
+| 进度页 UI | `ProgressView.vue` 每 2s 轮询活动下载接口；灰色封面叠加「待下载」或「下载中 XX% + 速度 + 进度条」，不改 `/api/progress` 既有契约；`npm run typecheck` + `npm run build` 通过 | `web/src/pages/ProgressView.vue`、`web/src/api/video.ts` |
+| UP 主头像缺失 | 详情页 `upper.cover_info.cover_image` 按 `coverables.coverable_id = upper.mid` 解析（非 upper 自增 ID），修复生产视频「11.26 李大霄直播…」UP 头像缺失 | `internal/service/video_service_test.go`（`TestVideoDetailUpperAvatarCoverByMid`） |
+| 存量分 P 补偿 | `updateNoPartsValidVideo` 额外扫描「有分 P、无下载路径、无活动 download_queue」的有效视频，补派 `scan_video_local_file{download:true}` 与 `download_danmaku`；24h 缓存防重复；覆盖生产 00:30 旧版本遗留的「好晕，难道是晕碳了吗」等视频 | `internal/jobs/part_followups_test.go`（`TestUpdateNoPartsValidVideoBackfillsExistingParts`） |
+| 自动转码 / iOS | 新下载成功自动入队 `transcode_video`；ffmpeg 模板统一 `-pix_fmt yuv420p` + `-ac 2` + AAC 128k + `+faststart`；硬件编码（qsv/nvenc）失败自动清理半成品并回退 CPU 重试，成功后回写 `mobile_download_path`；生产实测 QSV 在 PUID=1000+render 组可用、输出 H.264 High yuv420p + AAC LC | `internal/jobs/jobs_integration_test.go`、`internal/jobs/transcode_test.go`、`internal/media/ffmpeg_args_test.go` |
+| 设置页开关与表单 | 9 个开关逐一 on/off 保存且 DB 为 JSON 字符串；过滤（含字符串形态 custom_size）/fav_exclude/定时任务/评论配置/转码配置/Telegram/邮件配置完整回读；非法枚举、越界、非法邮箱、启用 Telegram 缺 token 返回 422；前端 `custom_size` 改用 `v-model.number` | `internal/api/settings_forms_test.go` |
+| 旧 PHP 队列清理 | 移除空闲 `bilibili-rate-limit` Worker 组（无任何 Job 入队该队列；Go 由共享限流器 + 412 熔断 + suspend 缓存替代）；队列拓扑测试更新为 5 组 | `internal/queue/pool_test.go` |
+| 前端类型回归 | 修复 `VideoView.vue` 既有 4 个 TS 类型错误（`FavVideo`/`cover_image_url`/`upper_name`/`danmaku_count`），`npm run typecheck` 0 错误 | `web/src/api/fav.ts`、`web/src/pages/VideoView.vue` |
+
+# 412 反复触发 / 恢复雪崩 / 积压去重错峰测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 风控暂停期定时派发闸门 | suspend 生效时 `update_fav` / `update_fav_videos` / `update_fav_videos_all` / `fix_invalid_fav_videos` / `comments_download` / `video_stats` / `update_subscription` / `no_parts_valid` 8 个定时任务均跳过且不产生任何 `go_jobs`（`no_parts_valid --force` 可显式绕过） | `internal/jobs/risk_control_test.go`（`TestScheduledBilibiliTasksSkippedWhileSuspended`） |
+| 恢复前积压去重 | `handleBilibiliSuspendResume` 执行前按 `(job_type,payload)` 将重复 pending 置为 `cancelled`（`last_error=deduplicated pending duplicate`），不同 payload 的 `pull_video_info` 保留 | `internal/jobs/risk_control_test.go`（`TestPrepareBilibiliResumeDedupesAndSpreads`） |
+| 恢复后错峰释放 | 剩余 pending B 站任务在 30 分钟内均匀错峰（最小 1.5s / 最大 30s），首个 `run_at` 晚于恢复时间且跨度 >1.5s，避免恢复瞬间 5000+ 任务同时到期再次 412 | 同上 |
+| 恢复不重置退避 | 熔断器自然到期恢复时不调用 `Reset()`（保留 strikes，连续 412 才能 2h→4h→8h 指数退避）；仅熔断器仍打开时才重置 | `internal/jobs/risk_control_test.go` + 代码审查 |
+| `fix_invalid_fav_videos` 按页扇出 | 定时与 CLI `--fix-invalid` 均按收藏夹 `media_count/40` 逐页派发、page 从 1 开始、每页唯一 key `fix_invalid_fav_videos:<fav>:<page>`、按 `FavVideoSyncStagger` 错峰；不再出现 page=0 任务；`handleFixInvalidFavVideos` 收到 page<=0 仅处理第 1 页，不再单 Job 循环全部收藏夹所有页 | `internal/jobs/risk_control_test.go`（`TestFixInvalidFanoutPerPage`）、`internal/cli/dispatch_test.go`（`TestSyncMediaDispatch`） |
+| 定时/CLI 任务唯一 key | `update_fav_videos` / `fix_invalid_fav_videos` / `update_subscription` / `update_fav_list` / `pull_video_info` / `download_comments`（批处理）均带 `unique_key`，pending/running 期间重复调度不再堆积重复任务 | `internal/jobs/risk_control_test.go`、`internal/jobs/part_followups_test.go`、`internal/cli/dispatch_test.go` |
+| 生产积压清理脚本 | `/tmp/bili-bak-prod-dedupe.py --apply`：仅操作 `go_jobs`（uid=1000:100），幂等去重 pending + 从 suspend 截止后 3s 起按 30 分钟窗口错峰重排 `run_at`；16:02:35 二次执行捕获暂停倒计时期间新增重复任务 | 生产只读+运维操作记录（见 test-report） |
+
+# 会话页交互优化 + Cookie 加密自动同步（油猴脚本 / 设置密钥）测试点
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 加密协议 / 向量互通 | SHA-256 派生密钥 + AES-256-GCM（AAD `bili-bak-cookie-push:v1` + 12B Base64URL nonce + 绑定 `version/timestamp/nonce`）加解密往返；错误密钥/篡改密文认证失败；过期时间戳、版本错误、nonce 长度错误；Node WebCrypto 按油猴脚本同算法生成的固定密文向量可被 Go 解密并还原 cookies | `internal/api/cookie_push_test.go`（`TestCookiePushCryptoRoundTripAndFailures`、`TestCookiePushInteropWithUserscriptVector`） |
+| 推送密钥文件 | 自定义密钥 16–128 位 trim、空/过短/过长/控制字符拒绝；随机生成 43 位 base64url；文件权限 0600；缺失密钥返回 `ErrCookiePushKeyNotConfigured` | `internal/api/cookie_push_test.go`（`TestCookiePushKeyFileAndNormalization`） |
+| 设置密钥接口 | `GET /api/settings/cookie-push-key` 未配置返回 `configured=false/key=""` 且不自动创建；非法自定义密钥 422 `errors`；保存自定义密钥 0600；`rotate:true` 生成新 43 位密钥并回读；只读开关 403 | `internal/api/cookie_push_test.go`（`TestCookiePushKeyEndpoints`）+ 代码审查 |
+| 加密推送接口 | 未配置密钥 503；非法 JSON 400；错误密钥 401；过期时间戳 400；有效推送 200 `{success:true,valid:true,unchanged:false}` 并写入 `settings.cookies_content` JSON 字符串、有效时 `update_fav_list` 入队一次、`/api/cookie/exist=true`；同请求重放 400（nonce）；新 nonce 同内容 200 `unchanged:true` 且不重复调用校验/入队；缺 `SESSDATA` 400；无效 Cookie 保存但 `valid:false` 不入队 | `internal/api/cookie_push_test.go`（`TestCookiePushEndpointFlow`） |
+| 门禁边界 | SSO 开启时 `/api/cookie/push` 无 `sso_ticket`/API Key 放行（handler 解密自认证）；`/api/cookie/status`、`/api/cookie/upload`、`/api/settings/cookie-push-key`、`/api/cookie/push/extra` 仍 401 | `internal/api/cookie_push_test.go`（`TestGateAllowsEncryptedCookiePushOnly`） |
+| 路由与配置 | API 路由总数 46→49；`COOKIE_PUSH_KEY_FILE` 默认 `database/cookie-push-key.txt` 与覆盖 `/data/cookie-push.txt`；`.env.example` / README 环境变量与数据卷说明同步 | `internal/api/router_routes_test.go`、`internal/config/config_test.go` |
+| 油猴脚本静态托管 | `web/public/userscript/bili-bak-cookie-sync.user.js` 随 `npm run build` 复制到 dist 且内嵌；`/userscript/...` 与 `/mybili/userscript/...` 均 200、`javascript` Content-Type；含 `GM_cookie`/`GM_xmlhttpRequest`/AES-GCM/`/api/cookie/push`；`node --check` 通过 | `web/embed_test.go`（`TestDistCookieSyncUserscriptServed`） |
+| 油猴脚本独立配置项 | 油猴菜单拆分为“配置 bili-bak 服务地址”与“配置 Cookie 推送密钥”两个独立命令，分别校验/保存（地址需 http(s)，密钥 16–128 位且输入时掩码提示、留空保持不变）；仅配置其中一项时提示另一项待配置，两项齐备后自动触发一次推送；悬浮按钮按缺失项依次进入对应配置，两项齐备时改为立即同步 | `web/public/userscript/bili-bak-cookie-sync.user.js`、`web/embed_test.go`、`node --check` |
+| 会话页 UI | 状态卡片（文件/登录状态徽章、加载/检查/上传禁用态）、拖拽/选择上传、错误与成功提示、自动同步卡片（加密地址复制、密钥状态、配置入口、安装脚本、步骤、安全说明）；沿用现有 `bg-white rounded-lg shadow-lg` / 紫粉渐变按钮风格 | `web/src/pages/CookieView.vue`、`npm run typecheck` + `npm run build` |
+| 设置页 UI | 新增“Cookie 同步”分组（始终显示）：状态、当前密钥掩码/显隐/复制、随机生成、自定义密钥保存、推送地址复制、使用步骤与安全说明；支持 `/settings?tab=cookieSync` 直达；新增分组后隐藏底部“保存设置”避免混淆 | `web/src/pages/SettingsView.vue`、`web/src/language.ts`、`npm run typecheck` + `npm run build` |
+
+
+
