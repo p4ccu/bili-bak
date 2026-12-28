@@ -43,6 +43,7 @@ type CommentDanmakuOptions struct {
 // CommentDanmakuService 是评论与弹幕模块的业务服务（无请求级可变状态，可并发复用）。
 type CommentDanmakuService struct {
 	repo        *storage.CommentDanmakuRepo
+	db          *storage.DBManager
 	danmakuPath string
 	log         *logger.Logger
 	now         func() time.Time
@@ -60,10 +61,43 @@ func NewCommentDanmakuService(opts CommentDanmakuOptions) *CommentDanmakuService
 	}
 	return &CommentDanmakuService{
 		repo:        storage.NewCommentDanmakuRepo(opts.DB),
+		db:          opts.DB,
 		danmakuPath: danmakuPath,
 		log:         opts.Logger,
 		now:         now,
 	}
+}
+
+// appendLogArgs 返回 base 追加 extra 后的新切片（供日志附加视频身份字段）。
+func appendLogArgs(base []any, extra ...any) []any {
+	out := make([]any, 0, len(base)+len(extra))
+	out = append(out, base...)
+	out = append(out, extra...)
+	return out
+}
+
+// danmakuLogArgs 按弹幕 cid 反查视频身份，返回统一日志字段 video_id / bvid / title。
+func (s *CommentDanmakuService) danmakuLogArgs(cid string) []any {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(cid), 10, 64)
+	if err != nil || n <= 0 {
+		return nil
+	}
+	var (
+		videoID int64
+		bvid    string
+		title   string
+	)
+	err = s.db.MainRead().QueryRowContext(context.Background(),
+		`SELECT v.id, COALESCE(v.bvid, ''), COALESCE(v.title, '')
+		 FROM video_parts vp JOIN videos v ON v.id = vp.video_id
+		 WHERE vp.cid = ? LIMIT 1`, n).Scan(&videoID, &bvid, &title)
+	if err != nil {
+		return nil
+	}
+	return []any{"video_id", videoID, "bvid", bvid, "title", title}
 }
 
 func (s *CommentDanmakuService) logError(msg string, args ...any) {
@@ -871,15 +905,16 @@ func parseDanmakuJSON(data []byte) ([]any, bool) {
 //   - 首字节 0x1f 0x8b 按 gzip 解压，否则按明文 JSON 兼容；
 //   - 不读取 danmaku_files.path（始终由 DANMAKU_PATH + cid 推导）。
 func (s *CommentDanmakuService) readDanmakuFile(cid string) []any {
+	logAttrs := s.danmakuLogArgs(cid)
 	if !isSafeDanmakuCID(cid) {
-		s.logWarn("[弹幕存储] 忽略非法 cid 文件路径", "cid", cid)
+		s.logWarn("[弹幕存储] 忽略非法 cid 文件路径", appendLogArgs(logAttrs, "cid", cid)...)
 		return nil
 	}
 	path := filepath.Join(s.danmakuPath, cid+".json.gz")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
-			s.logError("[弹幕存储] 弹幕文件读取失败", "cid", cid, "path", path, "error", err)
+			s.logError("[弹幕存储] 弹幕文件读取失败", appendLogArgs(logAttrs, "cid", cid, "path", path, "error", err)...)
 		}
 		return nil
 	}
@@ -887,20 +922,20 @@ func (s *CommentDanmakuService) readDanmakuFile(cid string) []any {
 	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
 		zr, err := gzip.NewReader(bytes.NewReader(raw))
 		if err != nil {
-			s.logError("[弹幕存储] 弹幕文件解压失败", "cid", cid, "path", path, "error", err)
+			s.logError("[弹幕存储] 弹幕文件解压失败", appendLogArgs(logAttrs, "cid", cid, "path", path, "error", err)...)
 			return nil
 		}
 		unzipped, readErr := io.ReadAll(zr)
 		closeErr := zr.Close()
 		if readErr != nil || closeErr != nil {
-			s.logError("[弹幕存储] 弹幕文件解压失败", "cid", cid, "path", path)
+			s.logError("[弹幕存储] 弹幕文件解压失败", appendLogArgs(logAttrs, "cid", cid, "path", path)...)
 			return nil
 		}
 		payload = unzipped
 	}
 	items, ok := parseDanmakuJSON(payload)
 	if !ok {
-		s.logError("[弹幕存储] 弹幕文件内容损坏", "cid", cid, "path", path)
+		s.logError("[弹幕存储] 弹幕文件内容损坏", appendLogArgs(logAttrs, "cid", cid, "path", path)...)
 		return nil
 	}
 	return items

@@ -12,6 +12,9 @@ type BreakerConfig struct {
 	BaseCooldown time.Duration
 	MaxCooldown  time.Duration
 	Now          func() time.Time
+	// OnTrip 在熔断器新触发或延长冷却时同步回调（不入锁内执行），
+	// 用于持久化 bilibili:suspend 缓存并安排恢复任务（对齐旧版 BilibiliSuspendService）。
+	OnTrip func(until time.Time, reason, source string)
 }
 
 // DefaultBreakerConfig 返回默认熔断配置（2h 起始，8h 上限）。
@@ -50,6 +53,7 @@ type CircuitBreaker struct {
 	source    string
 	trippedAt time.Time
 	strikes   int
+	onTrip    func(until time.Time, reason, source string)
 }
 
 // NewCircuitBreaker 构造熔断器；零值配置回退默认值。
@@ -70,6 +74,7 @@ func NewCircuitBreaker(cfg BreakerConfig) *CircuitBreaker {
 		baseCooldown: cfg.BaseCooldown,
 		maxCooldown:  cfg.MaxCooldown,
 		now:          cfg.Now,
+		onTrip:       cfg.OnTrip,
 	}
 }
 
@@ -81,10 +86,11 @@ func (b *CircuitBreaker) Trip(reason, source string) time.Time {
 		return time.Time{}
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	now := b.currentTime()
 	if b.openLocked(now) {
-		return b.until
+		until := b.until
+		b.mu.Unlock()
+		return until
 	}
 	// 若上一次冷却已自然到期，openLocked 会清空 until 但保留 strikes，
 	// 因此连续失败（期间无成功请求）会按指数级别提升冷却。
@@ -94,7 +100,13 @@ func (b *CircuitBreaker) Trip(reason, source string) time.Time {
 	b.reason = reason
 	b.source = source
 	b.trippedAt = now
-	return b.until
+	until := b.until
+	cb := b.onTrip
+	b.mu.Unlock()
+	if cb != nil {
+		cb(until, reason, source)
+	}
+	return until
 }
 
 // TripFor 使用显式冷却时长打开熔断器（对应旧版 setSuspend($hours) 覆盖默认值）。
@@ -107,16 +119,23 @@ func (b *CircuitBreaker) TripFor(cooldown time.Duration, reason, source string) 
 		return b.Trip(reason, source)
 	}
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	now := b.currentTime()
 	if b.openLocked(now) && now.Add(cooldown).Before(b.until) {
-		return b.until
+		until := b.until
+		b.mu.Unlock()
+		return until
 	}
 	b.until = now.Add(cooldown)
 	b.reason = reason
 	b.source = source
 	b.trippedAt = now
-	return b.until
+	until := b.until
+	cb := b.onTrip
+	b.mu.Unlock()
+	if cb != nil {
+		cb(until, reason, source)
+	}
+	return until
 }
 
 // Open 返回熔断器当前是否打开（冷却中）；冷却到期会自动转为关闭。

@@ -366,6 +366,26 @@ func (s *JobStore) RetryLater(ctx context.Context, jobID int64, errMsg string, r
 	return nil
 }
 
+// Defer 将任务退回 pending 并延迟到 runAt 再执行，且回退本次 Claim 的 attempts 计数
+// （与 RetryLater 不同：不消耗尝试次数，用于风控暂停期间延后任务而非判定失败）。
+func (s *JobStore) Defer(ctx context.Context, jobID int64, runAt time.Time, reason string) error {
+	ts := storage.FormatJobTime(s.nowTime())
+	var lastErr any
+	if reason != "" {
+		lastErr = truncateJobError(reason)
+	}
+	_, err := s.db.MainWrite().ExecContext(ctx,
+		`UPDATE go_jobs SET status = ?, locked_at = NULL,
+			attempts = CASE WHEN attempts > 0 THEN attempts - 1 ELSE 0 END,
+			last_error = ?, run_at = ?, updated_at = ?
+		 WHERE id = ?`,
+		JobStatusPending, lastErr, storage.FormatJobTime(runAt), ts, jobID)
+	if err != nil {
+		return fmt.Errorf("queue: 延后任务 %d 失败: %w", jobID, err)
+	}
+	return nil
+}
+
 // FailFinal 标记任务最终失败（status=failed、记录 last_error，保留 run_at 供排查）。
 func (s *JobStore) FailFinal(ctx context.Context, jobID int64, errMsg string) error {
 	ts := storage.FormatJobTime(s.nowTime())

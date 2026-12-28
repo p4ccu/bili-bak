@@ -42,9 +42,20 @@ func TestSyncMediaDispatch(t *testing.T) {
 	}
 	env.clearJobs()
 
-	env.mustRun("app:sync-media", "--fix-invalid")
+	env.mustRun("app:sync-media", "--fix-invalid", "--fav=124416686", "--fav-page=1")
 	if got := env.count(`SELECT COUNT(*) FROM go_jobs WHERE job_type = 'fix_invalid_fav_videos'`); got != 1 {
 		t.Errorf("fix_invalid_fav_videos 任务数 = %d, want 1", got)
+	}
+	payload = env.lastJobPayload("fix_invalid_fav_videos")
+	if payload["fav"] != float64(124416686) || payload["page"] != float64(1) {
+		t.Errorf("fix_invalid_fav_videos payload = %v", payload)
+	}
+	env.clearJobs()
+
+	// 未传 --fav-page 时按收藏夹 media_count/40 逐页错峰派发（不再单 Job 拉全部页）
+	env.mustRun("app:sync-media", "--fix-invalid")
+	if got := env.count(`SELECT COUNT(*) FROM go_jobs WHERE job_type = 'fix_invalid_fav_videos'`); got <= 1 {
+		t.Errorf("fix_invalid_fav_videos 全量分页任务数 = %d, want > 1", got)
 	}
 	env.clearJobs()
 

@@ -134,7 +134,8 @@ func NewFFmpegImageOptimizer(ffmpegPath string, runner ProcessRunner, log *logge
 }
 
 // Optimize 优化图片并返回最终路径（失败时返回原路径，不返回错误）。
-func (o *ImageOptimizer) Optimize(ctx context.Context, sourcePath string) string {
+// attrs 为可选日志附加字段（如 video_id/bvid/title），会 merge 进错误日志。
+func (o *ImageOptimizer) Optimize(ctx context.Context, sourcePath string, attrs ...any) string {
 	if strings.TrimSpace(sourcePath) == "" {
 		return sourcePath
 	}
@@ -162,14 +163,26 @@ func (o *ImageOptimizer) Optimize(ctx context.Context, sourcePath string) string
 	base := strings.TrimSuffix(filepath.Base(sourcePath), filepath.Ext(sourcePath))
 	target := filepath.Join(filepath.Dir(sourcePath), base+".webp")
 
+	// 目标可能为旧版 root 属主只读文件（0644 root:root）：降权后 ffmpeg 直接覆盖会
+	// permission denied；先移除旧目标（同目录重建），转换失败时以下逻辑照旧清理半成品。
+	if _, statErr := os.Stat(target); statErr == nil {
+		if rmErr := os.Remove(target); rmErr != nil {
+			args := appendLogAttrs(attrs, "source", sourcePath, "target", target, "error", rmErr)
+			o.logError("[图片优化] 图片优化失败", args...)
+			return sourcePath
+		}
+	}
+
 	if err := conv.ConvertToWebP(ctx, sourcePath, target, quality); err != nil {
-		o.logError("[图片优化] 图片优化失败", "source", sourcePath, "error", err)
+		args := appendLogAttrs(attrs, "source", sourcePath, "error", err)
+		o.logError("[图片优化] 图片优化失败", args...)
 		_ = os.Remove(target)
 		return sourcePath
 	}
 	fi, err := os.Stat(target)
 	if err != nil || fi.Size() <= 0 {
-		o.logError("[图片优化] 图片优化失败: WebP 输出为空", "source", sourcePath, "target", target)
+		args := appendLogAttrs(attrs, "source", sourcePath, "target", target)
+		o.logError("[图片优化] 图片优化失败: WebP 输出为空", args...)
 		_ = os.Remove(target)
 		return sourcePath
 	}

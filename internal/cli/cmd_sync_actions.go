@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"time"
 
 	"github.com/p4ccu/bili-bak/internal/jobs"
 	"github.com/p4ccu/bili-bak/internal/queue"
@@ -18,12 +19,23 @@ func (r *Registry) syncMediaFavVideos(ctx context.Context, favOpt string, favPag
 	if pageProvided && favPage < 1 {
 		return fmt.Errorf("--fav-page 必须 >= 1: %d", favPage)
 	}
+	base := r.deps.Now()
+	seq := 0
+	nextRunAt := func() time.Time {
+		runAt := time.Time{}
+		if seq > 0 {
+			runAt = base.Add(time.Duration(seq) * jobs.FavVideoSyncStagger)
+		}
+		seq++
+		return runAt
+	}
 	enqueued := 0
 	for _, favID := range selected {
 		if pageProvided {
 			if _, err := r.deps.enqueue(ctx, queue.EnqueueRequest{
 				Queue: queue.QueueDefault, JobType: queue.JobUpdateFavVideos,
-				Payload: map[string]any{"fav": favID, "page": favPage},
+				RunAt: nextRunAt(), Payload: map[string]any{"fav": favID, "page": favPage},
+				UniqueKey: fmt.Sprintf("update_fav_videos:%d:%d", favID, favPage),
 			}); err != nil {
 				return err
 			}
@@ -39,7 +51,8 @@ func (r *Registry) syncMediaFavVideos(ctx context.Context, favOpt string, favPag
 		for page := 1; page <= maxPage; page++ {
 			if _, err := r.deps.enqueue(ctx, queue.EnqueueRequest{
 				Queue: queue.QueueDefault, JobType: queue.JobUpdateFavVideos,
-				Payload: map[string]any{"fav": favID, "page": page},
+				RunAt: nextRunAt(), Payload: map[string]any{"fav": favID, "page": page},
+				UniqueKey: fmt.Sprintf("update_fav_videos:%d:%d", favID, page),
 			}); err != nil {
 				return err
 			}
@@ -47,6 +60,54 @@ func (r *Registry) syncMediaFavVideos(ctx context.Context, favOpt string, favPag
 		}
 	}
 	fmt.Fprintf(out, "已派发收藏视频同步任务 %d 个（收藏夹 %d 个）\n", enqueued, len(selected))
+	return nil
+}
+
+func (r *Registry) syncMediaFixInvalid(ctx context.Context, favOpt string, favPage int, pageProvided bool, out io.Writer) error {
+	selected, err := r.favoriteTargets(ctx, favOpt)
+	if err != nil {
+		return err
+	}
+	if pageProvided && favPage < 1 {
+		return fmt.Errorf("--fav-page 必须 >= 1: %d", favPage)
+	}
+	base := r.deps.Now()
+	seq := 0
+	enqueued := 0
+	for _, favID := range selected {
+		if pageProvided {
+			if _, err := r.deps.enqueue(ctx, queue.EnqueueRequest{
+				Queue: queue.QueueDefault, JobType: queue.JobFixInvalidFavVideos,
+				RunAt:     base.Add(time.Duration(seq) * jobs.FavVideoSyncStagger),
+				Payload:   map[string]any{"fav": favID, "page": favPage},
+				UniqueKey: fmt.Sprintf("fix_invalid_fav_videos:%d:%d", favID, favPage),
+			}); err != nil {
+				return err
+			}
+			seq++
+			enqueued++
+			continue
+		}
+		var mediaCount int64
+		_ = r.deps.DB.MainRead().QueryRowContext(ctx, `SELECT media_count FROM favorite_lists WHERE id = ?`, favID).Scan(&mediaCount)
+		maxPage := int((mediaCount + favPageSize - 1) / favPageSize)
+		if maxPage < 1 {
+			maxPage = 1
+		}
+		for page := 1; page <= maxPage; page++ {
+			if _, err := r.deps.enqueue(ctx, queue.EnqueueRequest{
+				Queue: queue.QueueDefault, JobType: queue.JobFixInvalidFavVideos,
+				RunAt:     base.Add(time.Duration(seq) * jobs.FavVideoSyncStagger),
+				Payload:   map[string]any{"fav": favID, "page": page},
+				UniqueKey: fmt.Sprintf("fix_invalid_fav_videos:%d:%d", favID, page),
+			}); err != nil {
+				return err
+			}
+			seq++
+			enqueued++
+		}
+	}
+	fmt.Fprintf(out, "已派发失效收藏视频修复任务（fix_invalid_fav_videos）%d 个（收藏夹 %d 个）\n", enqueued, len(selected))
 	return nil
 }
 
@@ -58,7 +119,8 @@ func (r *Registry) syncMediaSubscriptions(ctx context.Context, subOpt string, pu
 	for _, id := range subIDs {
 		if _, err := r.deps.enqueue(ctx, queue.EnqueueRequest{
 			Queue: queue.QueueDefault, JobType: queue.JobUpdateSubscription,
-			Payload: map[string]any{"subscription_id": id, "pull_all": pullAll},
+			Payload:   map[string]any{"subscription_id": id, "pull_all": pullAll},
+			UniqueKey: fmt.Sprintf("update_subscription:%d:%t", id, pullAll),
 		}); err != nil {
 			return err
 		}
@@ -81,7 +143,7 @@ func (r *Registry) syncMediaVideoParts(ctx context.Context, videoID int64, out i
 	for _, id := range ids {
 		if _, err := r.deps.enqueue(ctx, queue.EnqueueRequest{
 			Queue: queue.QueueDefault, JobType: queue.JobPullVideoInfo,
-			Payload: map[string]any{"video_id": id},
+			Payload: map[string]any{"video_id": id}, UniqueKey: fmt.Sprintf("pull_video_info:video:%d", id),
 		}); err != nil {
 			return err
 		}

@@ -21,8 +21,8 @@ func (r *Registry) cmdSyncMedia(ctx context.Context, args []string, out io.Write
 	fs.SetOutput(out)
 	favList := fs.Bool("fav-list", false, "同步收藏夹基础信息")
 	favVideos := fs.Bool("fav-videos", false, "同步收藏夹视频（按 media_count/pageSize 分页）")
-	fav := fs.String("fav", "", "指定收藏夹 ID（与 --fav-videos 联用）")
-	favPage := fs.Int("fav-page", 0, "仅同步指定页（与 --fav-videos 联用）")
+	fav := fs.String("fav", "", "指定收藏夹 ID（与 --fav-videos/--fix-invalid 联用）")
+	favPage := fs.Int("fav-page", 0, "仅同步指定页（与 --fav-videos/--fix-invalid 联用）")
 	subscriptions := fs.Bool("subscriptions", false, "同步订阅（全部或 --subscription 指定）")
 	subscription := fs.String("subscription", "", "指定订阅 ID")
 	pullAll := fs.Bool("pull-all", false, "订阅全量拉取")
@@ -73,13 +73,9 @@ func (r *Registry) cmdSyncMedia(ctx context.Context, args []string, out io.Write
 		}
 	}
 	if *fixInvalid {
-		if _, err := r.deps.enqueue(ctx, queue.EnqueueRequest{
-			Queue: queue.QueueDefault, JobType: queue.JobFixInvalidFavVideos,
-			Payload: map[string]any{},
-		}); err != nil {
+		if err := r.syncMediaFixInvalid(ctx, *fav, *favPage, visited["fav-page"], out); err != nil {
 			return err
 		}
-		fmt.Fprintln(out, "已派发失效收藏视频修复任务（fix_invalid_fav_videos）")
 	}
 	return nil
 }

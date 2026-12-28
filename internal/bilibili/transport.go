@@ -62,6 +62,9 @@ func (c *Client) waitPermission(ctx context.Context) error {
 	if err := c.breaker.ErrorSnapshot(); err != nil {
 		return err
 	}
+	if err := c.suspendError(ctx); err != nil {
+		return err
+	}
 	if c.limiter != nil {
 		if err := c.limiter.Wait(ctx); err != nil {
 			return fmt.Errorf("bilibili: 等待限流令牌失败: %w", err)
@@ -70,7 +73,29 @@ func (c *Client) waitPermission(ctx context.Context) error {
 	if err := c.breaker.ErrorSnapshot(); err != nil {
 		return err
 	}
-	return nil
+	return c.suspendError(ctx)
+}
+
+// suspendError 在持久化风控暂停（go_cache bilibili:suspend）未到期时拦截出站请求，
+// 保证进程重启后仍遵守旧版 2h 风控暂停（对齐 rules/01 R5）。
+func (c *Client) suspendError(ctx context.Context) error {
+	if c == nil || c.suspendUntil == nil {
+		return nil
+	}
+	until, ok := c.suspendUntil(ctx)
+	if !ok || until.IsZero() {
+		return nil
+	}
+	now := c.nowTime()
+	if !until.After(now) {
+		return nil
+	}
+	return &CircuitOpenError{
+		Until:     until,
+		Remaining: until.Sub(now),
+		Reason:    "bilibili suspend active",
+		Source:    "bilibili:suspend",
+	}
 }
 
 func (c *Client) retryDelay(retryIndex int) time.Duration {

@@ -83,3 +83,63 @@ func TestCircuitBreakerLifecycle(t *testing.T) {
 		t.Fatalf("Reset 后状态错误: %+v", st)
 	}
 }
+
+func TestCircuitBreakerOnTripCallback(t *testing.T) {
+	clock := testClock()
+	type tripEvent struct {
+		until  time.Time
+		reason string
+		source string
+	}
+	var events []tripEvent
+	var breaker *CircuitBreaker
+	breaker = NewCircuitBreaker(BreakerConfig{
+		BaseCooldown: 10 * time.Second,
+		MaxCooldown:  40 * time.Second,
+		Now:          clock.Now,
+		OnTrip: func(until time.Time, reason, source string) {
+			// 回调在锁外执行：这里读取 breaker 状态不应死锁。
+			_ = breaker.Status()
+			events = append(events, tripEvent{until: until, reason: reason, source: source})
+		},
+	})
+
+	until := breaker.Trip("HTTP 412", "/x/v3/fav/resource/list")
+	if len(events) != 1 {
+		t.Fatalf("首次 Trip 应触发一次回调: %+v", events)
+	}
+	if !events[0].until.Equal(until) || events[0].reason != "HTTP 412" || events[0].source != "/x/v3/fav/resource/list" {
+		t.Fatalf("回调内容错误: %+v", events[0])
+	}
+
+	// 已打开时重复 Trip 不延长冷却，也不应重复触发回调。
+	breaker.Trip("again", "/other")
+	if len(events) != 1 {
+		t.Fatalf("已打开时重复 Trip 不应重复回调: %+v", events)
+	}
+
+	// 冷却到期后第二次触发（指数退避 20s）再次回调。
+	clock.Advance(10 * time.Second)
+	until2 := breaker.Trip("second", "/x")
+	if len(events) != 2 {
+		t.Fatalf("到期后再次 Trip 应回调: %+v", events)
+	}
+	if !events[1].until.Equal(until2) || events[1].until.Sub(clock.Now()) != 20*time.Second {
+		t.Fatalf("第二次回调 until=%v want now+20s", events[1].until)
+	}
+
+	// TripFor 延长冷却时回调；较短冷却被忽略时不回调。
+	clock.Advance(20 * time.Second)
+	if got := breaker.TripFor(3*time.Second, "manual", "/y"); got.Sub(clock.Now()) != 3*time.Second {
+		t.Fatalf("TripFor got %v", got)
+	}
+	if len(events) != 3 {
+		t.Fatalf("TripFor 应触发回调: %+v", events)
+	}
+	if got := breaker.TripFor(2*time.Second, "manual", "/z"); got.Sub(clock.Now()) != 3*time.Second {
+		t.Fatalf("较短 TripFor 不应缩短冷却: %v", got)
+	}
+	if len(events) != 3 {
+		t.Fatalf("较短 TripFor 不应重复回调: %+v", events)
+	}
+}

@@ -107,7 +107,7 @@ func (d *Deps) handleDownloadCoverImage(ctx context.Context, job *queue.Job) err
 			if err := os.MkdirAll(filepath.Dir(rawAbs), 0o755); err != nil {
 				return err
 			}
-			if err := os.WriteFile(rawAbs, data, 0o644); err != nil {
+			if err := media.WriteFileAtomic(rawAbs, data, 0o644); err != nil {
 				return err
 			}
 			_ = writeSHA256Sidecar(rawAbs)
@@ -117,7 +117,11 @@ func (d *Deps) handleDownloadCoverImage(ctx context.Context, job *queue.Job) err
 		}
 		finalAbs := rawAbs
 		if d.ImageOptimizer != nil {
-			if optimized := d.ImageOptimizer.Optimize(ctx, rawAbs); optimized != "" {
+			var coverAttrs []any
+			if coverableTypeFor(modelType) == storage.CoverableTypeVideo && modelID > 0 {
+				coverAttrs = d.videoLogArgs(ctx, modelID)
+			}
+			if optimized := d.ImageOptimizer.Optimize(ctx, rawAbs, coverAttrs...); optimized != "" {
 				finalAbs = optimized
 			}
 		}
@@ -216,7 +220,8 @@ func (d *Deps) optimizeCover(ctx context.Context, coverID int64) error {
 	if d.ImageOptimizer == nil {
 		return nil
 	}
-	finalAbs := d.ImageOptimizer.Optimize(ctx, fullPath)
+	coverAttrs := d.coverVideoLogArgs(ctx, coverID)
+	finalAbs := d.ImageOptimizer.Optimize(ctx, fullPath, coverAttrs...)
 	if !strings.HasSuffix(strings.ToLower(finalAbs), ".webp") {
 		return nil
 	}
@@ -231,7 +236,7 @@ func (d *Deps) optimizeCover(ctx context.Context, coverID int64) error {
 			if readErr != nil {
 				return readErr
 			}
-			if writeErr := os.WriteFile(desiredAbs, data, 0o644); writeErr != nil {
+			if writeErr := media.WriteFileAtomic(desiredAbs, data, 0o644); writeErr != nil {
 				return writeErr
 			}
 			_ = os.Remove(finalAbs)
@@ -359,19 +364,19 @@ func (d *Deps) makeHumanReadableNames(ctx context.Context) error {
 	if d.DB == nil {
 		return errors.New("jobs: DB 未初始化")
 	}
-	rows, err := d.DB.MainRead().QueryContext(ctx, `SELECT id, title, cover FROM videos WHERE deleted_at IS NULL AND video_downloaded_num > 0 ORDER BY id`)
+	rows, err := d.DB.MainRead().QueryContext(ctx, `SELECT id, COALESCE(bvid, ''), title, cover FROM videos WHERE deleted_at IS NULL AND video_downloaded_num > 0 ORDER BY id`)
 	if err != nil {
 		return err
 	}
 	videos := make([]media.EmbyVideo, 0)
 	for rows.Next() {
 		var id int64
-		var title, cover string
-		if err := rows.Scan(&id, &title, &cover); err != nil {
+		var bvid, title, cover string
+		if err := rows.Scan(&id, &bvid, &title, &cover); err != nil {
 			rows.Close()
 			return err
 		}
-		v := media.EmbyVideo{ID: id, Title: title}
+		v := media.EmbyVideo{ID: id, BVID: bvid, Title: title}
 		// favorite/subscription names
 		favRows, err := d.DB.MainRead().QueryContext(ctx,
 			`SELECT f.title FROM favorite_lists f JOIN favorite_list_videos flv ON flv.favorite_list_id = f.id WHERE flv.video_id = ?`, id)

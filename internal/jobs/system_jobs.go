@@ -22,15 +22,23 @@ import (
 )
 
 func (d *Deps) handleBilibiliSuspendResume(ctx context.Context, _ *queue.Job) error {
-	if d.Bilibili != nil && d.Bilibili.Breaker() != nil {
-		if d.Bilibili.Breaker().Open() {
-			d.logInfo("jobs: 手动/定时恢复 B 站熔断器")
-		}
+	// 恢复任务可能因熔断冷却顺延/指数退避而早于实际到期时间执行；仍处暂停中则继续延后。
+	if until, suspended := d.suspendUntil(ctx); suspended {
+		d.logInfo("jobs: B 站风控暂停尚未结束，延后恢复任务", "until", storage.FormatJobTime(until))
+		return queue.DeferUntil(until, "bilibili suspend extended")
+	}
+	// 恢复前先整理持续暂停期间积压的任务：去重 + 错峰释放，避免一次性到期再次触发 412。
+	d.prepareBilibiliResume(ctx)
+	// 仅当熔断器仍处于打开状态时才重置；自然到期时保留 strikes，使连续 412 时按 2h→4h→8h 指数退避。
+	if d.Bilibili != nil && d.Bilibili.Breaker() != nil && d.Bilibili.Breaker().Open() {
+		d.logInfo("jobs: 重置仍处于打开状态的 B 站熔断器")
 		d.Bilibili.Breaker().Reset()
 	}
 	if d.Cache != nil {
 		_ = d.Cache.Delete(ctx, queue.CacheKeyBilibiliSuspend)
 	}
+	d.logInfo("jobs: B 站风控暂停已结束，suspend 缓存已清理")
+	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueFast, JobType: queue.JobTriggerProcessDownloadQueue})
 	return nil
 }
 
@@ -122,22 +130,23 @@ func (d *Deps) handleDanmakuMigrateToFiles(ctx context.Context, job *queue.Job) 
 		d.logInfo("jobs: 弹幕迁移 dry-run", "cids", len(cids))
 		return nil
 	}
-	store := media.NewDanmakuStore(media.DanmakuStoreOptions{
-		BasePath: d.danmakuPath, PublicRoot: d.publicRoot,
-		Index:  &media.SQLDanmakuIndex{DB: d.DB.MainWrite(), Now: d.now},
-		Legacy: &media.SQLLegacyDanmaku{DB: d.DB.MainWrite()},
-		Logger: d.Logger, Now: d.now,
-	})
 	for _, cid := range cids {
 		var videoID sql.NullInt64
 		_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT video_id FROM video_parts WHERE cid = ? LIMIT 1`, cid).Scan(&videoID)
+		cidAttrs := d.videoLogArgsByCID(ctx, cid)
+		store := media.NewDanmakuStore(media.DanmakuStoreOptions{
+			BasePath: d.danmakuPath, PublicRoot: d.publicRoot,
+			Index:  &media.SQLDanmakuIndex{DB: d.DB.MainWrite(), Now: d.now},
+			Legacy: &media.SQLLegacyDanmaku{DB: d.DB.MainWrite()},
+			Logger: d.loggerWithAttrs(cidAttrs...), Now: d.now,
+		})
 		var vidPtr *int64
 		if videoID.Valid && videoID.Int64 > 0 {
 			v := videoID.Int64
 			vidPtr = &v
 		}
 		if _, err := store.Save(ctx, cid, vidPtr, nil); err != nil {
-			d.logError("jobs: 迁移弹幕 cid 失败，保留数据库行", "cid", cid, "error", err)
+			d.logError("jobs: 迁移弹幕 cid 失败，保留数据库行", appendLogAttrs(cidAttrs, "cid", cid, "error", err)...)
 			continue
 		}
 	}
@@ -437,6 +446,9 @@ func (d *Deps) handleUpdateNoPartsValidVideo(ctx context.Context, _ *queue.Job) 
 }
 
 func (d *Deps) updateNoPartsValidVideo(ctx context.Context, id int64, force bool) error {
+	if !force && d.skipScheduledBilibiliTask(ctx, "no_parts_valid") {
+		return nil
+	}
 	query := `SELECT v.id, v.bvid FROM videos v WHERE v.deleted_at IS NULL AND v.invalid = 0 AND v.frozen = 0 AND v.video_downloaded_num = 0
 	 AND NOT EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = v.id)`
 	args := []any{}
@@ -497,6 +509,51 @@ func (d *Deps) updateNoPartsValidVideo(ctx context.Context, id int64, force bool
 			_, _ = d.DB.MainWrite().ExecContext(ctx, `UPDATE videos SET page = ?, updated_at = ? WHERE id = ?`, len(parts), now, item.id)
 			// 补建分 P 后同样按旧版 VideoPartUpdated 语义入队下载与弹幕
 			d.enqueuePartFollowUps(ctx, item.id, parts, d.now())
+		}
+	}
+
+	// 存量补偿：已有分 P 但从未入队/下载的有效视频（旧版本只建分 P 未派发后续任务）。
+	// 典型表现为进度页灰色封面且下载队列无记录；按 24h 缓存避免对过滤排除视频反复入队。
+	backfillQuery := `SELECT v.id FROM videos v
+		WHERE v.deleted_at IS NULL AND v.invalid = 0 AND v.frozen = 0 AND v.video_downloaded_num = 0
+		  AND EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = v.id)
+		  AND NOT EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = v.id AND vp.video_download_path IS NOT NULL)
+		  AND NOT EXISTS (SELECT 1 FROM download_queue dq JOIN video_parts vp ON vp.id = dq.video_part_id
+			WHERE vp.video_id = v.id AND dq.status IN ('pending', 'running'))`
+	backfillArgs := []any{}
+	if id > 0 {
+		backfillQuery += ` AND v.id = ?`
+		backfillArgs = append(backfillArgs, id)
+	}
+	backfillQuery += ` ORDER BY v.id`
+	brows, err := d.DB.MainRead().QueryContext(ctx, backfillQuery, backfillArgs...)
+	if err != nil {
+		return err
+	}
+	backfillIDs := make([]int64, 0)
+	for brows.Next() {
+		var vid int64
+		if err := brows.Scan(&vid); err != nil {
+			brows.Close()
+			return err
+		}
+		backfillIDs = append(backfillIDs, vid)
+	}
+	brows.Close()
+	for _, vid := range backfillIDs {
+		if !force && d.Cache != nil {
+			key := queue.CachePrefixUpdateNoPartsValid + strconv.FormatInt(vid, 10)
+			if ok, _ := d.Cache.SetNX(ctx, key, []byte("1"), 24*time.Hour); !ok {
+				continue
+			}
+		}
+		favIDs, _ := newJobStore(d.DB).favoriteVideoIDs(ctx, vid)
+		subIDs, _ := newJobStore(d.DB).subscriptionIDs(ctx, vid)
+		if len(favIDs) > 0 && engine.ShouldExcludeByVideo(favIDs, subIDs) {
+			continue
+		}
+		if d.enqueuePartFollowUpsByVideo(ctx, vid, d.now()) {
+			d.logInfo("jobs: 存量分 P 视频补派下载/弹幕任务", d.videoLogArgs(ctx, vid)...)
 		}
 	}
 	return nil

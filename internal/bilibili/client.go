@@ -27,6 +27,8 @@ type Client struct {
 	randReader io.Reader
 	loc        *time.Location
 
+	suspendUntil func(ctx context.Context) (time.Time, bool)
+
 	randMu sync.Mutex
 
 	cookieExpiredMu sync.Mutex
@@ -85,6 +87,8 @@ func NewClient(cfg Config) *Client {
 		randFloat:  cfg.RandFloat64,
 		randReader: cfg.RandReader,
 		loc:        loadLocation(cfg.Timezone),
+
+		suspendUntil: cfg.SuspendUntil,
 	}
 	c.wbi = NewWbiSigner(c.fetchWbiKeys, cfg.WBIKeyTTL, cfg.Now)
 	return c

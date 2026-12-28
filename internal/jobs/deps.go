@@ -216,6 +216,19 @@ func (d Deps) normalize(pool *queue.Pool) *Deps {
 		cfg.OnCookieExpired = func(ctx context.Context) {
 			out.triggerCookieExpired(ctx)
 		}
+		cfg.BreakerCfg = &bilibili.BreakerConfig{
+			OnTrip: NewRiskControlHook(RiskControlHookOptions{
+				DB: out.DB, Cache: out.Cache, Now: out.Now, Logger: out.Logger,
+				Enqueue: func(ctx context.Context, req queue.EnqueueRequest) (queue.EnqueueResult, error) {
+					return out.enqueue(ctx, req)
+				},
+			}),
+		}
+		if out.Cache != nil {
+			cfg.SuspendUntil = func(ctx context.Context) (time.Time, bool) {
+				return out.suspendUntil(ctx)
+			}
+		}
 		bili = bilibili.NewClient(cfg)
 	}
 	if bili != nil {

@@ -31,7 +31,12 @@ func WireScheduler(sched *queue.Scheduler, deps Deps) error {
 	}
 	handlers := map[string]func(context.Context, queue.TaskDef) error{
 		"update_fav": func(ctx context.Context, _ queue.TaskDef) error {
-			_, err := d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueDefault, JobType: queue.JobUpdateFavList})
+			if d.skipScheduledBilibiliTask(ctx, "update_fav") {
+				return nil
+			}
+			_, err := d.enqueue(ctx, queue.EnqueueRequest{
+				Queue: queue.QueueDefault, JobType: queue.JobUpdateFavList, UniqueKey: "update_fav_list",
+			})
 			return err
 		},
 		"update_fav_videos": func(ctx context.Context, _ queue.TaskDef) error {
@@ -130,10 +135,15 @@ func (d *Deps) favoriteListSummaries(ctx context.Context) ([]struct{ ID, MediaCo
 }
 
 func (d *Deps) enqueueFavVideos(ctx context.Context, allPages bool) error {
+	if d.skipScheduledBilibiliTask(ctx, "update_fav_videos") {
+		return nil
+	}
 	favs, err := d.favoriteListSummaries(ctx)
 	if err != nil {
 		return err
 	}
+	base := d.now()
+	seq := 0
 	const pageSize = 40
 	for _, fav := range favs {
 		maxPage := int((fav.MediaCount + pageSize - 1) / pageSize)
@@ -144,9 +154,16 @@ func (d *Deps) enqueueFavVideos(ctx context.Context, allPages bool) error {
 			maxPage = 1
 		}
 		for page := 1; page <= maxPage; page++ {
+			// 批量分页任务错峰派发（旧版更新类任务 ~1 req/s 限流），避免并发打满 fav/resource/list 触发 412。
+			runAt := time.Time{}
+			if seq > 0 {
+				runAt = base.Add(time.Duration(seq) * FavVideoSyncStagger)
+			}
+			seq++
 			if _, err := d.enqueue(ctx, queue.EnqueueRequest{
 				Queue: queue.QueueDefault, JobType: queue.JobUpdateFavVideos,
-				Payload: favVideosPayload{Fav: fav.ID, Page: page},
+				RunAt: runAt, Payload: favVideosPayload{Fav: fav.ID, Page: page},
+				UniqueKey: fmt.Sprintf("update_fav_videos:%d:%d", fav.ID, page),
 			}); err != nil {
 				return err
 			}
@@ -156,22 +173,44 @@ func (d *Deps) enqueueFavVideos(ctx context.Context, allPages bool) error {
 }
 
 func (d *Deps) enqueueFixInvalidFavs(ctx context.Context) error {
+	if d.skipScheduledBilibiliTask(ctx, "fix_invalid_fav_videos") {
+		return nil
+	}
 	favs, err := d.favoriteListSummaries(ctx)
 	if err != nil {
 		return err
 	}
+	base := d.now()
+	seq := 0
+	const pageSize = 40
 	for _, fav := range favs {
-		if _, err := d.enqueue(ctx, queue.EnqueueRequest{
-			Queue: queue.QueueDefault, JobType: queue.JobFixInvalidFavVideos,
-			Payload: favVideosPayload{Fav: fav.ID, Page: 0},
-		}); err != nil {
-			return err
+		maxPage := int((fav.MediaCount + pageSize - 1) / pageSize)
+		if maxPage < 1 {
+			maxPage = 1
+		}
+		for page := 1; page <= maxPage; page++ {
+			// 与旧版 SyncMedia 一致按页派发；单 Job 拉全部页会并发打爆 fav/resource/list（04:00 412 根因）。
+			runAt := time.Time{}
+			if seq > 0 {
+				runAt = base.Add(time.Duration(seq) * FavVideoSyncStagger)
+			}
+			seq++
+			if _, err := d.enqueue(ctx, queue.EnqueueRequest{
+				Queue: queue.QueueDefault, JobType: queue.JobFixInvalidFavVideos,
+				RunAt: runAt, Payload: favVideosPayload{Fav: fav.ID, Page: page},
+				UniqueKey: fmt.Sprintf("fix_invalid_fav_videos:%d:%d", fav.ID, page),
+			}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
 }
 
 func (d *Deps) enqueueAllSubscriptions(ctx context.Context) error {
+	if d.skipScheduledBilibiliTask(ctx, "update_subscription") {
+		return nil
+	}
 	rows, err := d.DB.MainRead().QueryContext(ctx, `SELECT id FROM subscriptions ORDER BY id`)
 	if err != nil {
 		return err
@@ -186,10 +225,16 @@ func (d *Deps) enqueueAllSubscriptions(ctx context.Context) error {
 		ids = append(ids, id)
 	}
 	rows.Close()
-	for _, id := range ids {
+	base := d.now()
+	for i, id := range ids {
+		runAt := time.Time{}
+		if i > 0 {
+			runAt = base.Add(time.Duration(i) * FavVideoSyncStagger)
+		}
 		if _, err := d.enqueue(ctx, queue.EnqueueRequest{
 			Queue: queue.QueueDefault, JobType: queue.JobUpdateSubscription,
-			Payload: map[string]any{"subscription_id": id, "pull_all": false},
+			RunAt: runAt, Payload: map[string]any{"subscription_id": id, "pull_all": false},
+			UniqueKey: fmt.Sprintf("update_subscription:%d:0", id),
 		}); err != nil {
 			return err
 		}
@@ -198,6 +243,9 @@ func (d *Deps) enqueueAllSubscriptions(ctx context.Context) error {
 }
 
 func (d *Deps) enqueueAutoVideoStats(ctx context.Context, percent int, stagger time.Duration) error {
+	if d.skipScheduledBilibiliTask(ctx, "video_stats") {
+		return nil
+	}
 	if percent < 1 {
 		percent = 1
 	}
@@ -251,6 +299,9 @@ func (d *Deps) enqueueAutoVideoStats(ctx context.Context, percent int, stagger t
 }
 
 func (d *Deps) enqueueDownloadAllComments(ctx context.Context) error {
+	if d.skipScheduledBilibiliTask(ctx, "comments_download") {
+		return nil
+	}
 	if !d.settingBoolOn(ctx, storage.SettingDownloadCommentsEnabled, true) {
 		return nil
 	}
@@ -319,8 +370,9 @@ func (d *Deps) enqueueDownloadAllComments(ctx context.Context) error {
 		}
 		if _, err := d.enqueue(ctx, queue.EnqueueRequest{
 			Queue: queue.QueueCommentsBatch, JobType: queue.JobDownloadComments,
-			Payload: downloadCommentsPayload{VideoID: id, Limit: limitPtr, Sleep: 0, QueueName: queue.QueueCommentsBatch},
-			RunAt:   now.Add(time.Duration(i*interval) * time.Second),
+			Payload:   downloadCommentsPayload{VideoID: id, Limit: limitPtr, Sleep: 0, QueueName: queue.QueueCommentsBatch},
+			RunAt:     now.Add(time.Duration(i*interval) * time.Second),
+			UniqueKey: fmt.Sprintf("download_comments:batch:%d", id),
 		}); err != nil {
 			return err
 		}

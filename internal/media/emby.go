@@ -26,6 +26,7 @@ type EmbyPart struct {
 // EmbyVideo 是参与 Emby 目录树的视频（仅需已下载且未软删的视频）。
 type EmbyVideo struct {
 	ID                int64
+	BVID              string // 用于硬链接失败日志携带视频身份
 	Title             string
 	DownloadedNum     int
 	CoverInfo         *EmbyCoverInfo // 可为 nil（审计决策 13：安全跳过封面硬链）
@@ -132,12 +133,14 @@ func (b *EmbyBuilder) processMovie(summary *EmbySummary, video EmbyVideo, part E
 		return
 	}
 	targetDir := filepath.Join(b.HumanReadableDir, favName, title)
-	b.createVideoLink(summary, sourcePath, targetDir, title+".mp4")
-	b.createCoverLink(summary, video.CoverInfo, targetDir, title+".jpg")
+	attrs := []any{"video_id", video.ID, "bvid", video.BVID, "title", video.Title}
+	b.createVideoLink(summary, sourcePath, targetDir, title+".mp4", attrs...)
+	b.createCoverLink(summary, video.CoverInfo, targetDir, title+".jpg", attrs...)
 }
 
 func (b *EmbyBuilder) processTVSeries(ctx context.Context, summary *EmbySummary, video EmbyVideo, favName, title string) {
 	targetDir := filepath.Join(b.HumanReadableDir, favName, title)
+	attrs := []any{"video_id", video.ID, "bvid", video.BVID, "title", video.Title}
 	successCount := 0
 	for _, part := range video.Parts {
 		if ctx.Err() != nil {
@@ -149,12 +152,12 @@ func (b *EmbyBuilder) processTVSeries(ctx context.Context, summary *EmbySummary,
 			continue
 		}
 		episodeName := EpisodeFileName(part.Part, part.Page)
-		b.createVideoLink(summary, sourcePath, targetDir, episodeName+".mp4")
-		b.createCoverLink(summary, video.CoverInfo, targetDir, episodeName+".jpg")
+		b.createVideoLink(summary, sourcePath, targetDir, episodeName+".mp4", attrs...)
+		b.createCoverLink(summary, video.CoverInfo, targetDir, episodeName+".jpg", attrs...)
 		successCount++
 	}
 	if successCount >= 1 {
-		b.createCoverLink(summary, video.CoverInfo, targetDir, title+".jpg")
+		b.createCoverLink(summary, video.CoverInfo, targetDir, title+".jpg", attrs...)
 	}
 }
 

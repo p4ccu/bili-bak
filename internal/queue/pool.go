@@ -2,6 +2,7 @@ package queue
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -19,18 +20,20 @@ type QueueConfig struct {
 	Concurrency int
 }
 
-// DefaultQueueConfigs 返回原 Horizon supervisor 拓扑对应的并发配置：
+// DefaultQueueConfigs 返回 Worker 并发拓扑：
 //   - fast + default：10（production processes=10）
 //   - slow：2
-//   - bilibili-rate-limit：2
 //   - transcode：2（同时 2 个 ffmpeg）
 //   - comments + comments-batch：2
 //   - mail：1（已确认审计决策：启用 mail 队列 Worker）
+//
+// 旧版 Horizon `supervisor-bilibili-rate-limit` 队列已移除：该队列在旧 PHP 中也没有具体 Job，
+// 仅为 BilibiliSuspendService 的 Pause/Continue 语义存在；Go 已用共享限流器 + 412 熔断 +
+// suspend 缓存门禁实现同等且更强的风控语义（QueueBilibiliRateLimit 名称仅保留给运维元数据兼容）。
 func DefaultQueueConfigs() []QueueConfig {
 	return []QueueConfig{
 		{Name: "default", Queues: []string{QueueFast, QueueDefault}, Concurrency: 10},
 		{Name: "slow", Queues: []string{QueueSlow}, Concurrency: 2},
-		{Name: "bilibili-rate-limit", Queues: []string{QueueBilibiliRateLimit}, Concurrency: 2},
 		{Name: "transcode", Queues: []string{QueueTranscode}, Concurrency: 2},
 		{Name: "comments", Queues: []string{QueueComments, QueueCommentsBatch}, Concurrency: 2},
 		{Name: "mail", Queues: []string{QueueMail}, Concurrency: 1},
@@ -77,6 +80,9 @@ type Pool struct {
 	reclaimGrace    time.Duration
 	now             func() time.Time
 	jitter          func(max int64) int64
+
+	labelMu sync.RWMutex
+	labeler func(ctx context.Context, job *Job) []any
 
 	mu      sync.Mutex
 	started bool
@@ -142,6 +148,36 @@ func NewPool(db *storage.DBManager, reg *Registry, opts PoolOptions) (*Pool, err
 
 // Store 返回底层 go_jobs 仓库（入队/查询/状态统计）。
 func (p *Pool) Store() *JobStore { return p.store }
+
+// SetLabeler 注入任务日志附加字段解析器（如从 payload 解析 video_id/bvid/title 供队列日志携带）。
+// fn 为 nil 时关闭附加字段；解析器 panic 时安全回退为无附加字段。
+func (p *Pool) SetLabeler(fn func(ctx context.Context, job *Job) []any) {
+	if p == nil {
+		return
+	}
+	p.labelMu.Lock()
+	p.labeler = fn
+	p.labelMu.Unlock()
+}
+
+// labelAttrs 调用日志标签解析器并合并为 log args（失败/panic 时返回 nil）。
+func (p *Pool) labelAttrs(ctx context.Context, job *Job) (attrs []any) {
+	if p == nil || job == nil {
+		return nil
+	}
+	p.labelMu.RLock()
+	fn := p.labeler
+	p.labelMu.RUnlock()
+	if fn == nil {
+		return nil
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			attrs = nil
+		}
+	}()
+	return fn(ctx, job)
+}
 
 // Registry 返回任务注册表。
 func (p *Pool) Registry() *Registry { return p.registry }
@@ -400,6 +436,23 @@ func (p *Pool) execute(ctx context.Context, job *Job) {
 		return
 	}
 
+	// 风控暂停/任务延后：退回 pending、回退 attempts，不消耗重试次数。
+	var deferErr *DeferError
+	if errors.As(err, &deferErr) {
+		until := deferErr.Until
+		if until.IsZero() {
+			until = p.now().Add(time.Minute)
+		}
+		until = roundJobRunAt(until)
+		args := []any{"job_id", job.ID, "job_type", job.Type, "until", storage.FormatJobTime(until), "reason", deferErr.Reason}
+		args = append(args, p.labelAttrs(ctx, job)...)
+		p.logWarn("queue: 任务延后（风控暂停）", args...)
+		p.persist(ctx, func(pctx context.Context) error {
+			return p.store.Defer(pctx, job.ID, until, deferErr.Reason)
+		})
+		return
+	}
+
 	maxAttempts := job.MaxAttempts
 	if maxAttempts < 1 {
 		maxAttempts = spec.MaxAttempts
@@ -415,17 +468,19 @@ func (p *Pool) execute(ctx context.Context, job *Job) {
 	if attempt < maxAttempts {
 		delay := BackoffDelayJitter(spec, attempt, p.jitter)
 		nextRun := roundJobRunAt(p.now().Add(delay))
-		p.logWarn("queue: 任务失败，稍后重试",
-			"job_id", job.ID, "job_type", job.Type, "attempt", attempt, "max_attempts", maxAttempts,
-			"delay", delay.String(), "error", err.Error())
+		args := []any{"job_id", job.ID, "job_type", job.Type, "attempt", attempt, "max_attempts", maxAttempts,
+			"delay", delay.String(), "error", err.Error()}
+		args = append(args, p.labelAttrs(ctx, job)...)
+		p.logWarn("queue: 任务失败，稍后重试", args...)
 		p.persist(ctx, func(pctx context.Context) error {
 			return p.store.RetryLater(pctx, job.ID, err.Error(), nextRun)
 		})
 		return
 	}
 
-	p.logError("queue: 任务最终失败",
-		"job_id", job.ID, "job_type", job.Type, "attempts", attempt, "error", err.Error())
+	args := []any{"job_id", job.ID, "job_type", job.Type, "attempts", attempt, "error", err.Error()}
+	args = append(args, p.labelAttrs(ctx, job)...)
+	p.logError("queue: 任务最终失败", args...)
 	p.persist(ctx, func(pctx context.Context) error {
 		return p.store.FailFinal(pctx, job.ID, err.Error())
 	})

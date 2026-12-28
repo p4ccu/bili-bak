@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -332,6 +333,10 @@ func (d *Deps) handleFixInvalidFavVideos(ctx context.Context, job *queue.Job) er
 	}
 	favID := payloadInt64(params, "fav", "fav_id", "favorite_list_id")
 	page := int(payloadInt64(params, "page", "fav_page"))
+	if page <= 0 {
+		// 限制为单页；旧版 SyncMedia 按页派发 Job，单 Job 拉全部页会并发打爆 fav/resource/list。
+		page = 1
+	}
 	st := newJobStore(d.DB)
 	now := st.nowLocalAt(d.now())
 	process := func(id int64) error {
@@ -647,10 +652,16 @@ func (d *Deps) enqueuePullVideoInfo(ctx context.Context, bvid string, videoID in
 		return
 	}
 	if strings.TrimSpace(bvid) != "" {
-		_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueDefault, JobType: queue.JobPullVideoInfo, Payload: pullVideoInfoPayload{BVID: bvid}})
+		_, _ = d.enqueue(ctx, queue.EnqueueRequest{
+			Queue: queue.QueueDefault, JobType: queue.JobPullVideoInfo,
+			Payload: pullVideoInfoPayload{BVID: bvid}, UniqueKey: "pull_video_info:bvid:" + bvid,
+		})
 		return
 	}
-	_, _ = d.enqueue(ctx, queue.EnqueueRequest{Queue: queue.QueueDefault, JobType: queue.JobPullVideoInfo, Payload: pullVideoInfoPayload{VideoID: videoID}})
+	_, _ = d.enqueue(ctx, queue.EnqueueRequest{
+		Queue: queue.QueueDefault, JobType: queue.JobPullVideoInfo,
+		Payload: pullVideoInfoPayload{VideoID: videoID}, UniqueKey: "pull_video_info:video:" + strconv.FormatInt(videoID, 10),
+	})
 }
 
 func (d *Deps) syncUpSubscription(ctx context.Context, st *jobStore, sub *subscriptionState, pullAll bool, now string) error {
@@ -845,6 +856,10 @@ func (d *Deps) syncSeasonsOrSeriesSubscription(ctx context.Context, st *jobStore
 	}
 	if sub.Type == "series" {
 		meta, err := d.Bilibili.GetSeriesMeta(ctx, listID)
+		if err != nil && bilibili.IsAPIErrorCode(err, -404) {
+			d.logWarn("jobs: 系列订阅不存在或为空，跳过", "subscription_id", sub.ID, "name", sub.Name, "mid", mid, "series_id", listID, "error", err)
+			return nil
+		}
 		if err == nil && meta != nil {
 			name := meta.Name
 			if name == "" {
@@ -861,6 +876,15 @@ func (d *Deps) syncSeasonsOrSeriesSubscription(ctx context.Context, st *jobStore
 		if sub.Type == "seasons" {
 			resp, err := d.Bilibili.GetSeasonsList(ctx, mid, listID, page)
 			if err != nil {
+				if bilibili.IsAPIErrorCode(err, -404) {
+					if page == 1 {
+						d.logWarn("jobs: 合集订阅不存在或为空，跳过", "subscription_id", sub.ID, "name", sub.Name, "mid", mid, "season_id", listID, "error", err)
+					}
+					break
+				}
+				if bilibili.IsCookieExpired(err) {
+					d.triggerCookieExpired(ctx)
+				}
 				return err
 			}
 			if resp == nil || len(resp.Archives) == 0 {
@@ -875,6 +899,15 @@ func (d *Deps) syncSeasonsOrSeriesSubscription(ctx context.Context, st *jobStore
 		} else {
 			resp, err := d.Bilibili.GetSeriesList(ctx, mid, listID, page)
 			if err != nil {
+				if bilibili.IsAPIErrorCode(err, -404) {
+					if page == 1 {
+						d.logWarn("jobs: 系列订阅不存在或为空，跳过", "subscription_id", sub.ID, "name", sub.Name, "mid", mid, "series_id", listID, "error", err)
+					}
+					break
+				}
+				if bilibili.IsCookieExpired(err) {
+					d.triggerCookieExpired(ctx)
+				}
 				return err
 			}
 			if resp == nil || len(resp.Archives) == 0 {

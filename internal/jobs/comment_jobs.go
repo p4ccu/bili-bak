@@ -52,13 +52,14 @@ func adaptiveCommentLimit(view, reply int64) int {
 }
 
 func (d *Deps) handleDownloadComments(ctx context.Context, job *queue.Job) error {
-	if !d.settingBoolOn(ctx, storage.SettingDownloadCommentsEnabled, true) {
-		d.logInfo("jobs: 评论下载功能未开启，跳过")
-		return nil
-	}
 	params, err := decodePayloadMap(job)
 	if err != nil {
 		return err
+	}
+	videoID := payloadInt64(params, "video_id")
+	if !d.settingBoolOn(ctx, storage.SettingDownloadCommentsEnabled, true) {
+		d.logInfo("jobs: 评论下载功能未开启，跳过", d.videoLogArgs(ctx, videoID)...)
+		return nil
 	}
 	sleepSeconds := int64(3)
 	if raw, exists := params["sleep"]; exists && raw != nil {
@@ -71,7 +72,6 @@ func (d *Deps) handleDownloadComments(ctx context.Context, job *queue.Job) error
 			return err
 		}
 	}
-	videoID := payloadInt64(params, "video_id")
 	st := newJobStore(d.DB)
 	video, exists, err := st.getVideoState(ctx, videoID)
 	if err != nil {
@@ -80,13 +80,14 @@ func (d *Deps) handleDownloadComments(ctx context.Context, job *queue.Job) error
 	if !exists || !video.DeletedAt.Null {
 		return nil
 	}
+	attrs := videoLogArgsForState(video)
 	if d.Bilibili == nil {
 		return errors.New("jobs: Bilibili 客户端未初始化")
 	}
 	info, err := d.Bilibili.GetVideoInfo(ctx, video.Bvid)
 	if err != nil {
 		if bilibili.IsVideoStatusError(err) || bilibili.IsAPIErrorCode(err, -404) || bilibili.IsAPIErrorCode(err, -403) || bilibili.IsAPIErrorCode(err, 62002) || bilibili.IsAPIErrorCode(err, 62004) || bilibili.IsAPIErrorCode(err, 62012) {
-			d.logWarn("jobs: 视频状态异常，跳过评论下载", "video_id", videoID, "error", err)
+			d.logWarn("jobs: 视频状态异常，跳过评论下载", appendLogAttrs(attrs, "error", err)...)
 			return nil
 		}
 		if bilibili.IsCookieExpired(err) {
@@ -95,7 +96,7 @@ func (d *Deps) handleDownloadComments(ctx context.Context, job *queue.Job) error
 		return err
 	}
 	if info == nil || info.Aid == 0 {
-		d.logWarn("jobs: 视频信息为空，跳过评论下载", "video_id", videoID)
+		d.logWarn("jobs: 视频信息为空，跳过评论下载", attrs...)
 		return nil
 	}
 	target := adaptiveCommentLimit(infoStatView(info), infoStatReply(info))
@@ -112,10 +113,10 @@ func (d *Deps) handleDownloadComments(ctx context.Context, job *queue.Job) error
 		return err
 	}
 	if len(comments) == 0 {
-		d.logInfo("jobs: 未获取到评论", "video_id", videoID, "oid", info.Aid)
+		d.logInfo("jobs: 未获取到评论", appendLogAttrs(attrs, "oid", info.Aid)...)
 		return nil
 	}
-	if err := d.writeComments(ctx, videoID, comments); err != nil {
+	if err := d.writeComments(ctx, videoID, comments, attrs...); err != nil {
 		return err
 	}
 	return nil
@@ -166,7 +167,7 @@ func (d *Deps) fetchImageBytes(ctx context.Context, rawURL string) ([]byte, stri
 	return data, resp.Header.Get("Content-Type"), nil
 }
 
-func (d *Deps) saveCommentImage(ctx context.Context, folder, originalURL string) (*commentAsset, error) {
+func (d *Deps) saveCommentImage(ctx context.Context, folder, originalURL string, logAttrs ...any) (*commentAsset, error) {
 	targetURL, preferWebP := media.EmoteTargetURL(originalURL)
 	tryURL := originalURL
 	if preferWebP && targetURL != "" {
@@ -185,7 +186,9 @@ func (d *Deps) saveCommentImage(ctx context.Context, folder, originalURL string)
 	if err := os.MkdirAll(filepath.Dir(rawAbs), 0o755); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(rawAbs, data, 0o644); err != nil {
+	// 原子替换写入：旧版容器遗留的 root 属主只读头像/配图在降权后可写目录中可被 rename 覆盖，
+	// 避免 open ... permission denied 导致头像/配图全部回退远链（原 os.WriteFile 直接覆盖失败）。
+	if err := media.WriteFileAtomic(rawAbs, data, 0o644); err != nil {
 		return nil, err
 	}
 	if d.Cache != nil {
@@ -193,7 +196,7 @@ func (d *Deps) saveCommentImage(ctx context.Context, folder, originalURL string)
 	}
 	finalAbs := rawAbs
 	if d.ImageOptimizer != nil {
-		if optimized := d.ImageOptimizer.Optimize(ctx, rawAbs); optimized != "" {
+		if optimized := d.ImageOptimizer.Optimize(ctx, rawAbs, logAttrs...); optimized != "" {
 			finalAbs = optimized
 		}
 	}
@@ -210,15 +213,15 @@ func (d *Deps) saveCommentImage(ctx context.Context, folder, originalURL string)
 	}, nil
 }
 
-func (d *Deps) processCommentPictures(ctx context.Context, urls []string) []media.DualImagePaths {
+func (d *Deps) processCommentPictures(ctx context.Context, urls []string, logAttrs ...any) []media.DualImagePaths {
 	out := make([]media.DualImagePaths, 0, len(urls))
 	for _, rawURL := range urls {
 		if strings.TrimSpace(rawURL) == "" {
 			continue
 		}
-		asset, err := d.saveCommentImage(ctx, media.CommentsDirName, rawURL)
+		asset, err := d.saveCommentImage(ctx, media.CommentsDirName, rawURL, logAttrs...)
 		if err != nil {
-			d.logWarn("jobs: 评论配图下载失败，丢弃该项", "url", rawURL, "error", err)
+			d.logWarn("jobs: 评论配图下载失败，丢弃该项", appendLogAttrs(logAttrs, "url", rawURL, "error", err)...)
 			continue
 		}
 		out = append(out, media.DualImagePaths{WebP: asset.WebPURL, Raw: asset.RawURL})
@@ -226,13 +229,13 @@ func (d *Deps) processCommentPictures(ctx context.Context, urls []string) []medi
 	return out
 }
 
-func (d *Deps) processCommentAvatar(ctx context.Context, rawURL string) string {
+func (d *Deps) processCommentAvatar(ctx context.Context, rawURL string, logAttrs ...any) string {
 	if strings.TrimSpace(rawURL) == "" {
 		return ""
 	}
-	asset, err := d.saveCommentImage(ctx, media.AvatarsDirName, rawURL)
+	asset, err := d.saveCommentImage(ctx, media.AvatarsDirName, rawURL, logAttrs...)
 	if err != nil {
-		d.logWarn("jobs: 评论头像下载失败，保留远链", "error", err)
+		d.logWarn("jobs: 评论头像下载失败，保留远链", appendLogAttrs(logAttrs, "error", err)...)
 		return rawURL
 	}
 	return asset.WebPURL
@@ -244,7 +247,7 @@ type emoteInsert struct {
 	Text     string
 }
 
-func (d *Deps) processCommentEmotes(ctx context.Context, raw map[string]string) (any, []emoteInsert) {
+func (d *Deps) processCommentEmotes(ctx context.Context, raw map[string]string, logAttrs ...any) (any, []emoteInsert) {
 	if len(raw) == 0 {
 		return []any{}, nil
 	}
@@ -276,9 +279,9 @@ func (d *Deps) processCommentEmotes(ctx context.Context, raw map[string]string) 
 				continue
 			}
 		}
-		asset, err := d.saveCommentImage(ctx, media.EmotesDirName, rawURL)
+		asset, err := d.saveCommentImage(ctx, media.EmotesDirName, rawURL, logAttrs...)
 		if err != nil {
-			d.logWarn("jobs: 表情下载失败，保留原 URL", "text", text, "error", err)
+			d.logWarn("jobs: 表情下载失败，保留原 URL", appendLogAttrs(logAttrs, "text", text, "error", err)...)
 			result[text] = rawURL
 			allLocalized = false
 			continue
@@ -303,7 +306,10 @@ func md5Hex(s string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func (d *Deps) writeComments(ctx context.Context, videoID int64, comments []bilibili.Comment) error {
+func (d *Deps) writeComments(ctx context.Context, videoID int64, comments []bilibili.Comment, logAttrs ...any) error {
+	if len(logAttrs) == 0 {
+		logAttrs = d.videoLogArgs(ctx, videoID)
+	}
 	commentWrite, err := d.DB.CommentWriteDB()
 	if err != nil {
 		return err
@@ -331,12 +337,12 @@ func (d *Deps) writeComments(ctx context.Context, videoID int64, comments []bili
 	})
 	emoteInserts := make([]emoteInsert, 0)
 	for _, c := range comments {
-		pictures := d.processCommentPictures(ctx, c.Pictures)
+		pictures := d.processCommentPictures(ctx, c.Pictures, logAttrs...)
 		picsJSON, _ := json.Marshal(pictures)
-		emotesVal, ins := d.processCommentEmotes(ctx, c.Emotes)
+		emotesVal, ins := d.processCommentEmotes(ctx, c.Emotes, logAttrs...)
 		emoteInserts = append(emoteInserts, ins...)
 		emotesJSON, _ := json.Marshal(emotesVal)
-		avatar := d.processCommentAvatar(ctx, c.Avatar)
+		avatar := d.processCommentAvatar(ctx, c.Avatar, logAttrs...)
 		mid := c.Mid
 		uname := c.Uname
 		avatarVal := avatar
@@ -431,6 +437,7 @@ func (d *Deps) handleDownloadDanmaku(ctx context.Context, job *queue.Job) error 
 	if !exists || !video.DeletedAt.Null {
 		return nil
 	}
+	danmakuLogAttrs := videoLogArgsForState(video)
 	engine, err := d.loadFilterEngine(ctx)
 	if err != nil {
 		return err
@@ -445,7 +452,7 @@ func (d *Deps) handleDownloadDanmaku(ctx context.Context, job *queue.Job) error 
 	}
 	if engine.ShouldExcludeByFavTime(rawUnix(video.FavTime), rawUnix(video.Pubtime), d.now()) ||
 		engine.ShouldExcludeByVideo(favIDs, subIDs) {
-		d.logInfo("jobs: 弹幕下载过滤命中，跳过", "video_part_id", part.ID)
+		d.logInfo("jobs: 弹幕下载过滤命中，跳过", appendLogAttrs(danmakuLogAttrs, "video_part_id", part.ID)...)
 		return nil
 	}
 	if d.Locks != nil {
@@ -454,7 +461,7 @@ func (d *Deps) handleDownloadDanmaku(ctx context.Context, job *queue.Job) error 
 			return err
 		}
 		if !ok {
-			d.logInfo("jobs: 弹幕下载锁已被占用，跳过", "cid", part.Cid)
+			d.logInfo("jobs: 弹幕下载锁已被占用，跳过", appendLogAttrs(danmakuLogAttrs, "cid", part.Cid)...)
 			return nil
 		}
 		defer func() { _, _ = lock.Release(context.WithoutCancel(ctx)) }()
@@ -479,7 +486,7 @@ func (d *Deps) handleDownloadDanmaku(ctx context.Context, job *queue.Job) error 
 		BasePath: d.danmakuPath, PublicRoot: d.publicRoot,
 		Index:  &media.SQLDanmakuIndex{DB: d.DB.MainWrite(), Now: d.now},
 		Legacy: &media.SQLLegacyDanmaku{DB: d.DB.MainWrite()},
-		Logger: d.Logger, Now: d.now,
+		Logger: d.loggerWithAttrs(danmakuLogAttrs...), Now: d.now,
 	})
 	videoID := video.ID
 	saved, err := store.Save(ctx, part.Cid, &videoID, items)
@@ -489,7 +496,7 @@ func (d *Deps) handleDownloadDanmaku(ctx context.Context, job *queue.Job) error 
 	now := st.nowLocalAt(d.now())
 	_, _ = d.DB.MainWrite().ExecContext(ctx,
 		`UPDATE video_parts SET danmaku_downloaded_at = ?, updated_at = ? WHERE id = ?`, now, now, part.ID)
-	d.logInfo("jobs: 弹幕归档完成", "cid", part.Cid, "count", saved)
+	d.logInfo("jobs: 弹幕归档完成", appendLogAttrs(danmakuLogAttrs, "cid", part.Cid, "count", saved)...)
 	return nil
 }
 

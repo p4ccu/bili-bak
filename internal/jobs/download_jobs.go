@@ -191,8 +191,9 @@ func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
 	}
 	multiSetting, _, _ := d.settingString(ctx, storage.SettingMultiPartitionDownloadEnabled)
 	input.MultiPartitionSetting = multiSetting
+	attrs := videoLogArgsForState(video)
 	if decision := engine.CheckExecution(input); decision.Excluded {
-		d.logInfo("jobs: 下载执行期过滤命中，跳过", "video_part_id", part.ID, "reason", decision.Reason)
+		d.logInfo("jobs: 下载执行期过滤命中，跳过", appendLogAttrs(attrs, "video_part_id", part.ID, "reason", decision.Reason)...)
 		if d.DownloadQueue != nil && dqID > 0 {
 			_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
 		}
@@ -227,17 +228,21 @@ func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
 	if d.YTDLP == nil {
 		return errors.New("jobs: YTDLP 下载器未初始化")
 	}
-	_, dlErr := d.YTDLP.DownloadVideo(ctx, url, abs, int(part.Page), cookiesContent)
+	_, dlErr := d.YTDLP.Download(ctx, media.DownloadRequest{
+		Kind: media.DownloadKindVideo, URL: url, SavePath: abs, Page: int(part.Page),
+		CookiesContent: cookiesContent, TrackKey: part.ID, LogAttrs: attrs,
+	})
 	if dlErr != nil {
 		var de *media.DownloadError
-		if errors.As(dlErr, &de) && de.Suspended {
-			if d.Bilibili != nil {
-				d.Bilibili.Breaker().Trip("yt-dlp 412", "yt-dlp")
+		suspended := errors.As(dlErr, &de) && de.Suspended
+		if suspended || bilibili.IsRiskControl(dlErr) || bilibili.IsCircuitOpen(dlErr) {
+			reason := "下载触发风控"
+			if suspended {
+				reason = "yt-dlp 412"
 			}
+			return d.deferDownloadOnRisk(ctx, dqID, dlErr, reason, "download_video", attrs...)
 		}
-		if (bilibili.IsRiskControl(dlErr) || bilibili.IsCircuitOpen(dlErr)) && d.Bilibili != nil {
-			d.Bilibili.Breaker().Trip("下载触发风控", "download_video")
-		}
+		d.logWarn("jobs: 视频下载失败", appendLogAttrs(attrs, "video_part_id", part.ID, "error", dlErr)...)
 		d.markDownloadQueueRetryOrFailed(ctx, dqID, dlErr.Error())
 		return nil
 	}
@@ -246,7 +251,7 @@ func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
 		existingSize = fi.Size()
 		input.SizeKnown, input.SizeBytes = true, fi.Size()
 		if decision := engine.CheckExecution(input); decision.Excluded && decision.Reason == media.FilterReasonSize {
-			d.logInfo("jobs: 下载文件大小命中 size_exclude，清理并跳过", "video_part_id", part.ID, "size", fi.Size())
+			d.logInfo("jobs: 下载文件大小命中 size_exclude，清理并跳过", appendLogAttrs(attrs, "video_part_id", part.ID, "size", fi.Size())...)
 			_ = os.Remove(abs)
 			_ = os.Remove(abs + media.HashFileSuffix)
 			if d.DownloadQueue != nil && dqID > 0 {
@@ -303,6 +308,7 @@ func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
 		d.markDownloadQueueFailed(ctx, dqID, "video deleted")
 		return nil
 	}
+	audioAttrs := videoLogArgsForState(video)
 	audio, ok, err := st.getAudioPartByVideoID(ctx, videoID)
 	if err != nil {
 		return err
@@ -328,7 +334,7 @@ func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
 		return err
 	}
 	if decision := engine.CheckExecution(input); decision.Excluded {
-		d.logInfo("jobs: 音频下载执行期过滤命中，跳过", "video_id", videoID, "reason", decision.Reason)
+		d.logInfo("jobs: 音频下载执行期过滤命中，跳过", appendLogAttrs(audioAttrs, "reason", decision.Reason)...)
 		if d.DownloadQueue != nil && dqID > 0 {
 			_, _ = d.DownloadQueue.MarkDone(ctx, dqID)
 		}
@@ -354,12 +360,18 @@ func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
 	if d.YTDLP == nil {
 		return errors.New("jobs: YTDLP 下载器未初始化")
 	}
-	_, dlErr := d.YTDLP.DownloadAudio(ctx, media.BuildAudioURL(audio.Sid), abs, cookiesContent)
+	_, dlErr := d.YTDLP.DownloadAudio(ctx, media.BuildAudioURL(audio.Sid), abs, cookiesContent, audioAttrs...)
 	if dlErr != nil {
 		var de *media.DownloadError
-		if errors.As(dlErr, &de) && de.Suspended && d.Bilibili != nil {
-			d.Bilibili.Breaker().Trip("yt-dlp 412", "yt-dlp")
+		suspended := errors.As(dlErr, &de) && de.Suspended
+		if suspended || bilibili.IsRiskControl(dlErr) || bilibili.IsCircuitOpen(dlErr) {
+			reason := "下载触发风控"
+			if suspended {
+				reason = "yt-dlp 412"
+			}
+			return d.deferDownloadOnRisk(ctx, dqID, dlErr, reason, "download_audio", audioAttrs...)
 		}
+		d.logWarn("jobs: 音频下载失败", appendLogAttrs(audioAttrs, "error", dlErr)...)
 		d.markDownloadQueueRetryOrFailed(ctx, dqID, dlErr.Error())
 		return nil
 	}
@@ -395,13 +407,31 @@ func (d *Deps) recomputeVideoDownloadedNums(ctx context.Context, st *jobStore, v
 		videoCount, audioCount, now, videoID)
 }
 
+// deferDownloadOnRisk 处理 yt-dlp / 上游 412 风控：
+//   - 触发共享熔断器（持久化 suspend 缓存并安排恢复任务）；
+//   - download_queue 行归还为 pending（不计失败次数，避免耗尽 retry_count 变 failed）；
+//   - 当前任务干净退出（对应旧版 BaseScheduledRateLimitedJob「有 DB 槽位的下载 Job 归还槽位后退出，
+//     不消耗 attempts」）；风控结束后由恢复任务触发 ProcessDownloadQueue 重新派发。
+func (d *Deps) deferDownloadOnRisk(ctx context.Context, dqID int64, err error, tripReason, tripSource string, logAttrs ...any) error {
+	if d.Bilibili != nil && d.Bilibili.Breaker() != nil && tripReason != "" {
+		d.Bilibili.Breaker().Trip(tripReason, tripSource)
+	}
+	if dqID > 0 && d.DownloadQueue != nil {
+		_, _ = d.DownloadQueue.MarkPending(ctx, dqID)
+	}
+	if err != nil {
+		d.logWarn("jobs: 命中 412 风控，下载槽位已归还 pending，等待风控结束后重试", appendLogAttrs(logAttrs, "error", err)...)
+	}
+	return nil
+}
+
 func writeSHA256Sidecar(path string) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
 	sum := sha256.Sum256(data)
-	return os.WriteFile(path+media.HashFileSuffix, []byte(hex.EncodeToString(sum[:])), 0o644)
+	return media.WriteFileAtomic(path+media.HashFileSuffix, []byte(hex.EncodeToString(sum[:])), 0o644)
 }
 
 func (d *Deps) handleScanVideoLocalFile(ctx context.Context, job *queue.Job) error {
@@ -426,6 +456,7 @@ func (d *Deps) handleScanVideoLocalFile(ctx context.Context, job *queue.Job) err
 	if !exists || !video.DeletedAt.Null {
 		return nil
 	}
+	scanAttrs := videoLogArgsForState(video)
 	engine, err := d.loadFilterEngine(ctx)
 	if err != nil {
 		return err
@@ -460,7 +491,7 @@ func (d *Deps) handleScanVideoLocalFile(ctx context.Context, job *queue.Job) err
 		return nil
 	}
 	if decision := engine.CheckPreEnqueue(input); decision.Excluded {
-		d.logInfo("jobs: 下载入队前过滤命中，跳过", "video_part_id", part.ID, "reason", decision.Reason)
+		d.logInfo("jobs: 下载入队前过滤命中，跳过", appendLogAttrs(scanAttrs, "video_part_id", part.ID, "reason", decision.Reason)...)
 		return nil
 	}
 	if !tryDownload {
@@ -477,7 +508,7 @@ func (d *Deps) handleScanVideoLocalFile(ctx context.Context, job *queue.Job) err
 		return nil
 	}
 	if !d.settingBoolOn(ctx, storage.SettingVideoDownloadEnabled, true) {
-		d.logInfo("jobs: 视频下载功能未开启，跳过入队", "video_id", video.ID)
+		d.logInfo("jobs: 视频下载功能未开启，跳过入队", scanAttrs...)
 		return nil
 	}
 	if d.DownloadQueue == nil {
@@ -520,6 +551,7 @@ func (d *Deps) handleTranscodeVideo(ctx context.Context, job *queue.Job) error {
 	if !exists || !video.DeletedAt.Null {
 		return nil
 	}
+	transcodeAttrs := videoLogArgsForState(video)
 	if !d.settingBoolOn(ctx, storage.SettingTranscodeVideoEnabled, false) {
 		return nil
 	}
@@ -557,7 +589,22 @@ func (d *Deps) handleTranscodeVideo(ctx context.Context, job *queue.Job) error {
 	if d.Transcoder == nil {
 		return errors.New("jobs: Transcoder 未初始化")
 	}
-	res := d.Transcoder.TranscodeMobile(ctx, source, mode, cfg)
+	res := d.Transcoder.TranscodeMobile(ctx, source, mode, cfg, transcodeAttrs...)
+	// 硬件转码（auto 探测到 qsv/nvenc）失败时回退 CPU 重试一次，避免个别源编码导致移动端副本缺失。
+	if res.Status == media.TranscodeStatusFailed && mode != media.TranscodeModeCPU {
+		errMsg := ""
+		if res.Err != nil {
+			errMsg = res.Err.Error()
+		} else {
+			errMsg = strings.TrimSpace(res.Output)
+		}
+		d.logWarn("jobs: 硬件转码失败，回退 CPU 重试",
+			appendLogAttrs(transcodeAttrs, "mode", mode, "fallback", media.TranscodeModeCPU, "error", errMsg)...)
+		if res.TargetPath != "" {
+			_ = os.Remove(res.TargetPath)
+		}
+		res = d.Transcoder.TranscodeMobile(ctx, source, media.TranscodeModeCPU, cfg, transcodeAttrs...)
+	}
 	if res.Status == media.TranscodeStatusOK || res.Status == media.TranscodeStatusSkippedTargetExists {
 		if res.TargetRelativePath != "" {
 			now := st.nowLocalAt(d.now())

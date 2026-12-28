@@ -309,7 +309,11 @@ func (h *CommentDanmakuHandler) RefreshDanmaku(w http.ResponseWriter, r *http.Re
 	}
 	outcome, queued, err := svc.QueueDanmakuRefresh(r.Context(), strconv.Itoa(id))
 	if err != nil {
-		h.logError(deps, "弹幕刷新任务投递失败", "video_id", id, "error", err)
+		attrs := videoLogAttrsByIDParam(r.Context(), deps.DB, strconv.Itoa(id))
+		if attrs == nil {
+			attrs = []any{"video_id", id}
+		}
+		h.logError(deps, "弹幕刷新任务投递失败", appendVideoLogAttrs(attrs, "error", err)...)
 		writeServerError(w)
 		return
 	}
@@ -348,7 +352,8 @@ func (h *CommentDanmakuHandler) UpdateDanmaku(w http.ResponseWriter, r *http.Req
 	}
 	found, err := svc.QueueDanmakuUpdate(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		h.logError(deps, "弹幕更新任务投递失败", "error", err)
+		attrs := videoLogAttrsByIDParam(r.Context(), deps.DB, chi.URLParam(r, "id"))
+		h.logError(deps, "弹幕更新任务投递失败", appendVideoLogAttrs(attrs, "error", err)...)
 		_ = WriteJSON(w, http.StatusOK, codeMessageResponse{
 			Code:    500,
 			Message: "任务投递失败: " + err.Error(),
@@ -372,7 +377,8 @@ func (h *CommentDanmakuHandler) UpdateComments(w http.ResponseWriter, r *http.Re
 	}
 	found, err := svc.QueueCommentsUpdate(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		h.logError(deps, "评论更新任务投递失败", "error", err)
+		attrs := videoLogAttrsByIDParam(r.Context(), deps.DB, chi.URLParam(r, "id"))
+		h.logError(deps, "评论更新任务投递失败", appendVideoLogAttrs(attrs, "error", err)...)
 		_ = WriteJSON(w, http.StatusOK, codeMessageResponse{
 			Code:    500,
 			Message: "任务投递失败: " + err.Error(),
@@ -395,7 +401,8 @@ func (h *CommentDanmakuHandler) UpdateStats(w http.ResponseWriter, r *http.Reque
 	}
 	found, err := svc.QueueVideoStatsUpdate(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
-		h.logError(deps, "数据更新任务投递失败", "error", err)
+		attrs := videoLogAttrsByIDParam(r.Context(), deps.DB, chi.URLParam(r, "id"))
+		h.logError(deps, "数据更新任务投递失败", appendVideoLogAttrs(attrs, "error", err)...)
 		_ = WriteJSON(w, http.StatusOK, codeMessageResponse{
 			Code:    500,
 			Message: "任务投递失败: " + err.Error(),

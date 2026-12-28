@@ -47,6 +47,9 @@ func RegisterAll(pool *queue.Pool, deps Deps) error {
 	for jobType, fn := range opsHandlers(d) {
 		reg.Register(jobType, fn)
 	}
+	if pool != nil {
+		pool.SetLabeler(d.jobLogLabeler)
+	}
 	if d.Scheduler != nil {
 		if err := WireScheduler(d.Scheduler, *d); err != nil {
 			return err
@@ -56,18 +59,19 @@ func RegisterAll(pool *queue.Pool, deps Deps) error {
 }
 
 func coreHandlers(d *Deps) map[string]queue.HandlerFunc {
+	gate := d.gateBilibili
 	return map[string]queue.HandlerFunc{
-		queue.JobDownloadVideo:               d.handleDownloadVideo,
-		queue.JobDownloadAudio:               d.handleDownloadAudio,
-		queue.JobDownloadComments:            d.handleDownloadComments,
-		queue.JobDownloadDanmaku:             d.handleDownloadDanmaku,
-		queue.JobDownloadVideoTags:           d.handleDownloadVideoTags,
-		queue.JobPullVideoInfo:               d.handlePullVideoInfo,
+		queue.JobDownloadVideo:               gate(d.handleDownloadVideo),
+		queue.JobDownloadAudio:               gate(d.handleDownloadAudio),
+		queue.JobDownloadComments:            gate(d.handleDownloadComments),
+		queue.JobDownloadDanmaku:             gate(d.handleDownloadDanmaku),
+		queue.JobDownloadVideoTags:           gate(d.handleDownloadVideoTags),
+		queue.JobPullVideoInfo:               gate(d.handlePullVideoInfo),
 		queue.JobTranscodeVideo:              d.handleTranscodeVideo,
-		queue.JobUpdateFavList:               d.handleUpdateFavList,
-		queue.JobUpdateFavVideos:             d.handleUpdateFavVideos,
-		queue.JobUpdateSubscription:          d.handleUpdateSubscription,
-		queue.JobFixInvalidFavVideos:         d.handleFixInvalidFavVideos,
+		queue.JobUpdateFavList:               gate(d.handleUpdateFavList),
+		queue.JobUpdateFavVideos:             gate(d.handleUpdateFavVideos),
+		queue.JobUpdateSubscription:          gate(d.handleUpdateSubscription),
+		queue.JobFixInvalidFavVideos:         gate(d.handleFixInvalidFavVideos),
 		queue.JobDownloadCoverImage:          d.handleDownloadCoverImage,
 		queue.JobRebuildVideosCache:          d.handleRebuildVideosCache,
 		queue.JobOptimizeImages:              d.handleOptimizeImages,

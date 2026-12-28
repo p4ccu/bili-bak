@@ -45,7 +45,6 @@ func TestDefaultQueueConfigsMatchHorizonTopology(t *testing.T) {
 	}{
 		{"default", []string{"fast", "default"}, 10},
 		{"slow", []string{"slow"}, 2},
-		{"bilibili-rate-limit", []string{"bilibili-rate-limit"}, 2},
 		{"transcode", []string{"transcode"}, 2},
 		{"comments", []string{"comments", "comments-batch"}, 2},
 		{"mail", []string{"mail"}, 1},

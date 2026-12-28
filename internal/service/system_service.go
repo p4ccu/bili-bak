@@ -160,11 +160,26 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 		cookieChecker = bili
 	}
 	if cookieChecker == nil && settings != nil {
-		cookieChecker = bilibili.NewClient(bilibili.Config{
+		checkerCfg := bilibili.Config{
 			CookieProvider: bilibili.NewSettingsCookieProvider(settings),
 			HTTPClient:     client,
 			Timezone:       cfg.AppTimezone,
-		})
+		}
+		if deps.DB != nil {
+			cache := queue.NewCacheStore(deps.DB)
+			checkerCfg.SuspendUntil = func(ctx context.Context) (time.Time, bool) {
+				raw, ok, err := cache.Get(ctx, queue.CacheKeyBilibiliSuspend)
+				if err != nil || !ok {
+					return time.Time{}, false
+				}
+				ts, parseErr := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+				if parseErr != nil {
+					return time.Time{}, false
+				}
+				return time.Unix(ts, 0), true
+			}
+		}
+		cookieChecker = bilibili.NewClient(checkerCfg)
 	}
 	telegramTester := deps.TelegramTester
 	if telegramTester == nil && settings != nil {

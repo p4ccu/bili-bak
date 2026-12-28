@@ -90,6 +90,10 @@ type Config struct {
 	// ResetCookieExpiredNotification 清除去重标记）。
 	OnCookieExpired func(ctx context.Context)
 
+	// SuspendUntil 返回持久化的 B 站风控暂停截止时间（go_cache `bilibili:suspend`）。
+	// 非 nil 且返回有效未来时间时，所有出站请求在发送前被拦截（进程重启后仍沿用旧版 2h 暂停语义）。
+	SuspendUntil func(ctx context.Context) (time.Time, bool)
+
 	// 测试/运维注入点。
 	Now          func() time.Time
 	Sleep        func(ctx context.Context, d time.Duration) error

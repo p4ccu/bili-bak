@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -128,6 +129,27 @@ func (d Deps) normalize() Deps {
 			Timezone:       out.Config.AppTimezone,
 			Logger:         out.Logger.Slog(),
 			IgnoreCookies:  envTruthy("BILIBILI_IGNORE_COOKIES"),
+			BreakerCfg: &bilibili.BreakerConfig{
+				OnTrip: jobs.NewRiskControlHook(jobs.RiskControlHookOptions{
+					DB: out.DB, Cache: out.Cache, Now: out.Now, Logger: out.Logger,
+					Enqueue: func(ctx context.Context, req queue.EnqueueRequest) (queue.EnqueueResult, error) {
+						return out.enqueue(ctx, req)
+					},
+				}),
+			},
+		}
+		if out.Cache != nil {
+			bcfg.SuspendUntil = func(ctx context.Context) (time.Time, bool) {
+				raw, ok, err := out.Cache.Get(ctx, queue.CacheKeyBilibiliSuspend)
+				if err != nil || !ok {
+					return time.Time{}, false
+				}
+				ts, parseErr := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+				if parseErr != nil {
+					return time.Time{}, false
+				}
+				return time.Unix(ts, 0), true
+			}
 		}
 		out.Bilibili = bilibili.NewClient(bcfg)
 	}
