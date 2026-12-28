@@ -66,7 +66,13 @@ type Options struct {
 	// WebsiteID 非空时注入 umami 统计脚本，等价旧版
 	// config('app.website_id') && usage_analytics_enabled() 的条件渲染。
 	WebsiteID string
+
+	// Version 是运行环境 APP_VERSION（如 1.0.10）；为合法 X.Y(.Z) 版本号时，
+	// 返回油猴脚本时把 `// @version` 改写为该版本，保证 Tampermonkey 随发版更新。
+	Version string
 }
+
+const userscriptName = "userscript/bili-bak-cookie-sync.user.js"
 
 // 预留路由前缀：SPA 处理器绝不接管这些路径。
 var reservedPrefixes = [...]string{"/api", "/storage", "/auth", "/up"}
@@ -85,7 +91,8 @@ var textAssetExts = map[string]bool{
 //   - 不劫持 /api/*、/storage/*、/auth/*、/up（直接 404，交由上层路由处理）。
 func NewSPAHandler(opts Options) http.Handler {
 	h := &spaHandler{
-		base: normalizeBasePath(opts.BasePath),
+		base:    normalizeBasePath(opts.BasePath),
+		version: normalizeUserscriptVersion(opts.Version),
 	}
 	h.index, h.indexErr = buildIndex(distFS, h.base, opts.WebsiteID)
 	return h
@@ -93,6 +100,7 @@ func NewSPAHandler(opts Options) http.Handler {
 
 type spaHandler struct {
 	base     string
+	version  string
 	index    []byte
 	indexErr error
 
@@ -196,8 +204,53 @@ func (h *spaHandler) loadFile(name string) ([]byte, error) {
 		// 必须在所有文本资产中统一替换为实际子路径前缀（根部署为空串 → "/"）。
 		data = bytes.ReplaceAll(data, []byte(tokenViteBase), []byte(h.base+"/"))
 	}
+	if err == nil && name == userscriptName && h.version != "" {
+		data = rewriteUserscriptVersion(data, h.version)
+	}
 	h.files.Store(name, cachedFile{data: data, err: err})
 	return data, err
+}
+
+// normalizeUserscriptVersion 仅接受 2–4 段十进制版本号（如 1.0.10），
+// 非法/开发态值（如 dev）返回空串并保留脚本源文件中的 @version。
+func normalizeUserscriptVersion(raw string) string {
+	v := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(raw), "v"))
+	if v == "" {
+		return ""
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) < 2 || len(parts) > 4 {
+		return ""
+	}
+	for _, part := range parts {
+		if len(part) == 0 || len(part) > 6 {
+			return ""
+		}
+		for _, r := range part {
+			if r < '0' || r > '9' {
+				return ""
+			}
+		}
+	}
+	return v
+}
+
+// rewriteUserscriptVersion 将油猴元数据中的 @version 行替换为运行环境版本。
+func rewriteUserscriptVersion(data []byte, version string) []byte {
+	text := string(data)
+	lines := strings.Split(text, "\n")
+	changed := false
+	for i, line := range lines {
+		if strings.HasPrefix(line, "// @version") {
+			lines[i] = "// @version      " + version
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return data
+	}
+	return []byte(strings.Join(lines, "\n"))
 }
 
 func buildIndex(fsys fs.FS, base, websiteID string) ([]byte, error) {

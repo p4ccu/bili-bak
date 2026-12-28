@@ -515,6 +515,17 @@
 | 语法 | `node --check web/public/userscript/bili-bak-cookie-sync.user.js` | 通过 |
 | 前端类型/构建 | `cd web && npm run typecheck && npm run build` | 通过（dist 已更新） |
 | 回归测试 | `go test ./web ./internal/api -count=1` | 通过（`web` 断言新增 `@match`、`window.location.href` 与权限引导文案） |
+
+# 油猴脚本版本号与 env 同步（2026-12-28）
+
+- 源文件 `web/public/userscript/bili-bak-cookie-sync.user.js` 的 `@version` 同步为 `.env` 当前 `VERSION=1.0.10`。
+- Vite 构建新增 `syncUserscriptVersion` 插件：优先读取 `APP_VERSION`（或 `VITE_APP_VERSION`），否则读取仓库根 `.env` 的 `VERSION`，重写 `dist/userscript/bili-bak-cookie-sync.user.js` 的 `@version`。
+- Go `web.NewSPAHandler` 新增 `Options.Version`（`internal/api/router.go` 传入 `cfg.AppVersion`，即容器环境 `APP_VERSION`/Compose 的 `VERSION`），响应油猴脚本时运行时重写 `// @version`；仅接受 2–4 段十进制版本号（`dev` 等非法值保持源文件版本）。
+- 验证：
+  - `npm run build` → `dist/userscript` `@version      1.0.10`（读取 `.env`）；
+  - `APP_VERSION=2.3.4 npm run build` → `@version      2.3.4`；再次普通构建恢复 `1.0.10`；
+  - `go test ./web ./internal/api -count=1`：通过（含 `SPAHandler` 按 `Options.Version=9.9.9` 重写、Router 按 `cfg.AppVersion=1.2.3` 重写断言）；
+  - `node --check web/public/userscript/bili-bak-cookie-sync.user.js`：通过。
 | 备注 | 未在本轮执行真实 B 站账号的油猴端到端推送（需用户在浏览器安装脚本并配置密钥）；接口/加密/UI 均由上述自动化覆盖 | 剩余验证需部署后人工确认 |
 
 

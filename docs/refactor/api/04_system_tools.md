@@ -895,3 +895,4 @@
 - 错误：未配置密钥 503；格式/时间戳/缺 SESSDATA 400；密钥错误或篡改 401；限流 429。
 - 前端：会话页（`CookieView.vue`）提供状态/拖拽上传/自动同步入口；设置页新增「Cookie 同步」分组（`SettingsView.vue`）配置自定义/随机密钥；油猴脚本静态托管于 `/userscript/bili-bak-cookie-sync.user.js`（`GM_cookie` 读取含 HttpOnly 的 Cookie，WebCrypto AES-GCM 加密，自动/菜单推送）。
 - 油猴权限引导：`SESSDATA` 为 HttpOnly Cookie，需在 Tampermonkey 设置 → 安全 →「允许脚本访问 Cookie」选择「所有 Cookie（包含 HttpOnly）」（不能选「除了 HttpOnly」）；脚本查询 Cookie 使用当前页面 URL 与已 `@match` 的 B 站主域根路径，避免 GM_cookie URL 校验报错；会话页/设置页/脚本报错均展示该引导。
+- 版本同步：`web/public/userscript/bili-bak-cookie-sync.user.js` 源文件 `@version` 与 `.env` 的 `VERSION` 对齐；本地 `npm run build` 通过 Vite 插件按 `APP_VERSION`（或根 `.env` `VERSION`）重写 `dist` 中的 `@version`；Go 运行时 `web.NewSPAHandler(Options{Version: cfg.AppVersion})` 在响应脚本时再次按容器环境 `APP_VERSION` 重写，确保 Tampermonkey 能随镜像发版检测到新版本。

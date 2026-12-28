@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath, URL } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
@@ -40,6 +40,48 @@ function mybiliRuntimePlaceholders(isServe: boolean): Plugin {
     };
 }
 
+/** 解析环境版本：优先 APP_VERSION，其次仓库根 .env 的 VERSION（仅本地构建可见）。 */
+function resolveAppVersion(): string {
+    const fromEnv = String(process.env.APP_VERSION || process.env.VITE_APP_VERSION || '').trim();
+    if (fromEnv) return fromEnv;
+    try {
+        const envPath = fileURLToPath(new URL('../.env', import.meta.url));
+        if (existsSync(envPath)) {
+            const line = readFileSync(envPath, 'utf8')
+                .split(/\r?\n/)
+                .find((item) => /^\s*VERSION\s*=/.test(item));
+            if (line) return line.split('=').slice(1).join('=').trim().replace(/^['"]|['"]$/g, '');
+        }
+    } catch {
+        // 忽略本机 .env 读取失败，保留源文件 @version
+    }
+    return '';
+}
+
+function normalizeUserscriptVersion(raw: string): string {
+    const version = raw.trim().replace(/^v/i, '');
+    return /^\d+(?:\.\d+){1,3}$/.test(version) ? version : '';
+}
+
+/** 构建后把 dist 中的油猴脚本 @version 同步为环境版本（Docker 内由 Go 运行期按 APP_VERSION 再兜底）。 */
+function syncUserscriptVersion(): Plugin {
+    return {
+        name: 'mybili-sync-userscript-version',
+        apply: 'build',
+        closeBundle() {
+            const version = normalizeUserscriptVersion(resolveAppVersion());
+            if (!version) return;
+            const scriptPath = fileURLToPath(
+                new URL('./dist/userscript/bili-bak-cookie-sync.user.js', import.meta.url),
+            );
+            if (!existsSync(scriptPath)) return;
+            const source = readFileSync(scriptPath, 'utf8');
+            const next = source.replace(/^\/\/ @version\s+.*$/m, `// @version      ${version}`);
+            if (next !== source) writeFileSync(scriptPath, next);
+        },
+    };
+}
+
 /** `emptyOutDir: true` 会删除被 Git 跟踪的 dist/.gitkeep，构建结束后补回以维持占位策略。 */
 function keepDistGitkeep(): Plugin {
     return {
@@ -64,6 +106,7 @@ export default defineConfig(({ command }) => {
         base: isServe ? '/' : VITE_BASE_TOKEN,
         plugins: [
             mybiliRuntimePlaceholders(isServe),
+            syncUserscriptVersion(),
             keepDistGitkeep(),
             vue({
                 template: {

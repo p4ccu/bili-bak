@@ -309,7 +309,7 @@ func TestDistCookieSyncUserscriptServed(t *testing.T) {
 			t.Errorf("userscript 缺少预期片段 %q", want)
 		}
 	}
-	h := NewSPAHandler(Options{BasePath: "/mybili"})
+	h := NewSPAHandler(Options{BasePath: "/mybili", Version: "9.9.9"})
 	for _, target := range []string{"/" + name, "/mybili/" + name} {
 		rec := serve(h, http.MethodGet, target, nil)
 		if rec.Code != http.StatusOK {
@@ -319,6 +319,12 @@ func TestDistCookieSyncUserscriptServed(t *testing.T) {
 		if ct := rec.Header().Get("Content-Type"); !strings.Contains(ct, "javascript") {
 			t.Errorf("GET %s Content-Type = %q, want javascript", target, ct)
 		}
+		if !strings.Contains(rec.Body.String(), "// @version      9.9.9\n") {
+			t.Errorf("GET %s 未按 APP 版本重写 @version", target)
+		}
+	}
+	if got := string(serve(NewSPAHandler(Options{}), http.MethodGet, "/"+name, nil).Body.Bytes()); got == "" {
+		t.Error("默认版本响应为空")
 	}
 }
 

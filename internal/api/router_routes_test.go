@@ -62,8 +62,14 @@ func TestRouterMountsAllRoutesAndRemovedMediaUsage(t *testing.T) {
 		t.Errorf("GET /auth/sso/logout = %d, want 302", rec.Code)
 	}
 
+	// 油猴脚本版本号跟随运行环境 APP_VERSION（testutil 构造为 1.2.3）
+	rec := env.request(http.MethodGet, "/userscript/bili-bak-cookie-sync.user.js", "", "")
+	if rec.Code != http.StatusOK || !strings.Contains(string(rec.Body), "// @version      1.2.3\n") {
+		t.Errorf("GET userscript 版本同步失败: code=%d body(前200)=%.200s", rec.Code, rec.Body)
+	}
+
 	// 明确移除的坏路由必须 404
-	rec := env.request(http.MethodGet, "/api/system/media-usage", "", "")
+	rec = env.request(http.MethodGet, "/api/system/media-usage", "", "")
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("GET /api/system/media-usage = %d, want 404", rec.Code)
 	}

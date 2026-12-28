@@ -132,7 +132,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 	r.Handle("/api", gatedAPI)
 	r.Handle("/api/*", gatedAPI)
 
-	spa := web.NewSPAHandler(web.Options{BasePath: base, WebsiteID: deps.WebsiteID})
+	spa := web.NewSPAHandler(web.Options{BasePath: base, WebsiteID: deps.WebsiteID, Version: cfg.AppVersion})
 	gatedSPA := auth.Gate(spa)
 	spaRoot := gatedSPA
 	if localAuth != nil {
