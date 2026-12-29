@@ -28,19 +28,12 @@ func (d *Deps) handleUpdateFavList(ctx context.Context, _ *queue.Job) error {
 	st := newJobStore(d.DB)
 	now := st.nowLocalAt(d.now())
 	for _, f := range folders {
-		var oldCover sql.NullString
-		var covered int
-		_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT cover FROM favorite_lists WHERE id = ?`, f.ID).Scan(&oldCover)
-		_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT COUNT(*) FROM coverables WHERE coverable_type = ? AND coverable_id = ?`, storage.CoverableTypeFavoriteList, f.ID).Scan(&covered)
 		if err := st.upsertFavoriteList(ctx, f, now); err != nil {
 			return err
 		}
-		if covered == 0 && f.Cover != "" && (!oldCover.Valid || oldCover.String != f.Cover) {
-			_, _ = d.enqueue(ctx, queue.EnqueueRequest{
-				Queue: queue.QueueDefault, JobType: queue.JobDownloadCoverImage,
-				Payload: downloadCoverPayload{URL: f.Cover, Type: "favorite", ModelType: "favorite", ModelID: f.ID},
-			})
-		}
+		// 收藏夹封面缺失，或远端封面 URL 变化（收藏夹新增视频后 B 站会更换封面）时重新下载并
+		// 更新 coverables 绑定：读取侧在存在本地封面时优先返回本地文件，不刷新则首页封面永不更新。
+		d.enqueueModelCoverIfNeeded(ctx, "favorite", "favorite", storage.CoverableTypeFavoriteList, f.ID, f.Cover)
 	}
 	return nil
 }
@@ -690,6 +683,8 @@ func (d *Deps) syncUpSubscription(ctx context.Context, st *jobStore, sub *subscr
 			`UPDATE subscriptions SET name = ?, cover = ?, description = ?, updated_at = ? WHERE id = ?`,
 			card.Name, card.Face, card.Sign, now, sub.ID)
 		_ = st.upsertUpper(ctx, mid, card.Name, card.Face, now)
+		// 订阅封面（UP 头像）变化时同步刷新本地封面，保持首页订阅卡片封面更新。
+		d.enqueueModelCoverIfNeeded(ctx, "subscription", "subscription", storage.CoverableTypeSubscription, sub.ID, card.Face)
 	}
 	offsetAid := int64(0)
 	loaded := 0

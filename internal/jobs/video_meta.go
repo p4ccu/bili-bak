@@ -39,20 +39,21 @@ func sameCoverURL(a, b string) bool {
 	return a == b
 }
 
-// enqueueVideoCoverIfNeeded 在视频缺少本地封面（coverables 无行）或封面 URL
-// 已变化时派发 download_cover_image。仅依赖 videos.cover 中保存的原始 URL 时，
-// 订阅同步先写入 cover、随后 pull_video_info 会因 oldCover == info.Pic 而跳过封面
-// 下载，最终导致视频详情 cover_info 为 null、页面丢失封面。
-func (d *Deps) enqueueVideoCoverIfNeeded(ctx context.Context, videoID int64, coverURL string) {
+// enqueueModelCoverIfNeeded 在模型缺少本地封面（coverables 无行）或远端封面 URL 与已绑定
+// 本地封面的 covers.url 不同时派发 download_cover_image（unique_key 按模型去重）。
+// 必要性：读取侧（LocalImagePrioritizer 语义）在存在 coverables 时始终返回本地封面，
+// 若远端封面变化（如收藏夹新增视频后 B 站更换封面、UP 更换头像）不重新下载并更新绑定，
+// 首页/详情页就会一直显示旧封面。
+func (d *Deps) enqueueModelCoverIfNeeded(ctx context.Context, coverType, modelType, coverableType string, modelID int64, coverURL string) {
 	coverURL = strings.TrimSpace(coverURL)
-	if d == nil || d.DB == nil || videoID <= 0 || coverURL == "" {
+	if d == nil || d.DB == nil || modelID <= 0 || coverURL == "" {
 		return
 	}
 	var existingURL sql.NullString
 	err := d.DB.MainRead().QueryRowContext(ctx,
 		`SELECT c.url FROM coverables cv JOIN covers c ON c.id = cv.cover_id
 		 WHERE cv.coverable_type = ? AND cv.coverable_id = ? LIMIT 1`,
-		storage.CoverableTypeVideo, videoID).Scan(&existingURL)
+		coverableType, modelID).Scan(&existingURL)
 	if err == nil && sameCoverURL(existingURL.String, coverURL) {
 		return
 	}
@@ -62,7 +63,14 @@ func (d *Deps) enqueueVideoCoverIfNeeded(ctx context.Context, videoID int64, cov
 	_, _ = d.enqueue(ctx, queue.EnqueueRequest{
 		Queue:     queue.QueueDefault,
 		JobType:   queue.JobDownloadCoverImage,
-		Payload:   downloadCoverPayload{URL: coverURL, Type: "video", ModelType: "video", ModelID: videoID},
-		UniqueKey: "download_cover_image:video:" + strconv.FormatInt(videoID, 10),
+		Payload:   downloadCoverPayload{URL: coverURL, Type: coverType, ModelType: modelType, ModelID: modelID},
+		UniqueKey: "download_cover_image:" + modelType + ":" + strconv.FormatInt(modelID, 10),
 	})
+}
+
+// enqueueVideoCoverIfNeeded 是视频封面的专用入口（语义见 enqueueModelCoverIfNeeded）：
+// 仅依赖 videos.cover 中保存的原始 URL 时，订阅同步先写入 cover、随后 pull_video_info 会因
+// oldCover == info.Pic 而跳过封面下载，最终导致视频详情 cover_info 为 null、页面丢失封面。
+func (d *Deps) enqueueVideoCoverIfNeeded(ctx context.Context, videoID int64, coverURL string) {
+	d.enqueueModelCoverIfNeeded(ctx, "video", "video", storage.CoverableTypeVideo, videoID, coverURL)
 }

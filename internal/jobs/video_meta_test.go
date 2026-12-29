@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/queue"
+	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
 func TestApplyVideoViewField(t *testing.T) {
@@ -199,5 +200,87 @@ func TestPullVideoInfoPreservesCoverAndViewThenEnqueuesCover(t *testing.T) {
 	_ = db.MainRead().QueryRowContext(ctx, `SELECT view, cover FROM videos WHERE id = 990401`).Scan(&view, &cover)
 	if view != 777 || cover != "http://example.com/pull.jpg" {
 		t.Errorf("after empty upstream: view=%d cover=%q, want 777/%q", view, cover, "http://example.com/pull.jpg")
+	}
+}
+
+// 回归：订阅封面（UP 头像）变化时同步刷新本地封面；URL 未变时不重复派发。
+func TestSyncUpSubscriptionRefreshesChangedUpperCover(t *testing.T) {
+	var mu sync.Mutex
+	face := "http://example.com/face-old.jpg"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/x/web-interface/card":
+			mu.Lock()
+			f := face
+			mu.Unlock()
+			_, _ = w.Write([]byte(`{"code":0,"data":{"card":{"mid":12345,"name":"UP测试","face":"` + f + `","sign":"s"}}}`))
+		case "/x/v2/space/archive/cursor":
+			_, _ = w.Write([]byte(`{"code":0,"data":{"has_next":false,"item":[]}}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	db, _ := newTestDB(t, false)
+	clearMainTables(t, db)
+	deps := testDeps(t, db, t.TempDir(), newTestClient(t, srv, nil), nil)
+	d := deps.normalize(nil)
+	st := newJobStore(db)
+	now := st.nowLocalAt(time.Now())
+	if _, err := db.MainWrite().ExecContext(ctx,
+		`INSERT INTO subscriptions (id, type, mid, name, total, status, created_at, updated_at) VALUES (?, 'up', ?, ?, '0', 1, ?, ?)`,
+		990600, "12345", "UP测试", now, now); err != nil {
+		t.Fatalf("insert subscription: %v", err)
+	}
+	// 已有本地封面：covers.url 为旧头像 URL。
+	if _, err := db.MainWrite().ExecContext(ctx,
+		`INSERT INTO covers (id, type, url, filename, path, mime_type, size, width, height, created_at)
+		 VALUES (990600, 'subscription', 'http://example.com/face-old.jpg', 'face-old.webp', 'images/face-old.webp', 'image/webp', 1, 1, 1, '2024-01-01 00:00:00')`); err != nil {
+		t.Fatalf("insert cover: %v", err)
+	}
+	if _, err := db.MainWrite().ExecContext(ctx,
+		`INSERT INTO coverables (id, cover_id, coverable_type, coverable_id, created_at, updated_at)
+		 VALUES (990600, 990600, ?, 990600, '2024-01-01 00:00:00', '2024-01-01 00:00:00')`,
+		storage.CoverableTypeSubscription); err != nil {
+		t.Fatalf("insert coverable: %v", err)
+	}
+	coverJobs := func() int {
+		t.Helper()
+		var n int
+		if err := db.MainRead().QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM go_jobs WHERE job_type = ? AND payload LIKE ?`,
+			queue.JobDownloadCoverImage, `%"model_type":"subscription"%`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	sub := &subscriptionState{ID: 990600, Type: "up", Mid: "12345", Name: "UP测试", Total: "0"}
+	if err := d.syncUpSubscription(ctx, st, sub, false, now); err != nil {
+		t.Fatalf("syncUpSubscription: %v", err)
+	}
+	if got := coverJobs(); got != 0 {
+		t.Errorf("UP 头像未变不应派发 download_cover_image: %d, want 0", got)
+	}
+	mu.Lock()
+	face = "http://example.com/face-new.jpg"
+	mu.Unlock()
+	if err := d.syncUpSubscription(ctx, st, sub, false, now); err != nil {
+		t.Fatalf("syncUpSubscription(头像变化): %v", err)
+	}
+	if got := coverJobs(); got != 1 {
+		t.Errorf("UP 头像变化应派发 download_cover_image: %d, want 1", got)
+	}
+	var payload string
+	if err := db.MainRead().QueryRowContext(ctx,
+		`SELECT payload FROM go_jobs WHERE job_type = ? AND payload LIKE ?`,
+		queue.JobDownloadCoverImage, `%"model_type":"subscription"%`).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload, `"url":"http://example.com/face-new.jpg"`) ||
+		!strings.Contains(payload, `"type":"subscription"`) {
+		t.Errorf("subscription cover payload = %s", payload)
 	}
 }

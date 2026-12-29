@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -176,5 +177,125 @@ func TestSyncFavVideos412MidwayBackoffAndStateRecovery(t *testing.T) {
 		if err := db.MainRead().QueryRowContext(ctx, `SELECT COUNT(*) FROM videos WHERE id=?`, vid).Scan(&count); err != nil || count != 1 {
 			t.Fatalf("恢复后视频 %d count=%d err=%v", vid, count, err)
 		}
+	}
+}
+
+// 回归：收藏夹封面需随远端封面变化定期刷新（update_fav 每 10 分钟执行）。
+// 读取侧存在本地封面时优先返回本地文件，因此当 covers.url 与远端封面 URL 不同时
+// 必须重新派发 download_cover_image；URL 未变或无变化时不得重复派发。
+func TestUpdateFavListRefreshesChangedFavoriteCover(t *testing.T) {
+	const (
+		newURL  = "https://i0.hdslb.com/bfs/archive/new-cover.jpg"
+		sameURL = "https://i0.hdslb.com/bfs/archive/same-cover.jpg"
+	)
+	folders := []struct {
+		id    int64
+		title string
+		cover string
+	}{
+		{931001, "封面变化收藏夹", newURL},
+		{931002, "封面未变收藏夹", sameURL},
+		{931003, "首次下载收藏夹", newURL},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/x/v3/fav/folder/created/list":
+			var sb strings.Builder
+			sb.WriteString(`{"code":0,"data":{"count":3,"has_more":false,"list":[`)
+			for i, f := range folders {
+				if i > 0 {
+					sb.WriteString(",")
+				}
+				fmt.Fprintf(&sb,
+					`{"id":%d,"fid":%d,"mid":12345,"title":%q,"cover":%q,"media_count":2,"ctime":1700000000,"mtime":1700000100}`,
+					f.id, f.id, f.title, f.cover)
+			}
+			sb.WriteString(`]}}`)
+			_, _ = w.Write([]byte(sb.String()))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	ctx := context.Background()
+	db, _ := newTestDB(t, false)
+	clearMainTables(t, db)
+	// 931001：已绑定旧本地封面（URL 不同）→ 需要重新下载；
+	// 931002：已绑定本地封面且 URL 相同 → 不重复下载；931003：无本地封面 → 首次下载。
+	if _, err := db.MainWrite().ExecContext(ctx,
+		`INSERT INTO covers (id, type, url, filename, path, mime_type, size, width, height, created_at)
+		 VALUES (931001, 'favorite', ?, 'old-cover.webp', 'images/old-cover.webp', 'image/webp', 1, 1, 1, '2024-01-01 00:00:00'),
+		        (931002, 'favorite', ?, 'same-cover.webp', 'images/same-cover.webp', 'image/webp', 1, 1, 1, '2024-01-01 00:00:00')`,
+		"https://i0.hdslb.com/bfs/archive/old-cover.jpg", sameURL); err != nil {
+		t.Fatalf("insert covers: %v", err)
+	}
+	if _, err := db.MainWrite().ExecContext(ctx,
+		`INSERT INTO coverables (id, cover_id, coverable_type, coverable_id, created_at, updated_at)
+		 VALUES (931001, 931001, ?, 931001, '2024-01-01 00:00:00', '2024-01-01 00:00:00'),
+		        (931002, 931002, ?, 931002, '2024-01-01 00:00:00', '2024-01-01 00:00:00')`,
+		storage.CoverableTypeFavoriteList, storage.CoverableTypeFavoriteList); err != nil {
+		t.Fatalf("insert coverables: %v", err)
+	}
+	for _, f := range folders {
+		syncSeedFavList(t, db, f.id, f.title, 0)
+	}
+
+	deps := testDeps(t, db, t.TempDir(), newTestClient(t, srv, nil), nil)
+	d := deps.normalize(nil)
+	if err := d.handleUpdateFavList(ctx, &queue.Job{}); err != nil {
+		t.Fatalf("handleUpdateFavList: %v", err)
+	}
+
+	for _, f := range folders {
+		var cover string
+		if err := db.MainRead().QueryRowContext(ctx, `SELECT cover FROM favorite_lists WHERE id = ?`, f.id).Scan(&cover); err != nil {
+			t.Fatal(err)
+		}
+		if cover != f.cover {
+			t.Errorf("favorite %d cover = %q, want %q", f.id, cover, f.cover)
+		}
+	}
+	coverJobs := func(id int64) int {
+		t.Helper()
+		var n int
+		if err := db.MainRead().QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM go_jobs WHERE job_type = ? AND payload LIKE ?`,
+			queue.JobDownloadCoverImage, fmt.Sprintf(`%%"model_id":%d}`, id)).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if got := coverJobs(931001); got != 1 {
+		t.Errorf("封面 URL 变化应重新派发 download_cover_image: %d, want 1", got)
+	}
+	if got := coverJobs(931002); got != 0 {
+		t.Errorf("封面 URL 未变不应派发 download_cover_image: %d, want 0", got)
+	}
+	if got := coverJobs(931003); got != 1 {
+		t.Errorf("首次封面应派发 download_cover_image: %d, want 1", got)
+	}
+	var payload string
+	if err := db.MainRead().QueryRowContext(ctx,
+		`SELECT payload FROM go_jobs WHERE job_type = ? AND payload LIKE ?`,
+		queue.JobDownloadCoverImage, `%"model_id":931001}`).Scan(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(payload, `"url":"`+newURL+`"`) ||
+		!strings.Contains(payload, `"type":"favorite"`) ||
+		!strings.Contains(payload, `"model_type":"favorite"`) {
+		t.Errorf("cover payload = %s", payload)
+	}
+
+	// 二次同步：远端封面未变，且待处理任务按 unique_key 去重，不应新增任务行。
+	if err := d.handleUpdateFavList(ctx, &queue.Job{}); err != nil {
+		t.Fatalf("二次 handleUpdateFavList: %v", err)
+	}
+	if got := coverJobs(931001); got != 1 {
+		t.Errorf("二次同步后封面变化项任务数 = %d, want 1（unique_key 去重）", got)
+	}
+	if got := coverJobs(931003); got != 1 {
+		t.Errorf("二次同步后首次项任务数 = %d, want 1（unique_key 去重）", got)
 	}
 }
