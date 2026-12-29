@@ -4,6 +4,8 @@
 
 # bili-bak
 
+<p align="left">简体中文 | <a href="README.en.md">English</a></p>
+
 > 基于 Go 单二进制（内嵌 Vue 3 SPA）的 Bilibili 收藏夹 / 订阅归档服务：直接接管旧版 mybili 的双 SQLite 库与 TB 级媒体目录，**零迁移**完成收藏夹同步、视频/音频下载、转码、评论/弹幕抓取与 Emby 硬链接整理，并提供桌面 + 移动端 Web 控制台。
 
 ![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)
@@ -169,6 +171,32 @@ docker compose up -d
 - **镜像构建参数**（`docker compose build.args` / `--build-arg`）：`APT_MIRROR`、`PIP_INDEX_URL`、`NPM_REGISTRY`、`GOPROXY`、`YTDLP_VERSION`、`VCS_REF`，置空即回落官方源。
 
 
+## 多任务进度与下载队列
+
+Web 控制台提供完整的任务观测与运维入口（支持中英文即时切换，无需刷新页面）：
+
+| 页面 | 路径 | 能力 |
+| --- | --- | --- |
+| 进度 | `/progress` | 收藏库下载覆盖率、有效/无效/冻结筛选、标题搜索（`Ctrl+F`、`F3`/`Shift+F3`）；视频卡片叠加实时下载进度与速度（轮询活跃下载），支持回到顶部 |
+| 下载队列 | `/download-queue` | 视频下载与后台任务分栏：视频/弹幕/评论/封面/转码；状态筛选（进行中 / 已完成 / 失败 / 全部）、优先级升降、取消、重新排队、逐条加载更多；支持一键「清理无效视频队列」（`download-diagnose --prune-invalid`） |
+| 定时任务进度 | `/scheduled-tasks` | 18 项定时任务的启用状态、当前进度、下次执行时间、耗时与最近失败信息；3 秒自动刷新，支持按下次执行/高频排序 |
+| 视频管理 | `/videos` | 按收藏夹、有效/无效/冻结、缓存状态、分P状态筛选，按播放量/弹幕/时长/发布时间/收藏时间排序，支持批量删除 |
+| 系统日志 | `/logs` | 实时日志（环形缓冲 + SSE）、Go 队列积压探针（`go_jobs` 抽样前 500 条）、高级运维工具箱（基础收藏夹同步、封面修复、转码、评论/弹幕维护等 29 条子命令） |
+| 会话 / Cookie | `/cookie` | Cookie 文件状态、格式内容检查、登录有效性校验（含 B 站风控暂停提示）、手动上传或油猴脚本加密推送 |
+
+> 队列并发、重试、超时与断点续传由内部 Worker Pool 驱动；页面仅作为观测与触发入口，修改配置后由调度器约 1 分钟内热重载生效。
+
+## Cookie 同步（油猴脚本加密推送）
+
+除了在会话页上传 `cookie.txt`，还可以通过 Tampermonkey 脚本在浏览器内自动读取 B 站 Cookie 并加密推送到 bili-bak：
+
+1. **配置推送密钥**：在 `/cookie` 页或设置页「Cookie 同步」分组中点击「随机生成」，或输入至少 16 位的自定义密钥（服务端保存到 `/data/cookie-push-key.txt`，权限 `0600`；也可通过 `COOKIE_PUSH_KEY_FILE` 指定路径）。
+2. **安装油猴脚本**：在 `/cookie` 页点击「安装油猴脚本」，脚本地址为 `/userscript/bili-bak-cookie-sync.user.js`。
+3. **授权 HttpOnly Cookie**：Tampermonkey 设置 → 安全 → “允许脚本访问 Cookie” 选择“所有 Cookie（包含 HttpOnly）”（`SESSDATA` 为 HttpOnly Cookie）。
+4. **配置推送地址**：复制页面显示的完整推送地址（`https://<PUBLIC_HOST>[/<subpath>]/api/cookie/push`），在脚本菜单中分别配置推送地址与推送密钥（脚本原样发送，不会自动追加路径）。
+5. **推送与校验**：脚本检测到 Cookie 变化后自动推送；载荷使用当前密钥（SHA-256 派生）做 AES-256-GCM 加密，并携带时间戳与随机 nonce 防重放；服务端解密校验通过后更新 Cookie，并在有效时触发收藏夹同步。
+
+
 ## 进阶部署（可选）
 
 ### Unraid / NAS 权限对齐
@@ -246,9 +274,8 @@ cp .env.example .env                 # 首次：填写 DOCKER_USER / IMAGE_NAME 
 ./build-and-push.sh --dry-run        # 只打印将执行的 docker 命令
 
 # 6. 规范与安全校验
-bash /workspace/documents/tooling/dockerfile-check.sh .
-bash /workspace/documents/tooling/run-hadolint.sh . /workspace/documents/tooling/.hadolint.yaml
 docker compose config -q
+hadolint Dockerfile                  # 需本机已安装 hadolint，可选
 ```
 
 ### 容器内运维子命令（务必经入口脚本降权执行）
