@@ -5,7 +5,7 @@
                 <div class="flex flex-wrap items-center gap-2">
                     <!-- 第18项：排序 -->
                     <select v-model="sortKey"
-                        class="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-600 focus:ring-2 focus:ring-blue-400">
+                        class="text-sm border border-slate-300 rounded-lg px-2 py-1.5 bg-white text-slate-600 focus:ring-2 focus:ring-blue-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:focus:border-sky-500/70">
                         <option value="">{{ t('favorites.sortDefault') }}</option>
                         <option value="view">{{ t('favorites.sortView') }}</option>
                         <option value="danmaku">{{ t('favorites.sortDanmaku') }}</option>
@@ -14,12 +14,12 @@
                         <option value="favtime">{{ t('favorites.sortFavtime') }}</option>
                     </select>
                     <!-- 第17项：隐藏已失效 -->
-                    <label class="text-slate-500">{{ t('favorites.showInvalid') }}</label>
+                    <label class="text-slate-500 dark:text-zinc-400">{{ t('favorites.showInvalid') }}</label>
                     <div class="checkbox-wrapper-7">
                         <input class="tgl tgl-ios" id="cb2-9" type="checkbox" v-model="showInvalid" />
                         <label class="tgl-btn" for="cb2-9"></label>
                     </div>
-                    <label class="text-slate-500">{{ t('favorites.downloaded') }}</label>
+                    <label class="text-slate-500 dark:text-zinc-400">{{ t('favorites.downloaded') }}</label>
                     <div class="checkbox-wrapper-7">
                         <input class="tgl tgl-ios" id="cb2-7" type="checkbox" v-model="isFilterDownloaded" />
                         <label class="tgl-btn" for="cb2-7"></label>
@@ -55,9 +55,9 @@
         </div>
 
         <div v-else class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 w-full gap-3 sm:gap-4 mt-4">
-            <div 
-                class="flex flex-col relative transition-all duration-300" 
-                v-for="item in displayedVideoList" 
+            <div
+                class="flex flex-col relative transition-all duration-300 dark:rounded-xl dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:p-2 dark:shadow-lg dark:shadow-black/30"
+                v-for="item in displayedVideoList"
                 :key="item.id"
                 :data-video-id="item.id"
                 :class="{
@@ -69,7 +69,7 @@
                     <Image class="w-full h-auto aspect-video object-cover group-hover:scale-105 transition-all duration-300"
                         :src="item.cover_image_url ?? item.cover ?? '/assets/images/notfound.webp'" :title="item.title"
                         :class="{ 'grayscale-image': item.video_downloaded_num == 0 && item.audio_downloaded_num == 0 }" />
-                    
+
                     <div class="absolute bottom-0 left-0 right-0 w-full px-2 py-1.5 flex justify-between items-end text-white text-[13px] z-10 pointer-events-none" style="background-image: linear-gradient(180deg, transparent 0%, rgba(0,0,0,0.8) 100%);">
                         <div class="flex items-center tracking-wide font-medium drop-shadow">
                             <svg class="w-[18px] h-[18px] mr-1" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="2.5" y="4" width="19" height="16" rx="3" /><path d="M10 9L15 12L10 15V9Z" fill="currentColor" stroke="none" /></svg>
@@ -84,18 +84,18 @@
                 <div class="absolute top-2 left-2 z-10 pointer-events-none" v-if="item.frozen == 1">
                     <span class="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">{{ t('common.frozen') }}</span>
                 </div>
-                
-                <span 
-                    class="mt-4 text-center h-12 line-clamp-2" 
-                    :title="item.title" 
+
+                <span
+                    class="mt-4 text-center h-12 line-clamp-2 dark:text-zinc-200"
+                    :title="item.title"
                     v-html="renderTitleWithHighlight(item)"
                 ></span>
-                
-                <div class="mt-2 flex justify-between text-xs text-gray-400 px-1">
+
+                <div class="mt-2 flex justify-between text-xs text-gray-400 px-1 dark:text-zinc-400">
                     <span>{{ t('favorites.published') }}: {{ formatTimestamp(item.pubtime, "yyyy.mm.dd") }}</span>
                     <span v-if="item.fav_time">{{ t('favorites.favorited') }}: {{ formatTimestamp(item.fav_time, "yyyy.mm.dd") }}</span>
                 </div>
-                
+
                 <span v-if="item.page > 1"
                     class="text-sm text-white bg-gray-600 rounded-lg min-w-10 px-1.5 text-center absolute top-2 right-2 z-10 pointer-events-none">
                     {{ item.page }}
@@ -104,12 +104,12 @@
         </div>
 
         <div ref="sentinel" class="w-full h-12 mt-6 flex justify-center items-center">
-            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse">{{ t('common.loadingMore') }}</span>
-            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm">{{ t('common.reachedEnd') }}</span>
+            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse dark:text-zinc-500">{{ t('common.loadingMore') }}</span>
+            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm dark:text-zinc-500">{{ t('common.reachedEnd') }}</span>
         </div>
 
         <div class="m-4 relative">
-            <transition 
+            <transition
                 enter-active-class="transition duration-300 ease-out"
                 enter-from-class="translate-y-10 opacity-0"
                 enter-to-class="translate-y-0 opacity-100"
@@ -117,10 +117,10 @@
                 leave-from-class="translate-y-0 opacity-100"
                 leave-to-class="translate-y-10 opacity-0"
             >
-                <button 
-                    v-if="showBackToTop" 
+                <button
+                    v-if="showBackToTop"
                     @click="scrollToTop"
-                    class="fixed bottom-20 right-6 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group"
+                    class="fixed bottom-20 right-6 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-white/[0.12] dark:bg-zinc-900 dark:text-zinc-400 dark:shadow-2xl dark:shadow-black/40 dark:hover:border-white/20 dark:hover:bg-zinc-800 dark:hover:text-zinc-100"
                     :aria-label="t('common.backToTop')"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -216,7 +216,7 @@ const showVideoList = computed(() => {
 });
 
 // === 【恢复】您的前端切片懒加载逻辑 ===
-const displayCount = ref(50); 
+const displayCount = ref(50);
 const displayedVideoList = computed(() => {
     return showVideoList.value.slice(0, displayCount.value);
 });
@@ -229,7 +229,7 @@ const showBackToTop = ref(false);
 
 const handleScroll = () => {
     const scrollTop = window.scrollY || document.documentElement.scrollTop;
-    showBackToTop.value = scrollTop > 600; 
+    showBackToTop.value = scrollTop > 600;
 };
 
 const scrollToTop = () => {
@@ -248,7 +248,7 @@ onMounted(() => {
         if (entries[0].isIntersecting && displayCount.value < showVideoList.value.length) {
             displayCount.value += 40;
         }
-    }, { rootMargin: '400px' }); 
+    }, { rootMargin: '400px' });
 
     if (sentinel.value) {
         observer.observe(sentinel.value);
@@ -361,7 +361,7 @@ const scrollToCurrentSearchResult = () => {
     const targetVideoIndex = searchMatchIndexes.value[currentSearchIndex.value];
     const targetVideo = showVideoList.value[targetVideoIndex];
     if (!targetVideo) return;
-    
+
     highlightedVideoId.value = Number(targetVideo.id);
 
     // 【关键兼容】：如果目标视频被折叠在懒加载之外，自动扩展加载量，确保页面能渲染并跳过去

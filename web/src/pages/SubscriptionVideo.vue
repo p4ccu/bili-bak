@@ -3,7 +3,7 @@
         <Breadcrumbs :items="breadcrumbItems">
             <template #actions>
                 <div class="flex items-center gap-2">
-                    <label class="text-slate-500">{{ t('favorites.downloaded') }}</label>
+                    <label class="text-slate-500 dark:text-zinc-400">{{ t('favorites.downloaded') }}</label>
                     <div class="checkbox-wrapper-7">
                         <input class="tgl tgl-ios" id="cb2-7" type="checkbox" v-model="isFilterDownloaded" />
                         <label class="tgl-btn" for="cb2-7"></label>
@@ -13,9 +13,9 @@
         </Breadcrumbs>
 
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 w-full gap-3 sm:gap-4 mt-4">
-            <div class="flex flex-col relative" v-for="item in displayedVideoList" :key="item.id">
+            <div class="flex flex-col relative dark:rounded-xl dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:p-2 dark:shadow-lg dark:shadow-black/30" v-for="item in displayedVideoList" :key="item.id">
                 <RouterLink :to="{ name: 'subscription-video-id', params: { id: id, video_id: item.id } }">
-                    <div class="rounded-lg overflow-hidden aspect-video w-full bg-gray-100 relative group">
+                    <div class="rounded-lg overflow-hidden aspect-video w-full bg-gray-100 relative group dark:border dark:border-white/[0.08] dark:bg-zinc-800">
                         <Image class="w-full h-full object-cover group-hover:scale-105 transition-all duration-300"
                             :src="item.cover_info?.image_url || (item.cover ? (item.cover.startsWith('http') ? item.cover : image(item.cover)) : '/assets/images/notfound.webp')" 
                             :title="item.title"
@@ -39,16 +39,16 @@
                     </div>
                 </RouterLink>
                 
-                <span class="mt-4 text-center h-12 line-clamp-2" :title="item.title">{{ item.title }}</span>
-                <div class="mt-2 flex justify-between text-xs text-gray-400 px-1">
+                <span class="mt-4 text-center h-12 line-clamp-2 dark:text-zinc-200" :title="item.title">{{ item.title }}</span>
+                <div class="mt-2 flex justify-between text-xs text-gray-400 px-1 dark:text-zinc-400">
                     <span>{{ t('favorites.published') }}: {{ formatTimestamp(item.pubtime, "yyyy.mm.dd") }}</span>
                 </div>
             </div>
         </div>
 
         <div ref="sentinel" class="w-full h-12 mt-6 flex justify-center items-center">
-            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse">{{ t('common.loadingMore') }}</span>
-            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm">{{ t('common.reachedEnd') }}</span>
+            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse dark:text-zinc-500">{{ t('common.loadingMore') }}</span>
+            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm dark:text-zinc-500">{{ t('common.reachedEnd') }}</span>
         </div>
     </div>
 </template>

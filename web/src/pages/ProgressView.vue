@@ -6,7 +6,7 @@
 
     <div class="mx-auto w-full max-w-[1440px] px-3 py-5 sm:px-4 sm:py-6 md:px-8 md:py-8">
         <header class="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-            <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+            <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-zinc-100 sm:text-2xl">
                 {{ t('progress.title') }}
             </h1>
             <div class="flex flex-wrap items-center gap-2 lg:flex-nowrap lg:gap-2.5">
@@ -27,48 +27,48 @@
                     />
                 </div>
                 <RouterLink to="/videos"
-                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
                     {{ t('navigation.videoManagement') }}
                 </RouterLink>
                 <RouterLink to="/download-queue"
-                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
                     {{ t('download.queue') }}
                 </RouterLink>
                 <RouterLink to="/scheduled-tasks"
-                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
                     {{ t('navigation.scheduledTasks') }}
                 </RouterLink>
             </div>
         </header>
 
         <section class="mt-5">
-            <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:bg-gray-800">
+            <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:border dark:border-white/[0.08] dark:bg-zinc-950/80">
                 <div class="h-full rounded-full bg-blue-600 transition-[width] duration-300" :style="{ width: progress + '%' }"></div>
             </div>
         </section>
 
-        <div class="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-gray-200 dark:border-gray-800">
+        <div class="mt-4 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-gray-200 dark:border-white/[0.07]">
             <div class="flex min-w-0 max-w-full items-center gap-4 overflow-x-auto sm:gap-5">
                 <button v-for="tab in filterTabs" :key="tab.key ?? 'all'" type="button"
                     class="relative shrink-0 whitespace-nowrap pb-2.5 text-sm transition-colors"
                     :class="filter.class === tab.key
-                        ? 'font-medium text-gray-900 dark:text-white'
-                        : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'"
+                        ? 'font-medium text-gray-900 dark:text-zinc-100'
+                        : 'text-gray-500 hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-200'"
                     @click="setFilter(tab.key)">
                     {{ tab.label }}
-                    <span class="ml-1 text-xs tabular-nums text-gray-400 dark:text-gray-500">{{ tab.count }}</span>
-                    <span v-if="filter.class === tab.key" class="absolute inset-x-0 bottom-0 h-0.5 bg-gray-900 dark:bg-white"></span>
+                    <span class="ml-1 text-xs tabular-nums text-gray-400 dark:text-zinc-500">{{ tab.count }}</span>
+                    <span v-if="filter.class === tab.key" class="absolute inset-x-0 bottom-0 h-0.5 bg-gray-900 dark:bg-zinc-100"></span>
                 </button>
             </div>
             <div class="mb-2 flex shrink-0 items-center gap-3">
-                <span class="text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                <span class="text-xs tabular-nums text-gray-500 dark:text-zinc-400">
                     {{ stat.downloaded.toLocaleString() }} / {{ stat.count.toLocaleString() }} · {{ progress }}%
                 </span>
                 <button type="button" role="switch" :aria-checked="showCachedOnly"
-                    class="flex items-center gap-2 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200"
+                    class="flex items-center gap-2 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-200"
                     @click="showCachedOnly = !showCachedOnly">
                     <span class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
-                        :class="showCachedOnly ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-700'">
+                        :class="showCachedOnly ? 'bg-blue-600' : 'bg-gray-300 dark:bg-zinc-700/70'">
                         <span class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
                             :class="showCachedOnly ? 'translate-x-[18px]' : 'translate-x-[3px]'"></span>
                     </span>
@@ -77,7 +77,7 @@
             </div>
         </div>
 
-        <div v-if="!loading && displayedVideos.length === 0" class="flex flex-col items-center justify-center py-24 text-gray-400">
+        <div v-if="!loading && displayedVideos.length === 0" class="flex flex-col items-center justify-center py-24 text-gray-400 dark:text-zinc-400">
             <svg class="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="3.5" y="5" width="17" height="14" rx="2" stroke-width="1.5"></rect>
                 <path stroke-linecap="round" stroke-width="1.5" d="M8 10h8M8 14h5"></path>
@@ -87,9 +87,9 @@
 
         <div v-else class="mt-5 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             <article v-for="video in displayedVideos" :key="video.id" :data-video-id="video.id"
-                class="group relative min-w-0">
+                class="group relative min-w-0 dark:rounded-xl dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:p-3 dark:shadow-lg dark:shadow-black/30">
                 <RouterLink :to="{ name: 'video-id', params: { id: video.id } }"
-                    class="relative block overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800"
+                    class="relative block overflow-hidden rounded-lg bg-gray-100 dark:border dark:border-white/[0.08] dark:bg-zinc-800"
                     :style="{ aspectRatio: '4/3' }">
                     <Image class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                         :src="video.cover_image_url ?? video.cover_info?.image_url ?? '/assets/images/notfound.webp'"
@@ -138,18 +138,18 @@
                 </span>
 
                 <RouterLink :to="{ name: 'video-id', params: { id: video.id } }"
-                    class="mt-2 block line-clamp-2 text-sm leading-snug text-gray-800 transition-colors hover:text-blue-600 dark:text-gray-200 dark:hover:text-blue-400"
+                    class="mt-2 block line-clamp-2 text-sm leading-snug text-gray-800 transition-colors hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400"
                     :title="video.title">
                     {{ video.title }}
                 </RouterLink>
-                <div class="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-gray-400 dark:text-gray-500">
+                <div class="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-gray-400 dark:text-zinc-500">
                     <span>{{ formatTimestamp(video.pubtime, "yyyy.mm.dd") }}</span>
                     <span v-if="video.fav_time > 0">· {{ formatTimestamp(video.fav_time, "yyyy.mm.dd") }}</span>
                 </div>
             </article>
         </div>
 
-        <div ref="sentinel" class="mt-8 flex h-10 items-center justify-center text-xs text-gray-400">
+        <div ref="sentinel" class="mt-8 flex h-10 items-center justify-center text-xs text-gray-400 dark:text-zinc-500">
             <span v-if="displayCount < dataList.length">{{ t('progress.loadingMore') }}</span>
             <span v-else-if="dataList.length > 0">{{ t('progress.allShown') }}</span>
         </div>
@@ -159,7 +159,7 @@
             leave-active-class="transition duration-150 ease-in"
             leave-from-class="opacity-100" leave-to-class="opacity-0">
             <button v-if="showBackToTop" type="button" @click="scrollToTop"
-                class="fixed bottom-6 right-6 z-40 flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition-colors hover:text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400 dark:hover:text-white"
+                class="fixed bottom-6 right-6 z-40 flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition-colors hover:text-gray-900 dark:border-white/[0.12] dark:bg-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-100"
                 :aria-label="t('common.backToTop')">
                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 19V5M5 12l7-7 7 7"></path>

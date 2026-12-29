@@ -1,15 +1,15 @@
 <template>
-    <div class="min-h-screen bg-gray-100 p-4 md:p-6">
+    <div class="min-h-screen bg-gray-100 p-4 md:p-6 dark:bg-zinc-950">
         <div class="max-w-5xl mx-auto">
             <div class="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
                 <div>
-                    <h1 class="text-2xl md:text-3xl font-bold text-gray-800 flex items-center gap-2">
+                    <h1 class="text-2xl md:text-3xl font-bold text-gray-800 flex items-center gap-2 dark:text-zinc-100">
                         {{ t('cookie.title') }}
                     </h1>
-                    <p class="text-sm text-gray-500 mt-1">{{ t('cookie.subtitle') }}</p>
+                    <p class="text-sm text-gray-500 mt-1 dark:text-zinc-400">{{ t('cookie.subtitle') }}</p>
                 </div>
                 <button @click="refreshAll" :disabled="refreshing"
-                    class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-60 disabled:cursor-not-allowed">
+                    class="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-60 disabled:cursor-not-allowed dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                     <svg :class="['w-4 h-4', refreshing ? 'animate-spin' : '']" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                             d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"></path>
@@ -42,22 +42,22 @@
             <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 <!-- 左列：状态 + 手动上传 -->
                 <div class="space-y-6">
-                    <section class="bg-white rounded-lg shadow-lg overflow-hidden">
-                        <div class="p-5 md:p-6 border-b border-gray-200">
-                            <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                    <section class="bg-white rounded-lg shadow-lg overflow-hidden dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                        <div class="p-5 md:p-6 border-b border-gray-200 dark:border-white/[0.07]">
+                            <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2 dark:text-zinc-100">
                                 <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
                                         d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"></path>
                                 </svg>
                                 {{ t('cookie.statusTitle') }}
                             </h2>
-                            <p class="text-sm text-gray-500 mt-1">{{ t('cookie.statusDesc') }}</p>
+                            <p class="text-sm text-gray-500 mt-1 dark:text-zinc-400">{{ t('cookie.statusDesc') }}</p>
                         </div>
                         <div class="p-5 md:p-6 space-y-4">
-                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg">
+                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                                 <div>
-                                    <div class="text-sm font-medium text-gray-700">{{ t('cookie.fileStatus') }}</div>
-                                    <div class="text-xs text-gray-500 mt-1">
+                                    <div class="text-sm font-medium text-gray-700 dark:text-zinc-200">{{ t('cookie.fileStatus') }}</div>
+                                    <div class="text-xs text-gray-500 mt-1 dark:text-zinc-400">
                                         {{ exist === true ? t('cookie.existDesc') : exist === false ? t('cookie.notExistDesc') : t('cookie.loading') }}
                                     </div>
                                 </div>
@@ -66,10 +66,10 @@
                                 </span>
                             </div>
                             <!-- Cookie 格式/内容检查（与登录态分离，风控暂停时也能反馈格式内容是否正确） -->
-                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg">
+                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                                 <div>
-                                    <div class="text-sm font-medium text-gray-700">{{ t('cookie.contentStatus') }}</div>
-                                    <div class="text-xs text-gray-500 mt-1">
+                                    <div class="text-sm font-medium text-gray-700 dark:text-zinc-200">{{ t('cookie.contentStatus') }}</div>
+                                    <div class="text-xs text-gray-500 mt-1 dark:text-zinc-400">
                                         <span v-if="formatValid === true && hasSessdata === true">{{ t('cookie.contentValidDesc', { count: cookieCount }) }}</span>
                                         <span v-else-if="formatValid === true && hasSessdata === false">{{ t('cookie.contentMissingSess') }}</span>
                                         <span v-else-if="formatValid === false">{{ validationReason || t('cookie.contentInvalidDesc') }}</span>
@@ -80,10 +80,10 @@
                                     {{ formatValid === true && hasSessdata === true ? t('cookie.contentValid') : formatValid === true && hasSessdata === false ? t('cookie.contentIncomplete') : formatValid === false ? t('cookie.contentInvalid') : t('cookie.unchecked') }}
                                 </span>
                             </div>
-                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg">
+                            <div class="flex items-center justify-between gap-4 p-4 bg-gray-50 rounded-lg dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                                 <div>
-                                    <div class="text-sm font-medium text-gray-700">{{ t('cookie.cookieStatus') }}</div>
-                                    <div class="text-xs text-gray-500 mt-1">
+                                    <div class="text-sm font-medium text-gray-700 dark:text-zinc-200">{{ t('cookie.cookieStatus') }}</div>
+                                    <div class="text-xs text-gray-500 mt-1 dark:text-zinc-400">
                                         <span v-if="suspended">{{ t('cookie.suspendedDesc') }}<span v-if="suspendUntil"> · {{ t('cookie.suspendedUntil', { time: suspendUntil }) }}</span></span>
                                         <span v-else-if="valid === true">{{ t('cookie.validDesc') }}</span>
                                         <span v-else-if="valid === false">{{ validationReason || t('cookie.invalidDesc') }}</span>
@@ -101,19 +101,19 @@
                                     {{ uploading ? t('cookie.uploading') : t('cookie.upload') }}
                                 </button>
                                 <button @click="checkValid" :disabled="checking || uploading || exist !== true"
-                                    class="inline-flex items-center justify-center gap-2 py-2.5 px-6 rounded-lg border border-purple-200 text-purple-700 bg-white hover:bg-purple-50 transition duration-200 text-sm font-medium disabled:opacity-60 disabled:cursor-not-allowed">
+                                    class="inline-flex items-center justify-center gap-2 py-2.5 px-6 rounded-lg border border-purple-200 text-purple-700 bg-white hover:bg-purple-50 transition duration-200 text-sm font-medium disabled:opacity-60 disabled:cursor-not-allowed dark:border-purple-500/30 dark:bg-zinc-800/75 dark:text-purple-300 dark:hover:bg-purple-500/15">
                                     {{ checking ? t('cookie.checking') : t('cookie.check') }}
                                 </button>
                             </div>
                         </div>
                     </section>
-                    <section class="bg-white rounded-lg shadow-lg p-5 md:p-6">
+                    <section class="bg-white rounded-lg shadow-lg p-5 md:p-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
                         <div role="button" tabindex="0" @click="chooseFile" @keydown.enter.prevent="chooseFile"
                             @dragenter.prevent="dragActive = true" @dragover.prevent="dragActive = true"
                             @dragleave.prevent="dragActive = false" @drop.prevent="onDrop"
                             :class="[
                                 'rounded-xl border-2 border-dashed p-6 text-center cursor-pointer transition duration-200',
-                                dragActive ? 'border-purple-500 bg-purple-50' : 'border-gray-300 hover:border-purple-400 hover:bg-gray-50',
+                                dragActive ? 'border-purple-500 bg-purple-50 dark:border-sky-500/60 dark:bg-sky-500/10' : 'border-gray-300 hover:border-purple-400 hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-950/40 dark:hover:border-sky-500/50 dark:hover:bg-zinc-800/60',
                                 uploading ? 'opacity-60 pointer-events-none' : ''
                             ]">
                             <div class="mb-2 flex justify-center text-gray-400">
@@ -125,25 +125,25 @@
                                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M12 16V4m0 0L8 8m4-4l4 4M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2"></path>
                                 </svg>
                             </div>
-                            <div class="font-medium text-gray-700">{{ uploading ? t('cookie.uploading') : t('cookie.dropTitle') }}</div>
-                            <div class="text-xs text-gray-500 mt-1">{{ t('cookie.dropDesc') }}</div>
+                            <div class="font-medium text-gray-700 dark:text-zinc-200">{{ uploading ? t('cookie.uploading') : t('cookie.dropTitle') }}</div>
+                            <div class="text-xs text-gray-500 mt-1 dark:text-zinc-400">{{ t('cookie.dropDesc') }}</div>
                         </div>
-                        <p class="text-xs text-gray-400 mt-3 leading-relaxed">{{ t('cookie.dropHint') }}</p>
+                        <p class="text-xs text-gray-400 mt-3 leading-relaxed dark:text-zinc-500">{{ t('cookie.dropHint') }}</p>
                         <input ref="fileInput" class="hidden" type="file" accept=".txt,text/plain" @change="onFileChange" />
                     </section>
                 </div>
                 <!-- 右列：自动同步（密钥配置 + 推送地址 + 油猴脚本） -->
-                <section class="bg-white rounded-lg shadow-lg overflow-hidden flex flex-col">
-                    <div class="p-5 md:p-6 border-b border-gray-200">
+                <section class="bg-white rounded-lg shadow-lg overflow-hidden flex flex-col dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                    <div class="p-5 md:p-6 border-b border-gray-200 dark:border-white/[0.07]">
                         <div class="flex items-start justify-between gap-3">
                             <div>
-                                <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2">
+                                <h2 class="text-lg font-semibold text-gray-800 flex items-center gap-2 dark:text-zinc-100">
                                     <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"></path>
                                     </svg>
                                     {{ t('cookie.autoSyncTitle') }}
                                 </h2>
-                                <p class="text-sm text-gray-500 mt-1">{{ t('cookie.autoSyncDesc') }}</p>
+                                <p class="text-sm text-gray-500 mt-1 dark:text-zinc-400">{{ t('cookie.autoSyncDesc') }}</p>
                             </div>
                             <span :class="['inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold flex-shrink-0', configured === true ? 'bg-green-100 text-green-700' : configured === false ? 'bg-amber-100 text-amber-700' : 'bg-gray-200 text-gray-600']">
                                 {{ configured === true ? t('cookie.pushConfigured') : configured === false ? t('cookie.pushNotConfigured') : '—' }}
@@ -152,64 +152,64 @@
                     </div>
                     <div class="p-5 md:p-6 space-y-5 flex-1">
                         <!-- 推送密钥配置（从设置页迁入） -->
-                        <div class="p-4 bg-gray-50 rounded-lg space-y-4">
+                        <div class="p-4 bg-gray-50 rounded-lg space-y-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                             <div>
-                                <h3 class="text-sm font-semibold text-gray-800">{{ t('settings.cookieSync.statusLabel') }}</h3>
-                                <p class="text-xs text-gray-500 mt-1">
+                                <h3 class="text-sm font-semibold text-gray-800 dark:text-zinc-100">{{ t('settings.cookieSync.statusLabel') }}</h3>
+                                <p class="text-xs text-gray-500 mt-1 dark:text-zinc-400">
                                     {{ configured === true ? t('settings.cookieSync.statusDescConfigured') : t('settings.cookieSync.statusDescUnconfigured') }}
                                 </p>
                             </div>
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.cookieSync.currentKey') }}</label>
+                                <label class="block text-sm font-medium text-gray-700 mb-1 dark:text-zinc-200">{{ t('settings.cookieSync.currentKey') }}</label>
                                 <div class="flex items-center gap-2">
                                     <input :value="displayedCookiePushKey()" readonly
-                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs md:text-sm font-mono text-gray-700" />
+                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-white text-xs md:text-sm font-mono text-gray-700 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100" />
                                     <button type="button" @click="cookiePushKeyMasked = !cookiePushKeyMasked" :disabled="!cookiePushKey"
-                                        class="flex-shrink-0 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-50">
+                                        class="flex-shrink-0 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:bg-zinc-700/70">
                                         {{ cookiePushKeyMasked ? t('settings.cookieSync.keyShow') : t('settings.cookieSync.keyHide') }}
                                     </button>
                                 </div>
                                 <div class="flex flex-wrap gap-2 mt-2">
                                     <button type="button" @click="copyCookiePushKey" :disabled="!cookiePushKey"
-                                        class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-50">
+                                        class="rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs font-medium text-gray-600 transition hover:bg-gray-50 disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:bg-zinc-700/70">
                                         {{ t('settings.cookieSync.keyCopy') }}
                                     </button>
                                     <button type="button" @click="rotateCookiePushKeyHandler" :disabled="cookiePushKeyLoading"
-                                        class="rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs font-medium text-amber-600 transition hover:bg-amber-50 disabled:opacity-50">
+                                        class="rounded-lg border border-amber-200 bg-white px-3 py-1.5 text-xs font-medium text-amber-600 transition hover:bg-amber-50 disabled:opacity-50 dark:border-amber-500/30 dark:bg-zinc-800/75 dark:text-amber-300 dark:hover:bg-amber-500/15">
                                         {{ t('settings.cookieSync.keyRotate') }}
                                     </button>
                                 </div>
                             </div>
                             <div>
-                                <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.cookieSync.customKey') }}</label>
+                                <label class="block text-sm font-medium text-gray-700 mb-1 dark:text-zinc-200">{{ t('settings.cookieSync.customKey') }}</label>
                                 <div class="flex flex-col sm:flex-row gap-2">
                                     <input v-model="cookiePushKeyInput" type="password" autocomplete="new-password"
                                         :placeholder="t('settings.cookieSync.customKeyPlaceholder')"
-                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm text-gray-700" />
+                                        class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-white text-sm text-gray-700 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100" />
                                     <button type="button" @click="saveCookiePushKeyHandler" :disabled="cookiePushKeyLoading"
-                                        class="flex-shrink-0 rounded-lg border border-purple-200 bg-white px-4 py-2 text-sm font-medium text-purple-700 transition hover:bg-purple-50 disabled:opacity-50">
+                                        class="flex-shrink-0 rounded-lg border border-purple-200 bg-white px-4 py-2 text-sm font-medium text-purple-700 transition hover:bg-purple-50 disabled:opacity-50 dark:border-purple-500/30 dark:bg-zinc-800/75 dark:text-purple-300 dark:hover:bg-purple-500/15">
                                         {{ cookiePushKeyLoading ? t('settings.cookieSync.saving') : t('settings.cookieSync.saveKey') }}
                                     </button>
                                 </div>
-                                <p class="text-xs text-gray-400 mt-1">{{ t('settings.cookieSync.customKeyHint') }}</p>
+                                <p class="text-xs text-gray-400 mt-1 dark:text-zinc-500">{{ t('settings.cookieSync.customKeyHint') }}</p>
                             </div>
                         </div>
 
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('cookie.endpointLabel') }}</label>
+                            <label class="block text-sm font-medium text-gray-700 mb-1 dark:text-zinc-200">{{ t('cookie.endpointLabel') }}</label>
                             <div class="flex items-center gap-2">
                                 <input :value="endpoint" readonly
-                                    class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-xs md:text-sm font-mono text-gray-700" />
+                                    class="flex-1 min-w-0 px-3 py-2 border border-gray-300 rounded-lg bg-gray-50 text-xs md:text-sm font-mono text-gray-700 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100" />
                                 <button type="button" @click="copyCookiePushEndpoint"
-                                    class="flex-shrink-0 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition">
+                                    class="flex-shrink-0 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:bg-zinc-700/70">
                                     {{ t('settings.cookieSync.copy') }}
                                 </button>
                             </div>
-                            <p class="text-xs text-gray-400 mt-1 leading-relaxed">{{ t('settings.cookieSync.endpointHint') }}</p>
+                            <p class="text-xs text-gray-400 mt-1 leading-relaxed dark:text-zinc-500">{{ t('settings.cookieSync.endpointHint') }}</p>
                         </div>
 
-                        <div class="p-4 bg-gray-50 rounded-lg space-y-3">
-                            <div class="text-sm text-gray-700">
+                        <div class="p-4 bg-gray-50 rounded-lg space-y-3 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
+                            <div class="text-sm text-gray-700 dark:text-zinc-300">
                                 {{ configured === true ? t('cookie.keyHintConfigured') : t('cookie.keyHintNotConfigured') }}
                             </div>
                             <div class="flex flex-wrap gap-2">
@@ -219,9 +219,9 @@
                                 </a>
                             </div>
                         </div>
-                        <ol class="space-y-3 text-sm text-gray-600">
+                        <ol class="space-y-3 text-sm text-gray-600 dark:text-zinc-300">
                             <li v-for="(step, idx) in steps" :key="idx" class="flex items-start gap-3">
-                                <span class="flex-shrink-0 w-6 h-6 rounded-full bg-purple-100 text-purple-700 text-xs font-bold flex items-center justify-center">{{ idx + 1 }}</span>
+                                <span class="flex-shrink-0 w-6 h-6 rounded-full bg-purple-100 text-purple-700 text-xs font-bold flex items-center justify-center dark:bg-purple-500/15 dark:text-purple-300">{{ idx + 1 }}</span>
                                 <span class="leading-relaxed">{{ step }}</span>
                             </li>
                         </ol>

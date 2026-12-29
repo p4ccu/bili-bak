@@ -1,116 +1,199 @@
 <template>
-    <div class="-mx-2 -mt-2 md:m-4">
+    <div class="-mx-2 -mt-2 md:-mx-6 md:-mt-6">
         <div class="hidden md:block">
-            <Breadcrumbs :items="breadcrumbItems">
+            <Breadcrumbs :items="breadcrumbItems" compact>
                 <template #actions>
-                    <div class="text-sm text-gray-600 bg-gray-100 px-3 py-1 rounded-full hidden md:block">
+                    <div class="hidden rounded-full bg-gray-100 px-2 py-0.5 text-xs text-gray-600 md:block dark:bg-zinc-800 dark:text-zinc-300">
                         {{ videoId }}
                     </div>
                 </template>
             </Breadcrumbs>
         </div>
 
-        <div class="flex flex-col gap-0 md:grid md:grid-cols-[minmax(0,1fr)_18rem] md:items-start md:gap-4" v-if="videoInfo != null">
-            <!-- 标题+UP主信息：移动端位于播放器与简介/评论切换栏下方；桌面/平板位于顶部横跨两列 -->
-            <div ref="titleHeaderRef" class="order-3 mb-3 border-y border-gray-100 bg-white px-3 py-3 dark:border-gray-800 dark:bg-gray-950 md:order-none md:col-span-2 md:row-start-1 md:mb-0 md:rounded-xl md:border md:border-gray-200/50 md:bg-white/90 md:p-4 md:shadow-lg md:backdrop-blur-sm dark:md:border-gray-800 dark:md:bg-gray-900/90"
-                :class="mobileTab === 'comments' ? 'hidden md:block' : ''">
-                        <div class="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
-                            <div class="order-2 min-w-0 flex-1 md:order-none">
-                                <!-- 标题即"在哔哩哔哩观看"入口；单行展示，超长省略 -->
-                                <h2 class="min-w-0 text-base font-semibold leading-snug text-gray-900 dark:text-gray-100 sm:text-lg md:text-xl lg:text-2xl">
-                                    <a :href="bilibiliUrl(videoInfo)" target="_blank" rel="noopener noreferrer"
-                                        class="flex min-w-0 max-w-full items-center gap-1.5 text-gray-900 transition-colors duration-200 hover:text-blue-600 dark:text-gray-100"
-                                        :title="videoInfo.title">
-                                        <span class="truncate">{{ videoInfo.title }}</span>
-                                        <svg class="h-3.5 w-3.5 flex-shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
-                                        </svg>
-                                    </a>
-                                </h2>
-                                <!-- 元信息行：播放量 / 弹幕数 / 视频发布时间 -->
-                                <div class="mt-2 flex flex-wrap items-center gap-x-3 sm:gap-x-4 gap-y-1 text-xs sm:text-sm text-gray-600">
-                                    <span>{{ t('video.viewCount') }} {{ (videoInfo.view ?? 0).toLocaleString() }}</span>
-                                    <span>{{ t('video.danmakuCount') }} {{ (videoInfo.danmaku_count ?? 0).toLocaleString() }}</span>
-                                    <span>{{ t('video.publishTime') }} {{ formatTimestamp(videoInfo.pubtime, "yyyy-mm-dd hh:ii:ss") }}</span>
-                                    <!-- 第21项：连播开关（苹果风格 iOS 开关）+ 连播范围胶囊标签 -->
-                                    <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
-                                        :class="autoPlayNext ? 'bg-green-100 text-green-700 border border-green-200' : 'bg-gray-100 text-gray-500 border border-gray-200'">
-                                        {{ autoPlayScopeLabel }}
-                                    </span>
-                                    <label class="inline-flex items-center cursor-pointer select-none" :title="t('video.autoplay')">
-                                        <span class="text-xs sm:text-sm text-gray-600 mr-2">{{ t('video.autoplay') }}</span>
-                                        <!-- 苹果 iOS 风格开关：圆角轨道 + 白色圆形滑块平移 -->
-                                        <span class="relative inline-block">
-                                            <input type="checkbox" v-model="autoPlayNext" class="sr-only peer">
-                                            <div class="w-[50px] h-[30px] rounded-full bg-gray-200 peer-checked:bg-green-500 transition-colors duration-300 ease-in-out after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:h-[26px] after:w-[26px] after:rounded-full after:bg-white after:shadow-[0_2px_5px_rgba(0,0,0,0.25)] after:transition-transform after:duration-300 after:ease-in-out peer-checked:after:translate-x-[20px]"></div>
-                                        </span>
-                                    </label>
-                                </div>
-                            </div>
-                            <!-- 标题右侧：UP 主信息 -->
-                            <div v-if="videoInfo.upper" class="order-1 flex flex-shrink-0 items-center space-x-2.5 rounded-lg border border-gray-200/50 bg-gray-50 px-2.5 py-1.5 dark:border-gray-700/60 dark:bg-gray-800/60 md:order-none md:space-x-3 md:px-3 md:py-2">
-                                <div class="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 bg-gradient-to-br from-pink-400 to-purple-500">
-                                    <img :src="videoInfo.upper.cover_info?.image_url" :alt="t('video.upperAvatar')" class="w-full h-full object-cover">
-                                </div>
-                                <div class="min-w-0 cursor-pointer" @click="openUpperSpace(videoInfo.upper.mid)">
-                                    <h3 class="font-semibold text-gray-800 truncate dark:text-gray-100">{{ videoInfo.upper.name }}</h3>
-                                    <span class="text-xs text-gray-500 dark:text-gray-400">UID: {{ videoInfo.upper.mid }}</span>
-                                </div>
-                                <a :href="upperSpaceUrl(videoInfo.upper.mid)" target="_blank" rel="noopener noreferrer"
-                                    class="hidden md:inline-flex items-center gap-1 rounded-lg border border-gray-300 bg-transparent px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:border-gray-600 dark:text-gray-200 dark:hover:border-gray-500 dark:hover:bg-gray-700 flex-shrink-0">
-                                    <span>{{ t('video.visitSpace') }}</span>
-                                    <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
-                                    </svg>
-                                </a>
-                            </div>
+        <div class="flex flex-col gap-0 md:grid md:items-start md:gap-2"
+            :class="hasSidebar ? 'md:grid-cols-[minmax(0,1fr)_16rem] lg:grid-cols-[minmax(0,1fr)_18rem]' : 'md:grid-cols-1'" v-if="videoInfo != null">
+            <!-- 桌面/平板（>=768px，覆盖 macOS 与 iPad 横竖屏）：紧凑标题栏 + 单行连播栏 -->
+            <div ref="titleHeaderRef" class="hidden md:col-span-2 md:row-start-1 md:block md:rounded-lg md:border md:border-gray-200/50 md:bg-white/90 md:px-3 md:py-1.5 md:shadow-sm md:backdrop-blur-sm md:dark:border-white/[0.08] md:dark:bg-zinc-900/90 md:dark:shadow-lg md:dark:shadow-black/30">
+                <!-- 标题行：单行截断（hover 显示完整 title）+ 紧凑 UP 信息 -->
+                <div class="flex min-w-0 items-center gap-2">
+                    <h2 class="min-w-0 flex-1 truncate text-sm font-semibold leading-5 text-gray-900 dark:text-zinc-100 xl:text-base">
+                        <a :href="bilibiliUrl(videoInfo)" target="_blank" rel="noopener noreferrer"
+                            class="inline-flex min-w-0 max-w-full items-center gap-1 text-gray-900 transition-colors duration-200 hover:text-blue-600 dark:text-zinc-100"
+                            :title="videoInfo.title">
+                            <span class="truncate">{{ videoInfo.title }}</span>
+                            <svg class="h-3 w-3 flex-shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
+                            </svg>
+                        </a>
+                    </h2>
+                    <div v-if="videoInfo.upper" class="flex shrink-0 items-center gap-1.5 rounded-md border border-gray-200/50 bg-gray-50 px-1.5 py-0.5 dark:border-white/[0.12] dark:bg-zinc-800/75">
+                        <div class="h-5 w-5 flex-shrink-0 overflow-hidden rounded-full bg-gradient-to-br from-pink-400 to-purple-500">
+                            <img :src="videoInfo.upper.cover_info?.image_url" :alt="t('video.upperAvatar')" class="h-full w-full object-cover">
+                        </div>
+                        <div class="flex min-w-0 cursor-pointer items-center gap-1.5" @click="openUpperSpace(videoInfo.upper.mid)">
+                            <h3 class="max-w-[7rem] truncate text-xs font-semibold leading-4 text-gray-800 dark:text-zinc-100">{{ videoInfo.upper.name }}</h3>
+                            <span class="hidden text-[11px] text-gray-500 lg:inline dark:text-zinc-400">UID: {{ videoInfo.upper.mid }}</span>
+                        </div>
+                        <a :href="upperSpaceUrl(videoInfo.upper.mid)" target="_blank" rel="noopener noreferrer"
+                            class="inline-flex h-5 w-5 flex-shrink-0 items-center justify-center rounded text-gray-500 transition-colors hover:bg-gray-200 hover:text-gray-900 dark:text-zinc-400 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100"
+                            :title="t('video.visitSpace')" :aria-label="t('video.visitSpace')">
+                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
+                            </svg>
+                        </a>
+                    </div>
+                </div>
+                <!-- 连播栏：左侧状态+元信息截断，右侧全部连播按钮强制同一行不换行 -->
+                <div class="mt-1 flex flex-nowrap items-center justify-between gap-2 border-t border-gray-100 pt-1 dark:border-white/[0.07]">
+                    <div class="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+                        <span class="inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium"
+                            :class="autoPlayNext ? 'border border-green-200 bg-green-100 text-green-700 dark:border-green-500/30 dark:bg-green-500/15 dark:text-green-300' : 'border border-gray-200 bg-gray-100 text-gray-500 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-400'">
+                            {{ autoPlayScopeLabel }}
+                        </span>
+                        <span class="min-w-0 flex-1 truncate text-[11px] leading-4 text-gray-500 dark:text-zinc-400" :title="videoMetaText">
+                            <span class="mr-2">{{ t('video.viewCount') }} <span :title="fullCountText(videoInfo.view)">{{ formatViewCount(videoInfo.view ?? 0) }}</span></span>
+                            <span class="mr-2">{{ t('video.danmakuCount') }} <span :title="fullCountText(videoInfo.danmaku_count)">{{ formatViewCount(videoInfo.danmaku_count ?? 0) }}</span></span>
+                            <span class="hidden lg:inline">{{ t('video.publishTime') }} {{ formatTimestamp(videoInfo.pubtime, "yyyy-mm-dd hh:ii:ss") }}</span>
+                        </span>
+                    </div>
+                    <div class="flex shrink-0 flex-nowrap items-center gap-1 whitespace-nowrap">
+                        <template v-if="hasMultiParts">
+                            <button type="button" @click="playPrevPart" :disabled="!canPlayPrevPart"
+                                class="inline-flex h-6 items-center justify-center gap-0.5 rounded-md border border-gray-200 px-1.5 text-[11px] font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70"
+                                :title="t('video.prevPart')" :aria-label="t('video.prevPart')">
+                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"></path></svg>
+                                <span class="hidden xl:inline">{{ t('video.prevPart') }}</span>
+                            </button>
+                            <button type="button" @click="playNextPart" :disabled="!canPlayNextPart"
+                                class="inline-flex h-6 items-center justify-center gap-0.5 rounded-md border border-gray-200 px-1.5 text-[11px] font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70"
+                                :title="t('video.nextPart')" :aria-label="t('video.nextPart')">
+                                <span class="hidden xl:inline">{{ t('video.nextPart') }}</span>
+                                <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"></path></svg>
+                            </button>
+                        </template>
+                        <button type="button" @click="togglePlayOrder"
+                            class="inline-flex h-6 items-center justify-center gap-0.5 rounded-md border border-gray-200 px-1.5 text-[11px] font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70"
+                            :title="playOrderLabel" :aria-label="playOrderLabel">
+                            <svg v-if="playOrder === 'shuffle'" class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h3l10 12h3M4 18h3L17 6h3M17 3l3 3-3 3M17 15l3 3-3 3"></path></svg>
+                            <svg v-else class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h10M4 18h6"></path></svg>
+                            <span class="hidden xl:inline">{{ playOrderLabel }}</span>
+                        </button>
+                        <label class="inline-flex h-6 shrink-0 cursor-pointer select-none items-center gap-1.5 rounded-md px-1 text-[11px] text-gray-600 dark:text-zinc-300"
+                            :title="t('video.autoplay')" :aria-label="t('video.autoplay')">
+                            <span class="hidden xl:inline">{{ t('video.autoplay') }}</span>
+                            <span class="relative inline-block align-middle">
+                                <input type="checkbox" v-model="autoPlayNext" class="peer sr-only" :aria-label="t('video.autoplay')">
+                                <span class="block h-[18px] w-[32px] rounded-full bg-gray-200 transition-colors duration-200 peer-checked:bg-green-500 after:absolute after:left-[2px] after:top-[2px] after:h-[14px] after:w-[14px] after:rounded-full after:bg-white after:shadow-[0_1px_2px_rgba(0,0,0,0.25)] after:transition-transform after:duration-200 after:content-[''] peer-checked:after:translate-x-[14px]"></span>
+                            </span>
+                        </label>
+                        <button v-if="hasSidebar" type="button" @click="scrollToPlaylist"
+                            class="inline-flex h-6 items-center justify-center gap-0.5 rounded-md border border-gray-200 px-1.5 text-[11px] font-medium text-gray-600 transition-colors hover:border-gray-300 hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70"
+                            :title="t('video.playlist')" :aria-label="t('video.playlist')">
+                            <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h10"></path></svg>
+                            <span class="hidden xl:inline">{{ t('video.playlist') }}</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 移动端标题卡片（<768px，保持现有 B 站样式布局） -->
+            <div class="order-3 mb-3 border-y border-gray-100 bg-white px-3 py-3 dark:border-white/[0.07] dark:bg-zinc-900 md:hidden"
+                :class="mobileTab === 'comments' ? 'hidden' : ''">
+                <div class="flex flex-col gap-3">
+                    <div class="order-2 min-w-0">
+                        <h2 class="min-w-0 text-base font-semibold leading-snug text-gray-900 dark:text-zinc-100 sm:text-lg">
+                            <a :href="bilibiliUrl(videoInfo)" target="_blank" rel="noopener noreferrer"
+                                class="flex min-w-0 max-w-full items-center gap-1.5 text-gray-900 transition-colors duration-200 hover:text-blue-600 dark:text-zinc-100"
+                                :title="videoInfo.title">
+                                <span class="truncate">{{ videoInfo.title }}</span>
+                                <svg class="h-3.5 w-3.5 flex-shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
+                                </svg>
+                            </a>
+                        </h2>
+                        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-600 sm:text-sm">
+                            <span>{{ t('video.viewCount') }} <span :title="fullCountText(videoInfo.view)">{{ formatViewCount(videoInfo.view ?? 0) }}</span></span>
+                            <span>{{ t('video.danmakuCount') }} <span :title="fullCountText(videoInfo.danmaku_count)">{{ formatViewCount(videoInfo.danmaku_count ?? 0) }}</span></span>
+                            <span>{{ t('video.publishTime') }} {{ formatTimestamp(videoInfo.pubtime, "yyyy-mm-dd hh:ii:ss") }}</span>
+                            <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium"
+                                :class="autoPlayNext ? 'bg-green-100 text-green-700 border border-green-200 dark:border-green-500/30 dark:bg-green-500/15 dark:text-green-300' : 'bg-gray-100 text-gray-500 border border-gray-200 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-400'">
+                                {{ autoPlayScopeLabel }}
+                            </span>
+                            <label class="inline-flex items-center cursor-pointer select-none" :title="t('video.autoplay')">
+                                <span class="text-xs sm:text-sm text-gray-600 mr-2">{{ t('video.autoplay') }}</span>
+                                <span class="relative inline-block">
+                                    <input type="checkbox" v-model="autoPlayNext" class="sr-only peer" :aria-label="t('video.autoplay')">
+                                    <span class="block w-[50px] h-[30px] rounded-full bg-gray-200 peer-checked:bg-green-500 transition-colors duration-300 ease-in-out after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:h-[26px] after:w-[26px] after:rounded-full after:bg-white after:shadow-[0_2px_5px_rgba(0,0,0,0.25)] after:transition-transform after:duration-300 after:ease-in-out peer-checked:after:translate-x-[20px]"></span>
+                                </span>
+                            </label>
                         </div>
                     </div>
+                    <div v-if="videoInfo.upper" class="order-1 flex flex-shrink-0 items-center space-x-2.5 rounded-lg border border-gray-200/50 bg-gray-50 px-2.5 py-1.5 dark:border-white/[0.12] dark:bg-zinc-800/75">
+                        <div class="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 bg-gradient-to-br from-pink-400 to-purple-500">
+                            <img :src="videoInfo.upper.cover_info?.image_url" :alt="t('video.upperAvatar')" class="w-full h-full object-cover">
+                        </div>
+                        <div class="min-w-0 cursor-pointer" @click="openUpperSpace(videoInfo.upper.mid)">
+                            <h3 class="font-semibold text-gray-800 truncate dark:text-zinc-100">{{ videoInfo.upper.name }}</h3>
+                            <span class="text-xs text-gray-500 dark:text-zinc-400">UID: {{ videoInfo.upper.mid }}</span>
+                        </div>
+                        <a :href="upperSpaceUrl(videoInfo.upper.mid)" target="_blank" rel="noopener noreferrer"
+                            class="hidden items-center gap-1 rounded-lg border border-gray-300 bg-transparent px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:border-gray-400 hover:bg-gray-100 hover:text-gray-900 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 flex-shrink-0">
+                            <span>{{ t('video.visitSpace') }}</span>
+                            <svg class="h-3 w-3 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
+                            </svg>
+                        </a>
+                    </div>
+                </div>
+            </div>
 
+            <!-- 左列整体（视频 + 简介 + 评论）：md 下作为单列纵向 flex，避免侧栏跨行撑高行距 -->
+            <div class="contents md:col-start-1 md:row-start-2 md:flex md:min-w-0 md:flex-col md:gap-4">
             <!-- 播放器：移动端最上方；桌面/平板位于左列顶部 -->
             <div ref="playerContainer" id="playerContainer" 
-                class="order-1 overflow-hidden bg-black md:order-none md:col-start-1 md:row-start-2 md:mb-0 md:border md:border-gray-200/50 md:bg-white md:shadow-lg">
+                class="order-1 overflow-hidden bg-black md:border md:border-gray-200/50 md:bg-white md:shadow-lg dark:ring-1 dark:ring-white/10 md:dark:border-white/[0.08] md:dark:bg-black">
                 <Player ref="playerRef" @ready="onPlayerReady" @ended="onPlayerEnded"
                     @playing="onPlayerPlaying" @waiting="onPlayerWaiting" @paused="onPlayerPaused"
+                    @timeupdate="onPlayerTimeUpdate"
                     :danmaku="danmaku" :url="currentPart?.url ?? ''" />
             </div>
 
             <!-- 移动端 B 站样式：简介 / 评论 切换栏 -->
-            <div class="order-2 flex h-11 items-center gap-6 border-b border-gray-100 bg-white px-3 md:hidden dark:border-gray-800 dark:bg-gray-950">
+            <div class="order-2 flex h-11 items-center gap-6 border-b border-gray-100 bg-white px-3 md:hidden dark:border-white/[0.07] dark:bg-zinc-900">
                 <button type="button" @click="mobileTab = 'intro'"
                     class="relative flex h-full items-center text-sm transition-colors"
-                    :class="mobileTab === 'intro' ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'">
+                    :class="mobileTab === 'intro' ? 'font-semibold text-gray-900 dark:text-zinc-100' : 'text-gray-500 dark:text-zinc-400'">
                     {{ t('video.sectionIntro') }}
                     <span v-if="mobileTab === 'intro'" class="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-pink-500"></span>
                 </button>
                 <button type="button" @click="mobileTab = 'comments'"
                     class="relative flex h-full items-center text-sm transition-colors"
-                    :class="mobileTab === 'comments' ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'">
+                    :class="mobileTab === 'comments' ? 'font-semibold text-gray-900 dark:text-zinc-100' : 'text-gray-500 dark:text-zinc-400'">
                     {{ t('video.sectionComments') }}
-                    <span v-if="commentTotal > 0" class="ml-1 text-xs font-normal text-gray-400">{{ commentTotal }}</span>
+                    <span v-if="commentTotal > 0" class="ml-1 text-xs font-normal text-gray-400 dark:text-zinc-500">{{ commentTotal }}</span>
                     <span v-if="mobileTab === 'comments'" class="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-pink-500"></span>
                 </button>
             </div>
 
             <!-- 简介内容（移动端简介页包含标题/操作/待播放清单，不包含评论） -->
             <div ref="descCardRef" 
-                class="order-4 mb-3 bg-white px-3 py-3 dark:bg-gray-950 md:order-none md:col-start-1 md:row-start-3 md:mb-0 md:rounded-xl md:border md:border-gray-200/50 md:bg-white/90 md:p-4 md:shadow-lg md:backdrop-blur-sm dark:md:border-gray-800 dark:md:bg-gray-900/90"
+                class="order-4 mb-3 bg-white px-3 py-3 dark:border-y dark:border-white/[0.07] dark:bg-zinc-900 md:mb-0 md:rounded-xl md:border md:border-gray-200/50 md:bg-white/90 md:p-4 md:shadow-lg md:backdrop-blur-sm md:dark:border-white/[0.08] md:dark:bg-zinc-900/90 md:dark:shadow-lg md:dark:shadow-black/30"
                 :class="mobileTab === 'comments' ? 'hidden md:block' : ''">
                         <div class="space-y-3 md:space-y-4">
                             <!-- 收藏时间（其余元信息保留在描述卡片中） -->
-                            <div class="hidden flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 md:flex">
+                            <div class="hidden flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 md:flex dark:text-zinc-400">
                                 <span>
                                     {{ t('video.favoriteTime') }}{{ t('common.colon') }}
                                     {{ videoInfo.fav_time ? formatTimestamp(videoInfo.fav_time, "yyyy-mm-dd hh:ii:ss") : '-' }}
                                 </span>
                             </div>
 
-                            <div class="bg-transparent p-0 md:rounded-lg md:bg-gray-50 md:p-4">
-                                <h3 class="mb-2 hidden items-center text-lg font-semibold text-gray-700 md:flex">
+                            <div class="bg-transparent p-0 md:rounded-lg md:bg-gray-50 md:p-4 md:dark:border md:dark:border-white/[0.12] md:dark:bg-zinc-800/75">
+                                <h3 class="mb-2 hidden items-center text-lg font-semibold text-gray-700 md:flex dark:text-zinc-200">
                                     <span class="w-1.5 h-1.5 bg-gray-400 rounded-full mr-2"></span>
                                     {{ t('video.videoDescription') }}
                                 </h3>
-                                <div class="text-sm text-gray-700 dark:text-gray-300 md:mt-4">
+                                <div class="text-sm text-gray-700 dark:text-zinc-300 md:mt-4">
                                     <p class="whitespace-pre-wrap leading-relaxed" :class="{ 'line-clamp-2 lg:line-clamp-none': !introExpanded }">{{ videoInfo?.intro || t('video.noIntro') }}</p>
                                     <button v-if="videoInfo?.intro" type="button" @click="introExpanded = !introExpanded"
                                         class="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-blue-600 lg:hidden dark:text-blue-400">
@@ -145,50 +228,58 @@
                                 </div>
                             </div>
 
-                            <div class="flex flex-nowrap items-stretch gap-2 overflow-x-auto border-t border-gray-200/60 pt-3 dark:border-gray-700/60">
+                            <div class="flex flex-nowrap items-stretch gap-2 overflow-x-auto border-t border-gray-200/60 pt-3 dark:border-white/[0.07]">
                                 <button type="button" @click="downloadVideo"
-                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                                     {{ t('video.downloadVideo') }}
                                 </button>
                                 <button type="button" @click="downloadDanmaku"
-                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                                     {{ t('video.downloadDanmaku') }}
                                 </button>
                                 <button type="button" @click="downloadCover"
-                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                                     {{ t('video.downloadCover') }}
                                 </button>
                                 <button type="button" @click="openDeleteModal"
-                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-600 transition-colors hover:border-red-300 hover:bg-red-50 sm:text-sm dark:border-red-500/30 dark:bg-transparent dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/10">
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-red-600 transition-colors hover:border-red-300 hover:bg-red-50 sm:text-sm dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 dark:hover:border-red-500/50 dark:hover:bg-red-500/15">
                                     {{ t('video.deleteVideo') }}
                                 </button>
                                 <button type="button" @click="handleUpdateStats"
-                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                                     {{ t('video.updateStat') }}
                                 </button>
                                 <button type="button" @click="handleUpdateDanmaku"
-                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                                     {{ t('video.updateDanmaku') }}
                                 </button>
                                 <button type="button" @click="handleUpdateComments"
-                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-gray-700 dark:bg-transparent dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                                    class="inline-flex h-9 min-w-[84px] flex-1 items-center justify-center whitespace-nowrap rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 sm:text-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                                     {{ t('video.updateComment') }}
                                 </button>
                             </div>
                         </div>
                     </div>
 
+            <!-- 评论：移动端评论页只显示评论；桌面/平板位于左列简介下方（归属左列纵向 flex） -->
+            <div ref="commentsWrapRef" class="order-6 px-2 pb-4 md:px-0 md:pb-0"
+                :class="mobileTab === 'intro' ? 'hidden md:block' : ''">
+                <VideoComments v-if="videoInfo && videoInfo.id" :video-id="videoInfo.id" :upper-id="videoInfo.upper_id"
+                    :hide-header="isMobileView" @total="commentTotal = $event" />
+            </div>
+            </div>
+
             <!-- 第21项：侧栏 = 分P列表（紧凑平铺） + 播放清单；移动端放在简介下方，评论页隐藏 -->
-            <div ref="rightColRef" class="order-5 mb-3 flex w-full flex-col gap-3 px-3 md:order-none md:col-start-2 md:row-start-2 md:row-span-3 md:mb-0 md:w-72 md:shrink-0 md:px-0"
+            <div ref="rightColRef" class="order-5 mb-3 flex w-full flex-col gap-3 px-3 md:col-start-2 md:row-start-2 md:mb-0 md:w-64 md:shrink-0 md:self-start md:px-0 lg:w-72"
                 :class="mobileTab === 'comments' ? 'hidden md:flex' : 'flex'"
                 v-if="videoInfo && ((videoInfo.video_parts && videoInfo.video_parts.length > 1) || playlist.length > 0)">
                     <!-- 多 P 选集：平铺列表但限制卡片高度，避免占用播放清单空间 -->
                     <div v-if="videoInfo.video_parts && videoInfo.video_parts.length > 1"
-                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3 dark:border-gray-700/60 dark:bg-gray-900/85">
-                        <h3 class="mb-2 flex items-center text-sm font-semibold text-gray-800 dark:text-gray-100">
+                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3 dark:border-white/[0.08] dark:bg-zinc-900/90 dark:shadow-lg dark:shadow-black/30">
+                        <h3 class="mb-2 flex items-center text-sm font-semibold text-gray-800 dark:text-zinc-100">
                             <span class="mr-2 h-2 w-2 rounded-full bg-gradient-to-r from-pink-500 to-purple-600"></span>
                             {{ t('video.videoParts') }}
-                            <span class="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
+                            <span class="ml-1.5 text-xs font-normal text-gray-500 dark:text-zinc-400">
                                 ({{ videoInfo.video_parts.findIndex(part => part.id === currentPart?.id) + 1 }}/{{ videoInfo.video_parts.length }})
                             </span>
                         </h3>
@@ -197,8 +288,8 @@
                                 class="w-full rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
                                 :class="{
                                     'bg-gradient-to-r from-pink-500 to-purple-600 text-white shadow-sm': currentPart?.id === part.id && part.downloaded,
-                                    'bg-gray-50 text-gray-700 hover:bg-gray-100': currentPart?.id !== part.id && part.downloaded,
-                                    'bg-gray-100 text-gray-500 cursor-not-allowed': !part.downloaded
+                                    'bg-gray-50 text-gray-700 hover:bg-gray-100 dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:bg-zinc-700/70': currentPart?.id !== part.id && part.downloaded,
+                                    'bg-gray-100 text-gray-500 cursor-not-allowed dark:bg-zinc-800/40 dark:text-zinc-500': !part.downloaded
                                 }">
                                 <div class="flex items-center justify-between gap-2">
                                     <span class="truncate font-medium">{{ part.title }}</span>
@@ -211,23 +302,23 @@
                     <!-- 同收藏夹播放清单（平铺展示：不设内嵌滚轮，随页面滚动自动加载；
                          起点=当前视频前 2 条；封面+标题+UP主，播放量/弹幕以图标标识，不显示总数） -->
                     <div v-if="playlist.length > 0"
-                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3 dark:border-gray-700/60 dark:bg-gray-900/85">
-                        <h3 class="text-lg font-semibold mb-2 text-gray-800 flex items-center dark:text-gray-100">
+                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3 dark:border-white/[0.08] dark:bg-zinc-900/90 dark:shadow-lg dark:shadow-black/30">
+                        <h3 class="text-lg font-semibold mb-2 text-gray-800 flex items-center dark:text-zinc-100">
                             <span class="w-2 h-2 bg-gradient-to-r from-amber-400 to-orange-500 rounded-full mr-2"></span>
                             {{ t('video.playlist') }}
-                            <span class="ml-1.5 text-xs font-normal text-gray-400 dark:text-gray-500">{{ playlistSourceLabel }}</span>
+                            <span class="ml-1.5 text-xs font-normal text-gray-400 dark:text-zinc-500">{{ playlistSourceLabel }}</span>
                         </h3>
                         <div ref="playlistListRef" class="space-y-2">
                             <button v-for="item in displayedPlaylist" :key="item.id"
                                 :data-active="item.id === currentVideoId ? 'true' : 'false'"
-                                @click="navigateToVideo(item.id)"
+                                @click="onPlaylistItemClick(item.id)"
                                 class="w-full flex gap-2.5 p-1.5 rounded-lg transition-all duration-200 text-left"
                                 :class="item.id === currentVideoId
                                     ? 'bg-amber-50 ring-1 ring-amber-300 shadow-sm dark:bg-amber-500/10 dark:ring-amber-500/40'
-                                    : 'hover:bg-gray-50 dark:hover:bg-gray-800/70'">
+                                    : 'hover:bg-gray-50 dark:hover:bg-zinc-800/75'">
                                 <!-- 封面（右下角时长角标，照搬B站样式） -->
                                 <div class="relative w-[112px] flex-shrink-0">
-                                    <div class="w-full aspect-video rounded-md overflow-hidden bg-gray-100 dark:bg-gray-800">
+                                    <div class="w-full aspect-video rounded-md overflow-hidden bg-gray-100 dark:border dark:border-white/[0.08] dark:bg-zinc-800">
                                         <img v-if="item.cover_image_url || item.cover" :src="item.cover_image_url || item.cover"
                                             loading="lazy" class="w-full h-full object-cover" alt="">
                                         <div v-else class="w-full h-full flex items-center justify-center text-gray-300 text-xs">{{ t('video.noCover') }}</div>
@@ -238,11 +329,11 @@
                                 </div>
                                 <!-- 标题 + UP主 + 播放量·弹幕（图标标识） -->
                                 <div class="flex-1 min-w-0 flex flex-col justify-between py-0.5">
-                                    <h4 class="text-[13px] font-medium text-gray-800 leading-snug line-clamp-2 dark:text-gray-100"
+                                    <h4 class="text-[13px] font-medium text-gray-800 leading-snug line-clamp-2 dark:text-zinc-100"
                                         :class="item.id === currentVideoId ? 'text-amber-700 dark:text-amber-300' : ''">
                                         {{ item.title }}
                                     </h4>
-                                    <div class="text-[11px] text-gray-500 space-y-0.5">
+                                    <div class="text-[11px] text-gray-500 space-y-0.5 dark:text-zinc-400">
                                         <div class="truncate">{{ item.upper_name ?? '-' }}</div>
                                         <div class="flex items-center gap-2.5">
                                             <span class="inline-flex items-center gap-1 tabular-nums" :title="t('video.viewCount')">
@@ -250,13 +341,13 @@
                                                     <rect x="3" y="5" width="18" height="14" rx="2"></rect>
                                                     <path d="M10 9l5 3-5 3V9z" fill="currentColor" stroke="none"></path>
                                                 </svg>
-                                                {{ formatCount(item.view) }}
+                                                <span :title="fullCountText(item.view)">{{ formatViewCount(item.view) }}</span>
                                             </span>
                                             <span class="inline-flex items-center gap-1 tabular-nums" :title="t('video.danmakuCount')">
                                                 <svg class="h-3 w-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
                                                     <path stroke-linecap="round" stroke-linejoin="round" d="M20 12a7 7 0 01-7 7H8l-3 2 1-4.5A7 7 0 1120 12z"></path>
                                                 </svg>
-                                                {{ formatCount(item.danmaku_count) }}
+                                                <span :title="fullCountText(item.danmaku_count)">{{ formatViewCount(item.danmaku_count) }}</span>
                                             </span>
                                         </div>
                                     </div>
@@ -269,13 +360,6 @@
                             </div>
                         </div>
                     </div>
-            </div>
-
-            <!-- 评论：移动端评论页只显示评论；桌面/平板位于左列简介下方 -->
-            <div ref="commentsWrapRef" class="order-6 px-2 pb-4 md:order-none md:col-start-1 md:row-start-4 md:px-0 md:pb-0"
-                :class="mobileTab === 'intro' ? 'hidden md:block' : ''">
-                <VideoComments v-if="videoInfo && videoInfo.id" :video-id="videoInfo.id" :upper-id="videoInfo.upper_id"
-                    :hide-header="isMobileView" @total="commentTotal = $event" />
             </div>
         </div>
 
@@ -299,7 +383,7 @@
                 <button 
                     v-if="showBackToTop" 
                     @click="scrollToTop"
-                    class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800 sm:right-6"
+                    class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-white/[0.12] dark:bg-zinc-900 dark:shadow-2xl dark:shadow-black/40 dark:hover:bg-zinc-800/75 sm:right-6"
                     :aria-label="t('common.backToTop')"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-pink-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -310,29 +394,29 @@
         </div>
 
         <BaseModal :model-value="showDeleteModal" max-width-class="max-w-md" @update:model-value="onDeleteModalChange">
-            <h3 class="text-lg font-semibold text-gray-900 dark:text-gray-100">{{ t('video.deleteVideoTitle') }}</h3>
-            <p class="mt-2 text-sm text-gray-600 dark:text-gray-300">
+            <h3 class="text-lg font-semibold text-gray-900 dark:text-zinc-100">{{ t('video.deleteVideoTitle') }}</h3>
+            <p class="mt-2 text-sm text-gray-600 dark:text-zinc-300">
                 {{ t('video.deleteVideoDescription') }}
             </p>
 
             <div class="mt-4 space-y-3">
                 <label class="flex items-start gap-2 cursor-pointer">
                     <input type="checkbox" class="mt-0.5" v-model="deletePermanent" @change="onPermanentChange" />
-                    <span class="text-sm text-gray-700 dark:text-gray-300">
+                    <span class="text-sm text-gray-700 dark:text-zinc-300">
                         {{ t('video.deletePermanentLabel') }}
                     </span>
                 </label>
 
                 <label class="flex items-start gap-2 cursor-pointer">
                     <input type="checkbox" class="mt-0.5" v-model="deleteAndRequeue" :disabled="deletePermanent" />
-                    <span class="text-sm text-gray-700 dark:text-gray-300" :class="{ 'opacity-50': deletePermanent }">
+                    <span class="text-sm text-gray-700 dark:text-zinc-300" :class="{ 'opacity-50': deletePermanent }">
                         {{ t('video.deleteRequeueLabel') }}
                     </span>
                 </label>
             </div>
 
             <div class="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-                <button type="button" class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+                <button type="button" class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-700/40 dark:text-zinc-200 dark:hover:bg-zinc-700/70"
                     :disabled="deletingVideo" @click="closeDeleteModal">
                     {{ t('video.deleteCancel') }}
                 </button>
@@ -350,7 +434,8 @@ import { computed, onMounted, ref, nextTick, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/composables/toast';
 import { useI18n } from 'vue-i18n';
-import { formatTimestamp, formatCount } from '../lib/helper';
+import { formatTimestamp, formatViewCount } from '../lib/helper';
+import { getPrefetchedPlayback, putPrefetchedPlayback, updatePrefetchedDanmaku, removePrefetchedPlayback, clearPrefetchedPlayback, warmupVideoStream, type PrefetchedPlayback } from '../lib/videoPrefetch';
 import Player from '../components/Player.vue';
 import Breadcrumbs from '../components/Breadcrumbs.vue';
 import BaseModal from '@/components/BaseModal.vue';
@@ -555,26 +640,51 @@ const onPlayerReady = () => {
     playPart(videoInfo.value?.video_parts?.[0]?.id ?? 0)
 }
 
-// ===== 连播下一视频预加载：仅在当前播放流畅时以低优先级预取下一视频前几 MB =====
-const PREFETCH_DELAY_MS = 4000
-const PREFETCH_RANGE_BYTES = 3 * 1024 * 1024
+// ===== 自动连播：下一个目标预取（剩余 <=15s 或短视频过半）+ 媒体流温和预热 =====
+const PREFETCH_REMAINING_SEC = 15
+const PREFETCH_SHORT_VIDEO_SEC = 30
 const isPlayerPlaying = ref(false)
 const isPlayerBuffering = ref(false)
-let prefetchTimer: number | null = null
 let prefetchAbort: AbortController | null = null
-const prefetchedUrls = new Set<string>()
+let prefetchAttemptKey = ''
+let activeNextSwitchAbort: AbortController | null = null
+let activeRouteLoadAbort: AbortController | null = null
+let pendingSyncSwitch: { videoId: number; detail: Video; part: VideoPartType; danmaku: any[] | null } | null = null
+let playbackEpoch = 0
+let plannedNextVideoId: number | null = null
 
-const clearPrefetchTimer = () => {
-    if (prefetchTimer !== null) {
-        window.clearTimeout(prefetchTimer)
-        prefetchTimer = null
-    }
-}
+type NextPlaybackTarget =
+    | { kind: 'part'; key: string; detail: Video; part: VideoPartType }
+    | { kind: 'video'; key: string; next: FavVideo }
+
+const fullCountText = (value?: number | string | null): string => Number(value ?? 0).toLocaleString()
+
+const videoMetaText = computed(() => {
+    const info = videoInfo.value
+    if (!info) return ''
+    return `${t('video.viewCount')} ${fullCountText(info.view)} · ${t('video.danmakuCount')} ${fullCountText(info.danmaku_count)} · ${t('video.publishTime')} ${formatTimestamp(info.pubtime, 'yyyy-mm-dd hh:ii:ss')}`
+})
+
 const cancelPrefetch = () => {
-    clearPrefetchTimer()
     if (prefetchAbort) {
         prefetchAbort.abort()
         prefetchAbort = null
+    }
+}
+const resetPrefetchState = () => {
+    cancelPrefetch()
+    prefetchAttemptKey = ''
+}
+const cancelNextSwitchFetch = () => {
+    if (activeNextSwitchAbort) {
+        activeNextSwitchAbort.abort()
+        activeNextSwitchAbort = null
+    }
+}
+const cancelRouteLoad = () => {
+    if (activeRouteLoadAbort) {
+        activeRouteLoadAbort.abort()
+        activeRouteLoadAbort = null
     }
 }
 const useCompatiblePlaybackSource = () => {
@@ -588,99 +698,176 @@ const playbackUrlForPart = (part?: VideoPartType | null): string => {
     if (useCompatiblePlaybackSource() && part.mobile_url) return part.mobile_url
     return part.url || ''
 }
-const prefetchRange = async (url: string, signal: AbortSignal) => {
-    if (!url || prefetchedUrls.has(url)) return
+
+const nextPartTarget = (): NextPlaybackTarget | null => {
+    const detail = videoInfo.value
+    if (!detail) return null
+    const parts = detail.video_parts ?? []
+    const idx = parts.findIndex(p => p.id === currentPart.value?.id)
+    if (idx < 0 || idx + 1 >= parts.length) return null
+    const part = parts[idx + 1]
+    return { kind: 'part', key: `part:${detail.id}:${part.id}`, detail, part }
+}
+const nextPlaylistTarget = (): NextPlaybackTarget | null => {
+    const next = nextPlaylistVideo()
+    if (!next) return null
+    return { kind: 'video', key: `video:${next.id}`, next }
+}
+const resolvePrefetchTarget = (): NextPlaybackTarget | null =>
+    nextPartTarget() ?? (autoPlayNext.value ? nextPlaylistTarget() : null)
+
+const preparePrefetchTarget = async (target: NextPlaybackTarget, signal: AbortSignal): Promise<PrefetchedPlayback | null> => {
+    let detail: Video
+    let part: VideoPartType
+    if (target.kind === 'part') {
+        detail = target.detail
+        part = target.part
+    } else {
+        const fetched = await getVideoInfo(target.next.id, { signal })
+        if (!fetched || signal.aborted) return null
+        detail = fetched
+        const parts = fetched.video_parts ?? []
+        part = parts.find((p) => p.downloaded !== false && p.url) ?? parts[0]
+        if (!part) return null
+    }
+    const playUrl = playbackUrlForPart(part)
+    if (!playUrl || signal.aborted) return null
+    const entry: PrefetchedPlayback = {
+        key: target.key,
+        videoId: Number(detail.id),
+        partId: Number(part.id),
+        detail,
+        part,
+        playUrl,
+        mobileUrl: part.mobile_url,
+        danmaku: null,
+        danmakuPromise: null,
+        createdAt: Date.now(),
+    }
+    putPrefetchedPlayback(entry)
+    // 弹幕在后台回填缓存；ended 命中时若仍未完成则沿用该 Promise 异步更新播放器
+    entry.danmakuPromise = getVideoDanmaku(part.id)
+        .then((list) => {
+            const safeList = Array.isArray(list) ? list : []
+            // 即使预热已被中止，也保留结果供已切到该目标的播放器回填（缓存条目被移除时自动 no-op）
+            updatePrefetchedDanmaku(target.key, safeList)
+            return safeList
+        })
+        .catch(() => null)
+    // 温和预热媒体流（桌面端附加离屏 video 首段缓冲），不阻塞 ended 同步切源
+    warmupVideoStream(playUrl, signal)
+    return entry
+}
+const prefetchNextVideo = async () => {
+    if (!autoPlayNext.value || !isPlayerPlaying.value || isPlayerBuffering.value || document.hidden) return
+    const target = resolvePrefetchTarget()
+    if (!target || prefetchAttemptKey === target.key || getPrefetchedPlayback(target.key)) return
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (connection?.saveData || connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g') return
+    cancelPrefetch()
+    prefetchAttemptKey = target.key
+    const controller = new AbortController()
+    prefetchAbort = controller
     try {
-        const init = {
-            method: 'GET',
-            headers: { Range: `bytes=0-${PREFETCH_RANGE_BYTES - 1}` },
-            signal,
-            priority: 'low',
-        } as RequestInit
-        const response = await fetch(url, init)
-        if (response.status === 206) {
-            await response.arrayBuffer()
-            if (prefetchedUrls.size > 20) prefetchedUrls.clear()
-            prefetchedUrls.add(url)
-        } else {
-            try { await response.body?.cancel() } catch { /* ignore */ }
-        }
+        await preparePrefetchTarget(target, controller.signal)
     } catch (error) {
         if ((error as { name?: string })?.name !== 'AbortError') {
             console.debug('预加载下一视频失败（忽略）', error)
         }
     }
 }
-const resolveNextPlaybackUrl = async (signal: AbortSignal): Promise<string> => {
-    const parts = videoInfo.value?.video_parts ?? []
-    const partIdx = parts.findIndex(part => part.id === currentPart.value?.id)
-    if (partIdx >= 0 && partIdx < parts.length - 1) {
-        return playbackUrlForPart(parts[partIdx + 1])
-    }
-    const next = nextPlaylistVideo()
-    if (!next) return ''
-    try {
-        const detail = await getVideoInfo(next.id, { signal })
-        const nextParts = detail?.video_parts ?? []
-        return nextParts.length > 0 ? playbackUrlForPart(nextParts[0]) : ''
-    } catch (error) {
-        if ((error as { name?: string })?.name !== 'AbortError') {
-            console.debug('预加载下一视频详情失败（忽略）', error)
-        }
-        return ''
-    }
-}
-const prefetchNextVideo = async () => {
-    if (!autoPlayNext.value || !isPlayerPlaying.value || isPlayerBuffering.value || document.hidden) return
-    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
-    if (connection?.saveData || connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g') return
-    cancelPrefetch()
-    const controller = new AbortController()
-    prefetchAbort = controller
-    try {
-        const url = await resolveNextPlaybackUrl(controller.signal)
-        if (!url || controller.signal.aborted) return
-        if (!autoPlayNext.value || !isPlayerPlaying.value || isPlayerBuffering.value) return
-        await prefetchRange(url, controller.signal)
-    } finally {
-        if (prefetchAbort === controller) prefetchAbort = null
-    }
-}
-const schedulePrefetchNext = () => {
-    clearPrefetchTimer()
-    if (!autoPlayNext.value || !isPlayerPlaying.value || isPlayerBuffering.value || document.hidden) return
-    prefetchTimer = window.setTimeout(() => {
-        prefetchTimer = null
-        void prefetchNextVideo()
-    }, PREFETCH_DELAY_MS)
+const onPlayerTimeUpdate = (currentTime: number, duration: number) => {
+    if (!autoPlayNext.value || !Number.isFinite(duration) || duration <= 0) return
+    if (!isPlayerPlaying.value || isPlayerBuffering.value || document.hidden) return
+    const remaining = duration - currentTime
+    const shouldPrefetch = duration < PREFETCH_SHORT_VIDEO_SEC
+        ? currentTime >= duration / 2
+        : remaining <= PREFETCH_REMAINING_SEC
+    if (!shouldPrefetch) return
+    void prefetchNextVideo()
 }
 const onPlayerPlaying = () => {
     isPlayerPlaying.value = true
     isPlayerBuffering.value = false
-    schedulePrefetchNext()
 }
 const onPlayerWaiting = () => {
     isPlayerPlaying.value = false
     isPlayerBuffering.value = true
-    cancelPrefetch()
 }
 const onPlayerPaused = () => {
     isPlayerPlaying.value = false
+}
+
+const attachDanmakuForPart = (partId: number, token: number, cached?: PrefetchedPlayback | null) => {
+    if (cached?.danmaku) return
+    const pending = cached?.danmakuPromise ?? getVideoDanmaku(partId).catch(() => null)
+    void pending.then((list) => {
+        if (token !== playbackEpoch || currentPart.value?.id !== partId) return
+        const safeList = Array.isArray(list) ? list : []
+        danmaku.value = safeList
+        playerRef.value?.updateDanmaku?.(safeList)
+    })
+}
+
+/** 切换分P：复用现有播放器实例，命中预取时同步切源并立即 play()，弹幕异步补全 */
+const switchToPart = (part: VideoPartType, options?: { fromAutoPlay?: boolean }) => {
+    const detail = videoInfo.value
+    if (!detail || !playerRef.value) return
+    const key = `part:${detail.id}:${part.id}`
+    const cached = getPrefetchedPlayback(key)
     cancelPrefetch()
+    if (!options?.fromAutoPlay) cancelNextSwitchFetch()
+    resetPrefetchState()
+    plannedNextVideoId = null
+    playbackEpoch += 1
+    const token = playbackEpoch
+    const list = cached?.danmaku ?? []
+    currentPart.value = part
+    danmaku.value = list
+    isPlayerPlaying.value = false
+    playerRef.value.switchVideo({
+        url: cached?.playUrl ?? part.url,
+        mobileUrl: cached ? undefined : part.mobile_url,
+        danmaku: list,
+    })
+    removePrefetchedPlayback(key)
+    clearPrefetchedPlayback()
+    attachDanmakuForPart(part.id, token, cached)
 }
 
 const playPart = (partId: number) => {
-    const part = videoInfo.value?.video_parts?.find(part => part.id === partId)
-    if (part && playerRef.value) {
-        getVideoDanmaku(part.id).then(danmaku => {
-            playerRef.value?.switchVideo({
-                url: part.url,
-                mobileUrl: part.mobile_url,
-                danmaku: danmaku,
-            })
-        })
-        currentPart.value = part as VideoPartType
+    const part = videoInfo.value?.video_parts?.find(p => p.id === partId)
+    if (!part) return
+    pendingSyncSwitch = null
+    switchToPart(part)
+}
+
+const currentPartIndex = computed(() => {
+    const parts = videoInfo.value?.video_parts ?? []
+    return parts.findIndex(p => p.id === currentPart.value?.id)
+})
+const hasMultiParts = computed(() => (videoInfo.value?.video_parts?.length ?? 0) > 1)
+const canPlayPrevPart = computed(() => currentPartIndex.value > 0)
+const canPlayNextPart = computed(() => {
+    const len = videoInfo.value?.video_parts?.length ?? 0
+    return currentPartIndex.value >= 0 && currentPartIndex.value + 1 < len
+})
+const playPrevPart = () => {
+    const parts = videoInfo.value?.video_parts ?? []
+    if (canPlayPrevPart.value) playPart(parts[currentPartIndex.value - 1].id)
+}
+const playNextPart = () => {
+    const parts = videoInfo.value?.video_parts ?? []
+    if (canPlayNextPart.value) playPart(parts[currentPartIndex.value + 1].id)
+}
+const scrollToPlaylist = () => {
+    if (!rightColRef.value) return
+    if (isMobileView.value && mobileTab.value !== 'intro') {
+        mobileTab.value = 'intro'
+        nextTick(() => rightColRef.value?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+        return
     }
+    rightColRef.value.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
 }
 
 // ============================================================================
@@ -695,12 +882,29 @@ const router = useRouter()
 // 连播开关持久化到 localStorage：切换视频（组件可能被重建）后自动连播不再被错误关闭
 const AUTOPLAY_STORAGE_KEY = 'mybili_autoplay_next'
 const autoPlayNext = ref(localStorage.getItem(AUTOPLAY_STORAGE_KEY) === '1')
+const PLAY_ORDER_STORAGE_KEY = 'mybili_play_order'
+const playOrder = ref<'sequential' | 'shuffle'>(localStorage.getItem(PLAY_ORDER_STORAGE_KEY) === 'shuffle' ? 'shuffle' : 'sequential')
+const playOrderLabel = computed(() => (playOrder.value === 'shuffle' ? t('video.playOrderShuffle') : t('video.playOrderSequential')))
+const togglePlayOrder = () => {
+    playOrder.value = playOrder.value === 'shuffle' ? 'sequential' : 'shuffle'
+}
 watch(autoPlayNext, (value) => {
     localStorage.setItem(AUTOPLAY_STORAGE_KEY, value ? '1' : '0')
-    if (value) schedulePrefetchNext()
-    else cancelPrefetch()
+    if (!value) {
+        // 关闭连播：立即中止下一目标预取/预热并释放引用
+        cancelPrefetch()
+        resetPrefetchState()
+    }
+})
+watch(playOrder, (value) => {
+    localStorage.setItem(PLAY_ORDER_STORAGE_KEY, value)
+    // 顺序/随机切换后下一目标改变：清理计划目标并重新预取
+    plannedNextVideoId = null
+    resetPrefetchState()
 })
 const playlist = ref<FavVideo[]>([])        // 当前入口上下文的播放清单（隐藏已失效）
+// 是否存在右侧栏（多分P或播放清单）：无侧栏时网格改为单列，避免右侧留出 16rem 空白
+const hasSidebar = computed(() => (videoInfo.value?.video_parts?.length ?? 0) > 1 || playlist.value.length > 0)
 const playlistAnchorPending = ref(true)      // 新清单加载后首次默认定位到当前视频前 2 条
 const playlistFavId = ref<string>('')    // 清单所属收藏夹 ID
 type PlaylistContext = 'fav' | 'subscription' | 'progress'
@@ -765,7 +969,7 @@ const autoPlayScopeLabel = computed(() => {
     if (parts.length > 1 && idx >= 0 && idx < parts.length - 1) {
         return t('video.autoplayPart', { current: idx + 1, total: parts.length })
     }
-    if (playlist.value.length > 1 && playlistIndex.value >= 0 && playlistIndex.value < playlist.value.length - 1) {
+    if (playlist.value.length > 1 && playlistIndex.value >= 0 && (playOrder.value === 'shuffle' || playlistIndex.value < playlist.value.length - 1)) {
         return autoplayContextLabel.value
     }
     return t('video.autoplayIdle')
@@ -845,22 +1049,120 @@ const loadPlaylist = () => {
     fetchProgressPlaylist()
 }
 
-/** 播放清单下一项（跳过已失效，已过滤；末尾返回 null） */
+/** 播放清单下一项（顺序：当前位置+1；随机：稳定返回同一计划目标，保证预取与 ended 命中一致） */
 const nextPlaylistVideo = (): FavVideo | null => {
     const idx = playlistIndex.value
-    if (idx < 0 || idx + 1 >= playlist.value.length) return null
+    if (idx < 0) return null
+    if (playOrder.value === 'shuffle') {
+        if (plannedNextVideoId !== null) {
+            const planned = playlist.value.find(v => v.id === plannedNextVideoId)
+            if (planned && planned.id !== currentVideoId.value) return planned
+            plannedNextVideoId = null
+        }
+        const candidates = playlist.value.filter(v => v.id !== currentVideoId.value)
+        if (candidates.length === 0) return null
+        const pick = candidates[Math.floor(Math.random() * candidates.length)]
+        plannedNextVideoId = pick.id
+        return pick
+    }
+    if (idx + 1 >= playlist.value.length) return null
     return playlist.value[idx + 1]
 }
 
-/** 跳转到清单中的下一个视频（复用当前路由形态） */
-const navigateToVideo = (targetId: number) => {
+/** 跳转到清单中的下一个视频（复用当前路由形态；自动连播使用 replace 保持历史干净） */
+const navigateToVideo = (targetId: number, options?: { replace?: boolean }) => {
+    let target = `/video/${targetId}`
     if (route.name === 'favlist-video-id') {
-        router.push(`/fav/${route.params.id}/video/${targetId}`)
+        target = `/fav/${route.params.id}/video/${targetId}`
     } else if (route.name === 'subscription-video-id') {
-        router.push(`/subscription/${route.params.id}/video/${targetId}`)
-    } else {
-        router.push(`/video/${targetId}`)
+        target = `/subscription/${route.params.id}/video/${targetId}`
     }
+    if (options?.replace) {
+        void router.replace(target)
+    } else {
+        void router.push(target)
+    }
+}
+
+const onPlaylistItemClick = (targetId: number) => {
+    cancelPrefetch()
+    cancelNextSwitchFetch()
+    cancelRouteLoad()
+    resetPrefetchState()
+    clearPrefetchedPlayback()
+    plannedNextVideoId = null
+    pendingSyncSwitch = null
+    navigateToVideo(targetId)
+}
+
+/** 同步切源完成后的路由/清单/标题收尾（播放器已在新源上开始播放） */
+const applyPlaylistTarget = (detail: Video, part: VideoPartType, cached: PrefetchedPlayback | null) => {
+    const targetVideoId = Number(detail.id)
+    cancelPrefetch()
+    cancelNextSwitchFetch()
+    cancelRouteLoad()
+    resetPrefetchState()
+    plannedNextVideoId = null
+    playbackEpoch += 1
+    const token = playbackEpoch
+    const list = cached?.danmaku ?? []
+    // 标记：本次路由变化由同步切源驱动，route watcher 只做收尾，禁止重复请求/再次切源
+    pendingSyncSwitch = { videoId: targetVideoId, detail, part, danmaku: cached?.danmaku ?? null }
+    videoId.value = String(targetVideoId)
+    videoInfo.value = detail
+    currentPart.value = part
+    danmaku.value = list
+    isPlayerPlaying.value = false
+    playerRef.value?.switchVideo({
+        url: cached?.playUrl ?? part.url,
+        mobileUrl: cached ? undefined : part.mobile_url,
+        danmaku: list,
+    })
+    if (cached) removePrefetchedPlayback(cached.key)
+    clearPrefetchedPlayback()
+    attachDanmakuForPart(part.id, token, cached)
+    navigateToVideo(targetVideoId, { replace: true })
+    nextTick(() => {
+        anchorPlaylistWindowToCurrent()
+        setupAlignObserver()
+        fillPlaylist()
+        if (!document.fullscreenElement) scrollTitleToTop()
+    })
+}
+
+/** 自动连播下一视频：命中预取则同步切源并立即 play()；未命中则异步拉取详情后切源回退 */
+const startAutoPlayNextVideo = (next: FavVideo) => {
+    const key = `video:${next.id}`
+    const cached = getPrefetchedPlayback(key)
+    if (cached && cached.detail && cached.videoId === Number(next.id)) {
+        applyPlaylistTarget(cached.detail, cached.part, cached)
+        return
+    }
+    cancelPrefetch()
+    resetPrefetchState()
+    cancelNextSwitchFetch()
+    playbackEpoch += 1
+    const token = playbackEpoch
+    const controller = new AbortController()
+    activeNextSwitchAbort = controller
+    playerRef.value?.suppressControlsUntilPlaying?.()
+    void getVideoInfo(next.id, { signal: controller.signal }).then((detail) => {
+        if (!detail || controller.signal.aborted) return
+        if (activeNextSwitchAbort === controller) activeNextSwitchAbort = null
+        if (token !== playbackEpoch) return
+        const parts = detail.video_parts ?? []
+        const part = parts.find((p) => p.downloaded !== false && p.url) ?? parts[0]
+        if (!part) {
+            playerRef.value?.cancelPlaybackSuppression?.()
+            return
+        }
+        applyPlaylistTarget(detail, part, null)
+    }).catch((error) => {
+        if ((error as { name?: string })?.name === 'AbortError') return
+        if (activeNextSwitchAbort === controller) activeNextSwitchAbort = null
+        playerRef.value?.cancelPlaybackSuppression?.()
+        console.debug('自动连播加载下一视频失败（忽略）', error)
+    })
 }
 
 /**
@@ -874,14 +1176,16 @@ const onPlayerEnded = () => {
     const parts = videoInfo.value?.video_parts ?? []
     const idx = parts.findIndex(p => p.id === currentPart.value?.id)
     if (idx >= 0 && idx + 1 < parts.length) {
-        playPart(parts[idx + 1].id)
+        playerRef.value?.suppressControlsUntilPlaying?.()
+        switchToPart(parts[idx + 1], { fromAutoPlay: true })
         return
     }
-    // ② 收藏夹连播（需开启连播开关）
+    // ② 清单连播（需开启连播开关）
     if (!autoPlayNext.value) return
     const next = nextPlaylistVideo()
     if (next) {
-        navigateToVideo(next.id)
+        playerRef.value?.suppressControlsUntilPlaying?.()
+        startAutoPlayNextVideo(next)
         return
     }
     // ③ 停止：播放器停留在重播界面
@@ -1009,7 +1313,7 @@ watch(mobileTab, () => {
     })
 })
 
-/** 播放量格式化：由 lib/helper 的 formatCount 提供（中文 万/亿，英文 K/M/B） */
+/** 播放量格式化：由 lib/helper 的 formatViewCount 提供（中文 万/亿，英文 K/M/B，统一一位小数） */
 
 /** 时长格式化（封面右下角角标：mm:ss 或 h:mm:ss） */
 const formatDuration = (seconds: number | string | null | undefined): string => {
@@ -1093,11 +1397,19 @@ watch(() => videoInfo.value?.id, (newId) => {
 }, { immediate: true });
 
 onMounted(() => {
-    getVideoInfo(parseInt(videoId.value as string)).then(async (data) => {
-        if (data) {
-            videoInfo.value = data
-            // 数据渲染完成后：标题与窗口顶部齐平（此前在模板渲染前调用无效）
-            scrollTitleToTop()
+    cancelRouteLoad()
+    const controller = new AbortController()
+    activeRouteLoadAbort = controller
+    getVideoInfo(parseInt(videoId.value as string), { signal: controller.signal }).then((data) => {
+        if (activeRouteLoadAbort === controller) activeRouteLoadAbort = null
+        if (!data || controller.signal.aborted) return
+        videoInfo.value = data
+        // 数据渲染完成后：标题与窗口顶部齐平（此前在模板渲染前调用无效）
+        scrollTitleToTop()
+    }).catch((error) => {
+        if (activeRouteLoadAbort === controller) activeRouteLoadAbort = null
+        if ((error as { name?: string })?.name !== 'AbortError') {
+            console.debug('加载视频详情失败', error)
         }
     })
     // 按进入入口加载自动连播清单
@@ -1119,7 +1431,31 @@ watch(() => [route.name as string, readRouteVideoId()] as const, (current, previ
     introExpanded.value = false
     commentTotal.value = 0
     isPlayerPlaying.value = false
+    cancelNextSwitchFetch()
+    const applied = pendingSyncSwitch
+    pendingSyncSwitch = null
+    if (applied && applied.videoId === Number(newId)) {
+        // 同步切源已发生：只补齐状态与清单高亮，绝不再次 fetch / switchVideo
+        videoInfo.value = applied.detail
+        currentPart.value = applied.part
+        danmaku.value = applied.danmaku ?? danmaku.value
+        cancelRouteLoad()
+        resetPrefetchState()
+        if (currentName !== previousName) loadPlaylist()
+        if (!playlistAnchorPending.value) {
+            anchorPlaylistWindowToCurrent()
+            nextTick(() => {
+                setupAlignObserver()
+                fillPlaylist()
+            })
+        }
+        return
+    }
     cancelPrefetch()
+    resetPrefetchState()
+    cancelRouteLoad()
+    clearPrefetchedPlayback()
+    plannedNextVideoId = null
     if (currentName !== previousName) {
         loadPlaylist()
     } else {
@@ -1130,24 +1466,36 @@ watch(() => [route.name as string, readRouteVideoId()] as const, (current, previ
             fillPlaylist()
         })
     }
-    getVideoInfo(parseInt(newId)).then((data) => {
-        if (data) {
-            videoInfo.value = data
-            playPart(data.video_parts?.[0]?.id ?? 0)
-            if (!playlistAnchorPending.value) {
-                anchorPlaylistWindowToCurrent()
-                nextTick(() => {
-                    setupAlignObserver()
-                    fillPlaylist()
-                })
-            }
-            scrollTitleToTop()
+    const controller = new AbortController()
+    activeRouteLoadAbort = controller
+    getVideoInfo(parseInt(newId), { signal: controller.signal }).then((data) => {
+        if (activeRouteLoadAbort === controller) activeRouteLoadAbort = null
+        if (!data || controller.signal.aborted) return
+        videoInfo.value = data
+        playPart(data.video_parts?.[0]?.id ?? 0)
+        if (!playlistAnchorPending.value) {
+            anchorPlaylistWindowToCurrent()
+            nextTick(() => {
+                setupAlignObserver()
+                fillPlaylist()
+            })
+        }
+        scrollTitleToTop()
+    }).catch((error) => {
+        if (activeRouteLoadAbort === controller) activeRouteLoadAbort = null
+        if ((error as { name?: string })?.name !== 'AbortError') {
+            console.debug('加载视频详情失败', error)
         }
     })
 })
 
 onUnmounted(() => {
     cancelPrefetch()
+    cancelNextSwitchFetch()
+    cancelRouteLoad()
+    resetPrefetchState()
+    pendingSyncSwitch = null
+    clearPrefetchedPlayback()
     window.removeEventListener('scroll', handleScroll);
     window.removeEventListener('scroll', maybeLoadMorePlaylist);
     window.removeEventListener('resize', onViewportResize);
@@ -1292,13 +1640,15 @@ onUnmounted(() => {
     transition: background-color 0.2s, color 0.2s;
 }
 .dark .ordinary-tag {
-    background: var(--darkreader-bg--graph_bg_regular, #272a2c);
+    background: #27272a;
+    border: 1px solid rgba(255, 255, 255, 0.08);
 }
 .ordinary-tag:hover {
     background: var(--graph_bg_thick, #E3E5E7);
 }
 .dark .ordinary-tag:hover {
-    background: var(--darkreader-bg--graph_bg_thick, #373c3e);
+    background: #3f3f46;
+    border-color: rgba(255, 255, 255, 0.14);
 }
 
 .ordinary-tag .tag-link {
@@ -1306,7 +1656,7 @@ onUnmounted(() => {
     font-size: 13px;
 }
 .dark .ordinary-tag .tag-link {
-    color: var(--darkreader-text--text2, #a79f94);
+    color: #a1a1aa;
 }
 .ordinary-tag:hover .tag-link {
     color: var(--brand_blue, #00AEEC);

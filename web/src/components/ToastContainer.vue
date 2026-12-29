@@ -14,7 +14,7 @@
                 <div
                     v-for="item in toasts"
                     :key="item.id"
-                    class="pointer-events-auto flex w-full items-start gap-3 rounded-xl border px-4 py-3 shadow-lg backdrop-blur-sm"
+                    class="pointer-events-auto flex w-full items-start gap-3 rounded-xl border px-4 py-3 shadow-lg backdrop-blur-sm dark:shadow-2xl dark:shadow-black/60 dark:backdrop-blur-md"
                     :class="toastClass(item.type)"
                 >
                     <span class="mt-0.5 shrink-0" aria-hidden="true">
@@ -35,7 +35,7 @@
                     </p>
                     <button
                         type="button"
-                        class="shrink-0 rounded-md p-1 text-current opacity-60 transition hover:bg-black/5 hover:opacity-100"
+                        class="shrink-0 rounded-md p-1 text-current opacity-60 transition hover:bg-black/5 hover:opacity-100 dark:hover:bg-white/10"
                         :aria-label="closeLabel"
                         @click="dismiss(item.id)"
                     >
@@ -61,11 +61,11 @@ const regionLabel = computed(() => t('common.notifications'));
 function toastClass(type: ToastType): string {
     switch (type) {
         case 'success':
-            return 'border-emerald-200/90 bg-emerald-50/95 text-emerald-950 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-100';
+            return 'border-emerald-200/90 bg-emerald-50/95 text-emerald-950 dark:border-emerald-500/30 dark:bg-zinc-800 dark:text-emerald-100';
         case 'error':
-            return 'border-red-200/90 bg-red-50/95 text-red-950 dark:border-red-500/30 dark:bg-red-500/15 dark:text-red-100';
+            return 'border-red-200/90 bg-red-50/95 text-red-950 dark:border-red-500/30 dark:bg-zinc-800 dark:text-red-100';
         default:
-            return 'border-slate-200/90 bg-white/95 text-slate-900 dark:border-gray-700 dark:bg-gray-900/95 dark:text-gray-100';
+            return 'border-slate-200/90 bg-white/95 text-slate-900 dark:border-white/[0.18] dark:bg-zinc-800 dark:text-zinc-100';
     }
 }
 

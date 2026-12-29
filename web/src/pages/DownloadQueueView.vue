@@ -4,37 +4,37 @@
             <div class="flex items-center gap-3">
                 <PageBackButton fallback="/progress" />
                 <div>
-                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">{{ t('download.queue') }}</h1>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('download.subtitle') }}</p>
+                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-zinc-100 sm:text-2xl">{{ t('download.queue') }}</h1>
+                    <p class="mt-1 text-sm text-gray-500 dark:text-zinc-400">{{ t('download.subtitle') }}</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-                <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-zinc-400">
                     <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>{{ t('download.autoRefresh') }}
                 </span>
                 <button type="button" @click="loadData(true)" :disabled="loading"
-                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
                     <svg class="h-4 w-4" :class="{ 'animate-spin': loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
                     </svg>
                     {{ t('common.refresh') }}
                 </button>
                 <button v-if="category === 'video'" type="button" @click="handlePruneInvalidQueue" :disabled="pruningInvalid"
-                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
                     {{ pruningInvalid ? t('download.pruningInvalid') : t('download.pruneInvalid') }}
                 </button>
             </div>
         </header>
 
         <!-- 任务类型切换 -->
-        <nav class="mt-6 flex items-center gap-6 overflow-x-auto border-b border-gray-200 dark:border-gray-800">
+        <nav class="mt-6 flex items-center gap-6 overflow-x-auto border-b border-gray-200 dark:border-white/[0.07]">
             <button v-for="c in categories" :key="c.key" type="button" @click="switchCategory(c.key)"
                 class="relative whitespace-nowrap pb-2.5 text-sm transition-colors"
                 :class="category === c.key
-                    ? 'font-medium text-gray-900 dark:text-white'
-                    : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'">
+                    ? 'font-medium text-gray-900 dark:text-zinc-100'
+                    : 'text-gray-500 hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-200'">
                 {{ c.label }}
-                <span v-if="category === c.key" class="absolute inset-x-0 bottom-0 h-0.5 bg-gray-900 dark:bg-white"></span>
+                <span v-if="category === c.key" class="absolute inset-x-0 bottom-0 h-0.5 bg-gray-900 dark:bg-zinc-100"></span>
             </button>
         </nav>
 
@@ -44,20 +44,20 @@
                 <button v-for="tab in statusTabs" :key="tab.key" type="button" @click="statusTab = tab.key"
                     class="whitespace-nowrap text-sm transition-colors"
                     :class="statusTab === tab.key
-                        ? 'font-medium text-gray-900 dark:text-white'
-                        : 'text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200'">
+                        ? 'font-medium text-gray-900 dark:text-zinc-100'
+                        : 'text-gray-500 hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-200'">
                     {{ tab.label }}
-                    <span class="ml-1 text-xs tabular-nums text-gray-400 dark:text-gray-500">{{ tab.count }}</span>
+                    <span class="ml-1 text-xs tabular-nums text-gray-400 dark:text-zinc-500">{{ tab.count }}</span>
                 </button>
             </div>
             <span class="text-xs tabular-nums text-gray-400">{{ t('common.totalItems', { count: total }) }}</span>
         </div>
 
         <div v-if="loading && currentItemsEmpty" class="flex justify-center py-20">
-            <span class="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600 dark:border-gray-700"></span>
+            <span class="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600 dark:border-white/[0.12]"></span>
         </div>
 
-        <div v-else-if="currentItemsEmpty" class="flex flex-col items-center justify-center py-24 text-gray-400">
+        <div v-else-if="currentItemsEmpty" class="flex flex-col items-center justify-center py-24 text-gray-400 dark:text-zinc-400">
             <svg class="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7l8-4 8 4v10l-8 4-8-4V7zM4 7l8 4m0 0l8-4m-8 4v10"></path>
             </svg>
@@ -65,10 +65,10 @@
         </div>
 
         <!-- 视频 / 音频下载 -->
-        <div v-else-if="category === 'video'" class="divide-y divide-gray-100 dark:divide-gray-800">
+        <div v-else-if="category === 'video'" class="divide-y divide-gray-100 dark:divide-white/[0.07] dark:rounded-xl dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:px-4 dark:shadow-lg dark:shadow-black/30">
             <article v-for="item in videoItems" :key="item.id" class="flex gap-4 py-4">
                 <RouterLink :to="{ name: 'video-id', params: { id: item.video_id } }"
-                    class="relative block h-20 w-28 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800">
+                    class="relative block h-20 w-28 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100 dark:border dark:border-white/[0.12] dark:bg-zinc-800">
                     <img v-if="item.video_cover?.image_url" :src="item.video_cover.image_url" :alt="item.video_title ?? ''"
                         class="h-full w-full object-cover" loading="lazy" />
                     <span v-else class="flex h-full w-full items-center justify-center text-gray-400">
@@ -82,7 +82,7 @@
                 <div class="min-w-0 flex-1">
                     <div class="flex items-start justify-between gap-3">
                         <RouterLink :to="{ name: 'video-id', params: { id: item.video_id } }"
-                            class="min-w-0 flex-1 text-sm font-medium leading-snug text-gray-900 hover:text-blue-600 dark:text-gray-100 dark:hover:text-blue-400 line-clamp-2"
+                            class="min-w-0 flex-1 text-sm font-medium leading-snug text-gray-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400 line-clamp-2"
                             :title="item.video_title ?? ''">
                             {{ item.video_title ?? `ID: ${item.video_id}` }}
                         </RouterLink>
@@ -91,7 +91,7 @@
                         </span>
                     </div>
 
-                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-zinc-400">
                         <span>{{ item.type === 'audio' ? t('download.typeAudio') : t('download.typeVideo') }}</span>
                         <span>{{ t('download.priority', { n: item.priority }) }}</span>
                         <span v-if="item.scheduled_at">{{ t('download.startedAt', { time: formatDate(item.scheduled_at) }) }}</span>
@@ -104,15 +104,15 @@
                     </div>
 
                     <div v-if="item.status === 'running'" class="mt-2 flex items-center gap-2">
-                        <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                        <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:border dark:border-white/[0.08] dark:bg-zinc-950/80">
                             <div v-if="videoProgress(item)?.progress" class="h-full rounded-full bg-blue-600"
                                 :style="{ width: Math.max(2, Math.min(100, videoProgress(item)!.progress)) + '%' }"></div>
                             <div v-else class="animate-progress h-full rounded-full bg-blue-500"></div>
                         </div>
-                        <span v-if="videoProgress(item)?.progress" class="w-10 text-right text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                        <span v-if="videoProgress(item)?.progress" class="w-10 text-right text-xs tabular-nums text-gray-500 dark:text-zinc-400">
                             {{ Math.round(videoProgress(item)!.progress) }}%
                         </span>
-                        <span v-if="videoProgress(item)?.speed" class="w-20 text-right text-xs tabular-nums text-gray-500 dark:text-gray-400">
+                        <span v-if="videoProgress(item)?.speed" class="w-20 text-right text-xs tabular-nums text-gray-500 dark:text-zinc-400">
                             {{ formatSpeed(videoProgress(item)!.speed) }}
                         </span>
                     </div>
@@ -120,26 +120,26 @@
                     <div class="mt-2 flex flex-wrap items-center gap-2">
                         <button v-if="item.status === 'pending'" type="button" @click="handleCancel(item)"
                             :disabled="actionLoading.has(item.id)"
-                            class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-red-600 transition-colors hover:border-red-200 hover:bg-red-50 disabled:opacity-50 dark:border-gray-700 dark:hover:border-red-500/30 dark:hover:bg-red-500/10">
+                            class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-red-600 transition-colors hover:border-red-200 hover:bg-red-50 disabled:opacity-50 dark:border-white/[0.12] dark:hover:border-red-500/30 dark:hover:bg-red-500/10">
                             {{ t('common.cancel') }}
                         </button>
                         <button v-if="item.status === 'failed' || item.status === 'cancelled'" type="button" @click="handleRetry(item)"
                             :disabled="actionLoading.has(item.id)"
-                            class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
+                            class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 disabled:opacity-50 dark:border-white/[0.12] dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-800/75">
                             {{ t('download.requeue') }}
                         </button>
                         <template v-if="item.status === 'pending'">
                             <button type="button" @click="handlePriority(item, item.priority + 10)" :disabled="actionLoading.has(item.id)"
-                                class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
+                                class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-white/[0.12] dark:text-zinc-300 dark:hover:bg-zinc-800/75">
                                 {{ t('download.priorityUp') }}
                             </button>
                             <button v-if="item.priority > 0" type="button" @click="handlePriority(item, Math.max(0, item.priority - 10))" :disabled="actionLoading.has(item.id)"
-                                class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
+                                class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-white/[0.12] dark:text-zinc-300 dark:hover:bg-zinc-800/75">
                                 {{ t('download.priorityDown') }}
                             </button>
                         </template>
                         <a v-if="item.video_bvid" :href="`https://www.bilibili.com/video/${item.video_bvid}`" target="_blank" rel="noopener noreferrer"
-                            class="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
+                            class="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-200">
                             {{ t('download.openOnBilibili') }}
                             <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 17L17 7M9 7h8v8"></path></svg>
                         </a>
@@ -149,10 +149,10 @@
         </div>
 
         <!-- 弹幕 / 评论 / 封面 / 转码任务 -->
-        <div v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+        <div v-else class="divide-y divide-gray-100 dark:divide-white/[0.07] dark:rounded-xl dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:px-4 dark:shadow-lg dark:shadow-black/30">
             <article v-for="job in jobItems" :key="job.id" class="flex gap-4 py-4">
                 <RouterLink v-if="job.video_id" :to="{ name: 'video-id', params: { id: job.video_id } }"
-                    class="relative block h-20 w-28 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100 dark:bg-gray-800">
+                    class="relative block h-20 w-28 flex-shrink-0 overflow-hidden rounded-lg bg-gray-100 dark:border dark:border-white/[0.12] dark:bg-zinc-800">
                     <img v-if="job.video_cover?.image_url" :src="job.video_cover.image_url" :alt="job.video_title ?? ''"
                         class="h-full w-full object-cover" loading="lazy" />
                     <span v-else class="flex h-full w-full items-center justify-center text-gray-400">
@@ -162,7 +162,7 @@
                         </svg>
                     </span>
                 </RouterLink>
-                <div v-else class="flex h-20 w-28 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400 dark:bg-gray-800">
+                <div v-else class="flex h-20 w-28 flex-shrink-0 items-center justify-center rounded-lg bg-gray-100 text-gray-400 dark:border dark:border-white/[0.12] dark:bg-zinc-800">
                     <svg class="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <rect x="4" y="4" width="16" height="16" rx="2" stroke-width="1.5"></rect>
                         <path stroke-linecap="round" stroke-width="1.5" d="M4 15l4.5-4 4 3.5L16 11l4 4M9 9h.01"></path>
@@ -172,11 +172,11 @@
                 <div class="min-w-0 flex-1">
                     <div class="flex items-start justify-between gap-3">
                         <RouterLink v-if="job.video_id" :to="{ name: 'video-id', params: { id: job.video_id } }"
-                            class="min-w-0 flex-1 text-sm font-medium leading-snug text-gray-900 hover:text-blue-600 dark:text-gray-100 dark:hover:text-blue-400 line-clamp-2"
+                            class="min-w-0 flex-1 text-sm font-medium leading-snug text-gray-900 hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400 line-clamp-2"
                             :title="job.video_title ?? ''">
                             {{ job.video_title || job.target || jobTypeLabel(job.job_type) }}
                         </RouterLink>
-                        <span v-else class="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-gray-100">
+                        <span v-else class="min-w-0 flex-1 truncate text-sm font-medium text-gray-900 dark:text-zinc-100">
                             {{ job.target || jobTypeLabel(job.job_type) }}
                         </span>
                         <span class="flex-shrink-0 rounded-md px-2 py-0.5 text-xs font-medium" :class="statusClass(job.status)">
@@ -184,7 +184,7 @@
                         </span>
                     </div>
 
-                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                    <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-zinc-400">
                         <span>{{ jobTypeLabel(job.job_type) }}</span>
                         <span v-if="job.part_title" class="truncate">{{ job.part_title }}</span>
                         <span>{{ t('download.attempts', { current: job.attempts, max: job.max_attempts }) }}</span>
@@ -192,10 +192,10 @@
                     </div>
 
                     <div v-if="job.status === 'running'" class="mt-2 flex items-center gap-2">
-                        <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                        <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:border dark:border-white/[0.08] dark:bg-zinc-950/80">
                             <div class="animate-progress h-full rounded-full bg-blue-500"></div>
                         </div>
-                        <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('common.inProgress') }}</span>
+                        <span class="text-xs text-gray-500 dark:text-zinc-400">{{ t('common.inProgress') }}</span>
                     </div>
 
                     <div v-if="job.error_msg" class="mt-2 rounded-md bg-red-50 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300" :title="job.error_msg">
@@ -207,7 +207,7 @@
 
         <div v-if="hasMore" class="flex justify-center py-6">
             <button type="button" @click="loadMore" :disabled="loadingMore"
-                class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
                 {{ loadingMore ? t('common.loading') : t('common.loadMore') }}
             </button>
         </div>
@@ -336,8 +336,8 @@ function statusClass(s: string): string {
         running: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
         done: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
         failed: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-        cancelled: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
-    }[s] ?? 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400'
+        cancelled: 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400',
+    }[s] ?? 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400'
 }
 
 function jobTypeLabel(jobType: string): string {

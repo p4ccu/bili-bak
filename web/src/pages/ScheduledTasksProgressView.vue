@@ -4,21 +4,21 @@
             <div class="flex items-start gap-3">
                 <PageBackButton fallback="/progress" />
                 <div>
-                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-zinc-100 sm:text-2xl">
                         {{ t('scheduledProgress.title') }}
                     </h1>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('scheduledProgress.subtitle') }}</p>
-                    <p v-if="data.now" class="mt-1 text-xs tabular-nums text-gray-400 dark:text-gray-500">
+                    <p class="mt-1 text-sm text-gray-500 dark:text-zinc-400">{{ t('scheduledProgress.subtitle') }}</p>
+                    <p v-if="data.now" class="mt-1 text-xs tabular-nums text-gray-400 dark:text-zinc-500">
                         {{ data.now }} · {{ data.timezone }}
                     </p>
                 </div>
             </div>
             <div class="flex items-center gap-2">
-                <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
+                <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-zinc-400">
                     <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>{{ t('scheduledProgress.autoRefresh') }}
                 </span>
                 <button type="button" @click="load(true)" :disabled="loading"
-                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
                     <svg class="h-4 w-4" :class="{ 'animate-spin': loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
                     </svg>
@@ -34,90 +34,90 @@
             {{ t('scheduledProgress.schedulerUnavailable') }}
         </div>
 
-        <div class="mt-5 flex flex-col gap-3 border-b border-gray-200 pb-3 text-sm dark:border-gray-800 sm:flex-row sm:items-center sm:justify-between">
+        <div class="mt-5 flex flex-col gap-3 border-b border-gray-200 pb-3 text-sm dark:border-white/[0.07] sm:flex-row sm:items-center sm:justify-between">
             <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
-                <span class="text-gray-500 dark:text-gray-400">
+                <span class="text-gray-500 dark:text-zinc-400">
                     {{ t('scheduledProgress.summaryTotal') }}
-                    <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-gray-100">{{ data.summary.total }}</strong>
+                    <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-zinc-100">{{ data.summary.total }}</strong>
                 </span>
-                <span class="text-gray-500 dark:text-gray-400">
+                <span class="text-gray-500 dark:text-zinc-400">
                     {{ t('scheduledProgress.summaryEnabled') }}
-                    <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-gray-100">{{ data.summary.enabled }}</strong>
+                    <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-zinc-100">{{ data.summary.enabled }}</strong>
                 </span>
-                <span class="text-gray-500 dark:text-gray-400">
+                <span class="text-gray-500 dark:text-zinc-400">
                     {{ t('scheduledProgress.summaryRunning') }}
-                    <strong class="ml-1 font-medium tabular-nums" :class="data.summary.running > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-900 dark:text-gray-100'">{{ data.summary.running }}</strong>
+                    <strong class="ml-1 font-medium tabular-nums" :class="data.summary.running > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-900 dark:text-zinc-100'">{{ data.summary.running }}</strong>
                 </span>
-                <span class="text-gray-500 dark:text-gray-400">
+                <span class="text-gray-500 dark:text-zinc-400">
                     {{ t('scheduledProgress.summaryFailed') }}
-                    <strong class="ml-1 font-medium tabular-nums" :class="data.summary.failed_last > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100'">{{ data.summary.failed_last }}</strong>
+                    <strong class="ml-1 font-medium tabular-nums" :class="data.summary.failed_last > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-zinc-100'">{{ data.summary.failed_last }}</strong>
                 </span>
             </div>
-            <div class="inline-flex shrink-0 items-center gap-1 self-start rounded-full border border-gray-200 bg-white p-0.5 sm:self-auto dark:border-gray-700 dark:bg-gray-900"
+            <div class="inline-flex shrink-0 items-center gap-1 self-start rounded-full border border-gray-200 bg-white p-0.5 sm:self-auto dark:border-white/[0.12] dark:bg-zinc-800/75"
                 role="group" :aria-label="t('scheduledProgress.sortBy')">
                 <button type="button" @click="sortMode = 'nextRun'"
                     class="inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors"
                     :class="sortMode === 'nextRun'
-                        ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
-                        : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'">
+                        ? 'bg-gray-900 text-white dark:bg-zinc-700/70 dark:text-zinc-100'
+                        : 'text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100'">
                     {{ t('scheduledProgress.sortNextRun') }}
                 </button>
                 <button type="button" @click="sortMode = 'frequency'"
                     class="inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors"
                     :class="sortMode === 'frequency'
-                        ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
-                        : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'">
+                        ? 'bg-gray-900 text-white dark:bg-zinc-700/70 dark:text-zinc-100'
+                        : 'text-gray-500 hover:text-gray-900 dark:text-zinc-400 dark:hover:text-zinc-100'">
                     {{ t('scheduledProgress.sortFrequency') }}
                 </button>
             </div>
         </div>
 
         <div v-if="loading && tasks.length === 0" class="flex justify-center py-20">
-            <span class="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600 dark:border-gray-700"></span>
+            <span class="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600 dark:border-white/[0.12] dark:border-t-sky-400"></span>
         </div>
-        <div v-else-if="tasks.length === 0" class="flex flex-col items-center justify-center py-24 text-gray-400">
+        <div v-else-if="tasks.length === 0" class="flex flex-col items-center justify-center py-24 text-gray-400 dark:text-zinc-400">
             <p class="text-sm">{{ t('scheduledProgress.noNextRun') }}</p>
         </div>
-        <div v-else class="divide-y divide-gray-100 dark:divide-gray-800">
+        <div v-else class="divide-y divide-gray-100 dark:divide-white/[0.07] dark:rounded-xl dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:px-4 dark:shadow-lg dark:shadow-black/30">
             <article v-for="task in sortedTasks" :key="task.key" class="py-4">
                 <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ taskDisplayName(task) }}</h2>
-                            <span class="font-mono text-[11px] text-gray-400 dark:text-gray-500">{{ task.key }}</span>
+                            <h2 class="text-sm font-medium text-gray-900 dark:text-zinc-100">{{ taskDisplayName(task) }}</h2>
+                            <span class="font-mono text-[11px] text-gray-400 dark:text-zinc-500">{{ task.key }}</span>
                             <span v-if="task.running"
                                 class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
                                 <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-current"></span>{{ t('scheduledProgress.statusRunning') }}
                             </span>
                             <span v-else-if="!task.enabled"
-                                class="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500 dark:bg-gray-800 dark:text-gray-400">
+                                class="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500 dark:bg-zinc-800 dark:text-zinc-400">
                                 {{ t('scheduledProgress.statusDisabled') }}
                             </span>
                             <span v-else class="rounded-md px-2 py-0.5 text-[11px] font-medium" :class="statusClass(task.last_status)">
                                 {{ statusLabel(task.last_status) }}
                             </span>
                         </div>
-                        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ taskDisplayDescription(task) }}</p>
-                        <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
+                        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ taskDisplayDescription(task) }}</p>
+                        <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-zinc-400">
                             <span>
-                                <span class="text-gray-400 dark:text-gray-500">{{ t('scheduledProgress.frequency') }}</span>
-                                <span class="ml-1.5 text-gray-700 dark:text-gray-300">{{ frequencyLabel(task) }}</span>
-                                <span class="mx-1 text-gray-300 dark:text-gray-600">·</span>
-                                <span class="font-mono text-[11px] text-gray-400 dark:text-gray-500">{{ task.cron }}</span>
+                                <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.frequency') }}</span>
+                                <span class="ml-1.5 text-gray-700 dark:text-zinc-300">{{ frequencyLabel(task) }}</span>
+                                <span class="mx-1 text-gray-300 dark:text-zinc-500">·</span>
+                                <span class="font-mono text-[11px] text-gray-400 dark:text-zinc-500">{{ task.cron }}</span>
                             </span>
                             <span>
-                                <span class="text-gray-400 dark:text-gray-500">{{ t('scheduledProgress.nextRun') }}</span>
-                                <span class="ml-1.5 tabular-nums text-gray-700 dark:text-gray-300">{{ nextRunLabel(task) }}</span>
+                                <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.nextRun') }}</span>
+                                <span class="ml-1.5 tabular-nums text-gray-700 dark:text-zinc-300">{{ nextRunLabel(task) }}</span>
                             </span>
                             <span>
-                                <span class="text-gray-400 dark:text-gray-500">{{ t('scheduledProgress.lastRun') }}</span>
-                                <span class="ml-1.5 tabular-nums text-gray-700 dark:text-gray-300">{{ lastRunLabel(task) }}</span>
+                                <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.lastRun') }}</span>
+                                <span class="ml-1.5 tabular-nums text-gray-700 dark:text-zinc-300">{{ lastRunLabel(task) }}</span>
                             </span>
                         </div>
                     </div>
 
                     <div class="w-full lg:w-[360px] lg:flex-shrink-0">
-                        <div class="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-gray-400">
+                        <div class="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-zinc-400">
                             <span>{{ t('scheduledProgress.currentProgress') }}</span>
                             <span v-if="task.running" class="tabular-nums">{{ t('scheduledProgress.elapsed', { time: formatMs(task.elapsed_ms ?? 0) }) }}</span>
                             <span v-else-if="!task.enabled">{{ t('scheduledProgress.statusDisabled') }}</span>
@@ -125,11 +125,11 @@
                                 {{ statusLabel(task.last_status) }}<span v-if="task.last_finished_at"> · {{ formatDateTime(task.last_finished_at) }}</span>
                             </span>
                         </div>
-                        <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                        <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:border dark:border-white/[0.08] dark:bg-zinc-950/80">
                             <div v-if="task.running" class="animate-progress h-full rounded-full bg-blue-500"></div>
                             <div v-else class="h-full rounded-full transition-all" :class="barClass(task)" :style="{ width: barWidth(task) }"></div>
                         </div>
-                        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400 dark:text-gray-500">
+                        <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400 dark:text-zinc-500">
                             <span>{{ t('scheduledProgress.attempts', { run: task.run_count, success: task.success_count, fail: task.failure_count }) }}</span>
                             <span v-if="task.last_run_at">{{ t('scheduledProgress.duration', { time: formatMs(task.last_duration_ms) }) }}</span>
                         </div>
@@ -296,17 +296,17 @@ function statusLabel(status: ScheduledTaskStatus | string): string {
 
 function statusClass(status: ScheduledTaskStatus | string): string {
     return {
-        idle: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+        idle: 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400',
         running: 'bg-blue-50 text-blue-700 dark:bg-blue-500/10 dark:text-blue-300',
         success: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300',
         failed: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
-        skipped_disabled: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
+        skipped_disabled: 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400',
         skipped_gate: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
         skipped_gate_error: 'bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-300',
         skipped_overlap: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
         skipped_no_handler: 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300',
-        disabled: 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400',
-    }[status] ?? 'bg-gray-100 text-gray-500 dark:bg-gray-800 dark:text-gray-400';
+        disabled: 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400',
+    }[status] ?? 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400';
 }
 
 function barWidth(task: ScheduledTaskProgressItem): string {

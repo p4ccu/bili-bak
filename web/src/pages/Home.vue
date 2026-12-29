@@ -2,8 +2,8 @@
     <div class="m-3 sm:m-4">
         <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 w-full gap-3 sm:gap-4" @dragover.prevent @drop="onDragEnd">
             
-            <div class="flex flex-col relative bg-white dark:bg-gray-900 dark:border dark:border-gray-800 p-2 rounded-lg transition-transform duration-200 cursor-move select-none"
-                 v-for="(item, index) in favList" :key="item.id"
+            <div class="flex flex-col relative bg-white dark:border dark:border-white/[0.08] dark:bg-zinc-900 p-2 rounded-lg transition-transform duration-200 cursor-move select-none dark:shadow-lg dark:shadow-black/30 dark:hover:border-white/[0.15]"
+                 v-for="(item, index) in displayedFavList" :key="item.id"
                  draggable="true"
                  @dragstart="onDragStart(index, $event)" 
                  @dragenter.prevent="onDragEnter(index)"
@@ -27,14 +27,14 @@
                     </div>
                 </RouterLink>
                 
-                <span class="mt-2 sm:mt-4 text-center font-sans text-sm sm:text-base line-clamp-2" :title="item.title">{{ item.title }}</span>
+                <span class="mt-2 sm:mt-4 text-center font-sans text-sm sm:text-base line-clamp-2 dark:text-zinc-200" :title="item.title">{{ item.title }}</span>
                 
-                <div class="mt-2 flex flex-wrap justify-between gap-x-2 text-[11px] sm:text-xs text-gray-400 px-1">
+                <div class="mt-2 flex flex-wrap justify-between gap-x-2 text-[11px] sm:text-xs text-gray-400 px-1 dark:text-zinc-400">
                     <span>{{ t('home.created') }}: {{ formatTimestamp(item.ctime, "yyyy.mm.dd") }}</span>
                     <span>{{ t('home.updated') }}: {{ formatTimestamp(item.mtime, "yyyy.mm.dd") }}</span>
                 </div>
                 
-                <span class="text-sm text-white bg-gray-600 rounded-lg w-10 text-center absolute top-4 right-4 pointer-events-none">
+                <span class="text-sm text-white bg-gray-600 rounded-lg w-10 text-center absolute top-4 right-4 pointer-events-none dark:bg-zinc-700">
                     {{ item.media_count }}
                 </span>
             </div>
@@ -46,10 +46,18 @@
 import { computed, nextTick, onActivated, onDeactivated, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import type { Favorite } from '@/api/fav';
+import { getFavList, getFavVideos, reorderFavs } from '@/api/fav';
+import { getSettings } from '@/api/settings';
+import { formatTimestamp, image } from '../lib/helper';
+import Image from '@/components/Image.vue';
 
 const { t } = useI18n();
 
 const favList = ref<Favorite[]>([]);
+// 设置页「按收藏夹排除」选中的 ID（正数为收藏夹、负数为订阅）：首页隐藏这些条目
+const excludedFavIds = ref<Set<number>>(new Set());
+const isExcludedFav = (id: number | string) => excludedFavIds.value.has(Number(id));
+const displayedFavList = computed(() => favList.value.filter((item) => !isExcludedFav(item.id)));
 
 // 收藏夹封面加载失败时，懒加载该收藏夹内最新视频的封面作为兜底（不改变 /api/fav 契约字段）
 const fallbackCovers = ref<Record<number, string>>({});
@@ -83,14 +91,16 @@ onDeactivated(() => {
     savedScrollY.value = window.scrollY;
 });
 
-import { formatTimestamp, image } from "../lib/helper"
-import Image from '@/components/Image.vue';
-import { getFavList, getFavVideos, reorderFavs } from '@/api/fav';
-
-
-getFavList().then((result) => {
-    favList.value = result
-})
+Promise.all([
+    getFavList(),
+    getSettings().catch(() => null),
+]).then(([list, settings]) => {
+    const favExclude = (settings as any)?.fav_exclude;
+    if (favExclude?.enabled && Array.isArray(favExclude.selected)) {
+        excludedFavIds.value = new Set(favExclude.selected.map((v: any) => Number(v)));
+    }
+    favList.value = list ?? [];
+});
 
 // === 【新增】拖拽排序逻辑 ===
 const dragIndex = ref<number | null>(null);
@@ -106,14 +116,25 @@ const onDragStart = (index: number, event: DragEvent) => {
 };
 
 const onDragEnter = (index: number) => {
-    // 移除 item.id < 0 的限制
     if (dragIndex.value === null || dragIndex.value === index) return;
-    
-    const draggedItem = favList.value[dragIndex.value];
-    favList.value.splice(dragIndex.value, 1);
-    favList.value.splice(index, 0, draggedItem);
-    
-    dragIndex.value = index; 
+
+    const visible = displayedFavList.value;
+    const draggedItem = visible[dragIndex.value];
+    const targetItem = visible[index];
+    if (!draggedItem || !targetItem) return;
+
+    const movingDown = dragIndex.value < index;
+    const fromFull = favList.value.findIndex((item) => item.id === draggedItem.id);
+    if (fromFull < 0) return;
+    favList.value.splice(fromFull, 1);
+    const targetFull = favList.value.findIndex((item) => item.id === targetItem.id);
+    if (targetFull < 0) {
+        favList.value.splice(fromFull, 0, draggedItem);
+        return;
+    }
+    // 在完整列表中移动（保持被隐藏的排除项相对位置不变）：向下拖时插到目标之后，向上拖时插到目标之前
+    favList.value.splice(targetFull + (movingDown ? 1 : 0), 0, draggedItem);
+    dragIndex.value = displayedFavList.value.findIndex((item) => item.id === draggedItem.id);
 };
 
 const onDragEnd = async () => {

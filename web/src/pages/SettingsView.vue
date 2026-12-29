@@ -1,8 +1,8 @@
 <template>
-    <div class="min-h-screen bg-gray-100 p-3 sm:p-6">
+    <div class="min-h-screen bg-gray-100 p-3 sm:p-6 dark:bg-zinc-950">
         
         <div class="max-w-4xl mx-auto">
-            <h1 class="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8 text-gray-800 text-center">{{ t('settings.title') }}</h1>
+            <h1 class="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8 text-gray-800 text-center dark:text-zinc-100">{{ t('settings.title') }}</h1>
 
             <!-- 设置分组导航（第13项：分组化设置页） -->
             <div class="flex flex-wrap justify-center gap-2 mb-8">
@@ -10,16 +10,16 @@
                     :class="[
                         'px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-200',
                         tab === tabItem.key
-                            ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg'
-                            : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 shadow-sm'
+                            ? 'bg-gradient-to-r from-purple-600 to-indigo-600 text-white shadow-lg dark:bg-none dark:border dark:border-white/[0.12] dark:bg-zinc-800 dark:text-zinc-100'
+                            : 'bg-white text-gray-600 hover:bg-gray-50 border border-gray-200 shadow-sm dark:border-white/[0.12] dark:bg-zinc-900/80 dark:text-zinc-300 dark:hover:bg-zinc-800/75'
                     ]">
                     {{ tabItem.label }}
                 </button>
             </div>
 
             <!-- 功能开关分组 -->
-            <div v-show="tab === 'general'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
-                <h2 class="text-xl font-semibold mb-6 text-gray-800 border-b border-gray-200 pb-3">
+            <div v-show="tab === 'general'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                <h2 class="text-xl font-semibold mb-6 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
                     <span class="inline-flex items-center">
                         <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"></path>
@@ -31,7 +31,7 @@
                 
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                     <!-- Favorite Sync -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.favoriteSync') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -48,7 +48,7 @@
                     </div>
 
                     <!-- Video Download -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.videoDownload') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -65,7 +65,7 @@
                     </div>
 
                     <!-- Danmaku Download -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.danmakuDownload') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -82,7 +82,7 @@
                     </div>
 
                     <!-- Multi-Partition Download -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.multiPartitionDownload') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -99,7 +99,7 @@
                     </div>
 
                     <!-- Human Readable Name -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.humanReadableName') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -116,7 +116,7 @@
                     </div>
 
                     <!-- Comments download -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.downloadComments') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -133,7 +133,7 @@
                     </div>
 
                     <!-- Transcode Video -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.transcodeVideo') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -150,7 +150,7 @@
                     </div>
 
                     <!-- Usage Analytics -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.features.usageAnalytics') }}</label>
                         <div class="space-y-2">
                             <label class="flex items-center space-x-3">
@@ -170,8 +170,8 @@
             </div>
 
             <!-- 过滤设置分组 -->
-            <div class="bg-white rounded-lg shadow-lg p-6 mb-6" v-if="availableCollections" v-show="tab === 'filters'">
-                <h2 class="text-xl font-semibold mb-6 text-gray-800 border-b border-gray-200 pb-3">
+            <div class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30" v-if="availableCollections" v-show="tab === 'filters'">
+                <h2 class="text-xl font-semibold mb-6 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
                     <span class="inline-flex items-center">
                         <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 4a1 1 0 011-1h16a1 1 0 011 1v2.586a1 1 0 01-.293.707l-6.414 6.414a1 1 0 00-.293.707V17l-4 4v-6.586a1 1 0 00-.293-.707L3.293 7.293A1 1 0 013 6.586V4z"></path>
@@ -182,7 +182,7 @@
 
                 <div class="space-y-6">
                     <!-- Filter by Name -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.filters.byName') }}</label>
                         <div class="space-y-3">
                             <label class="flex items-center space-x-3">
@@ -212,7 +212,7 @@
                     </div>
 
                     <!-- Filter by Video Size -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.filters.bySize') }}</label>
                         <div class="space-y-3">
                             <label class="flex items-center space-x-3">
@@ -246,7 +246,7 @@
 
 
                     <!-- Filter by Video Duration -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.filters.byDuration') }}</label>
                         <div class="space-y-3">
                             <label class="flex items-center space-x-3">
@@ -281,7 +281,7 @@
                     </div>
 
                     <!-- Filter by Video Part Duration -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.filters.byDurationPart') }}</label>
                         <div class="space-y-3">
                             <label class="flex items-center space-x-3">
@@ -314,7 +314,7 @@
                     </div>
 
                     <!-- Filter by Favorite Time -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.filters.byFavoriteTime') }}</label>
                         <div class="space-y-3">
                             <label class="flex items-center space-x-3">
@@ -354,7 +354,7 @@
                     </div>
 
                     <!-- Filter by Collections -->
-                    <div class="bg-gray-50 rounded-lg p-4">
+                    <div class="bg-gray-50 rounded-lg p-4 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                         <label class="block text-sm font-medium text-gray-700 mb-3">{{ t('settings.filters.byFavorites') }}</label>
                         <div class="space-y-3">
                             <label class="flex items-center space-x-3">
@@ -367,7 +367,7 @@
                                 <p class="text-sm text-gray-600 mb-3">{{ t('settings.filters.selectExcludedFavorites') }}</p>
                                 <div class="flex flex-wrap gap-2">
                                     <label v-for="collection in availableCollections" :key="collection.id"
-                                        class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-gray-50 rounded-full cursor-pointer transition duration-200 border border-gray-200">
+                                        class="inline-flex items-center px-3 py-1.5 bg-white hover:bg-gray-50 rounded-full cursor-pointer transition duration-200 border border-gray-200 dark:border-white/[0.12] dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800">
                                         <input type="checkbox" v-model="favExclude.selected" :value="collection.id"
                                             class="form-checkbox h-4 w-4 text-purple-600 rounded border-2 border-gray-300 focus:ring-2 focus:ring-purple-500 transition duration-200" />
                                         <span class="ml-2 text-sm text-gray-700">{{ collection.name }}</span>
@@ -381,8 +381,8 @@
 
 
             <!-- 通知设置分组 -->
-            <div v-show="tab === 'notify'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
-                <h2 class="text-xl font-semibold mb-6 text-gray-800 border-b border-gray-200 pb-3">
+            <div v-show="tab === 'notify'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                <h2 class="text-xl font-semibold mb-6 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
                     <span class="inline-flex items-center">
                         <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-5 5v-5z"></path>
@@ -394,7 +394,7 @@
 
                 <div class="space-y-6">
                     <!-- Telegram Bot 启用/禁用 -->
-                    <div class="bg-blue-50 rounded-xl p-6 border border-blue-100">
+                    <div class="bg-blue-50 rounded-xl p-6 border border-blue-100 dark:border-blue-500/25 dark:bg-blue-500/10">
                         <div class="flex items-center justify-between mb-4">
                             <div class="flex items-center space-x-3">
                                 <div class="p-2 bg-blue-500 rounded-lg">
@@ -426,7 +426,7 @@
                     <!-- Telegram 配置表单 - 仅在启用时显示 -->
                     <div v-if="telegramBotEnabled === 'on'" class="space-y-6">
                         <!-- API 域名配置 -->
-                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:shadow-none">
                             <div class="flex items-start space-x-4">
                                 <div class="p-2 bg-green-100 rounded-lg flex-shrink-0">
                                     <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6 text-green-600">
@@ -440,7 +440,7 @@
                                         <span class="text-gray-500 font-normal ml-1">({{ t('common.optional') }})</span>
                                     </label>
                                     <input v-model="telegramBotApiUrl" type="url"
-                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200 text-sm"
+                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200 text-sm dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500"
                                         :placeholder="t('settings.placeholders.enterBotApiUrl')" />
                                     <p class="text-xs text-gray-500 mt-2">{{ t('settings.notifications.botApiUrlDescription') }}</p>
                                 </div>
@@ -448,7 +448,7 @@
                         </div>
 
                         <!-- Bot Token 配置 -->
-                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:shadow-none">
                             <div class="flex items-start space-x-4">
                                 <div class="p-2 bg-yellow-100 rounded-lg flex-shrink-0">
                                     <svg class="w-5 h-5 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -469,7 +469,7 @@
                         </div>
 
                         <!-- Chat ID 配置 -->
-                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:shadow-none">
                             <div class="flex items-start space-x-4">
                                 <div class="p-2 bg-purple-100 rounded-lg flex-shrink-0">
                                     <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -516,8 +516,8 @@
 
 
             <!-- 邮件推送配置（第22项） -->
-            <div v-show="tab === 'notify'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
-                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3">
+            <div v-show="tab === 'notify'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
                     {{ t('settings.mail.title') }}
                 </h2>
                 <p class="text-sm text-gray-500 mb-6">{{ t('settings.mail.subtitle') }}</p>
@@ -526,27 +526,27 @@
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.host') }}</label>
                         <input type="text" v-model="mailConfig.host" placeholder="smtp.example.com"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.port') }}</label>
                         <input type="number" min="1" max="65535" v-model.number="mailConfig.port"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.username') }}</label>
                         <input type="text" v-model="mailConfig.username"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.password') }}</label>
                         <input type="password" v-model="mailConfig.password" autocomplete="new-password"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.encryption') }}</label>
                         <select v-model="mailConfig.encryption"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
                             <option value="ssl">SSL</option>
                             <option value="tls">STARTTLS</option>
                             <option value="">NONE</option>
@@ -555,17 +555,17 @@
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.fromAddress') }}</label>
                         <input type="email" v-model="mailConfig.from_address" placeholder="noreply@example.com"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.fromName') }}</label>
                         <input type="text" v-model="mailConfig.from_name"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.to') }}</label>
                         <input type="text" v-model="mailConfig.to" placeholder="me@example.com"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                     </div>
                 </div>
 
@@ -581,16 +581,16 @@
 
 
             <!-- 定时任务配置（第14项） -->
-            <div v-show="tab === 'scheduled'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
-                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3">
+            <div v-show="tab === 'scheduled'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
                     <span class="inline-flex items-center">{{ t('settings.scheduled.title') }}</span>
                 </h2>
                 <p class="text-sm text-gray-500 mb-6">{{ t('settings.scheduled.subtitle') }}</p>
 
                 <div class="space-y-3">
                     <div v-for="task in scheduledTasks" :key="task.key"
-                        class="flex flex-col md:flex-row md:items-center gap-3 p-4 rounded-xl border border-gray-200 hover:border-purple-300 hover:shadow-sm transition-all duration-200"
-                        :class="taskForm[task.key]?.enabled ? 'bg-white' : 'bg-gray-50 opacity-80'">
+                        class="flex flex-col md:flex-row md:items-center gap-3 p-4 rounded-xl border border-gray-200 hover:border-purple-300 hover:shadow-sm transition-all duration-200 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:hover:border-white/20"
+                        :class="taskForm[task.key]?.enabled ? 'bg-white dark:bg-zinc-800/75' : 'bg-gray-50 opacity-80 dark:bg-zinc-800/40'">
                         <div class="flex items-start gap-3 flex-1 min-w-0">
                             <!-- 启用开关 -->
                             <label class="relative inline-flex items-center cursor-pointer flex-shrink-0 mt-0.5">
@@ -604,12 +604,12 @@
                         </div>
                         <div class="flex items-center gap-2 flex-shrink-0">
                             <select v-model="taskForm[task.key].frequency"
-                                class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                                class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
                                 <option v-for="freq in frequencyLabels" :key="freq.value" :value="freq.value">{{ freq.label }}</option>
                             </select>
                             <input v-if="['daily','weekly'].includes(taskForm[task.key].frequency)" type="time"
                                 v-model="taskForm[task.key].time"
-                                class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                                class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
                         </div>
                     </div>
                 </div>
@@ -617,15 +617,15 @@
 
 
             <!-- 评论下载设置（第15项） -->
-            <div v-show="tab === 'comments'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
-                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3">
+            <div v-show="tab === 'comments'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
                     {{ t('settings.comments.title') }}
                 </h2>
                 <p class="text-sm text-gray-500 mb-6">{{ t('settings.comments.subtitle') }}</p>
 
                 <div class="space-y-5">
                     <!-- 智能模式 -->
-                    <div class="flex items-center justify-between p-4 bg-blue-50 rounded-xl border border-blue-200/50">
+                    <div class="flex items-center justify-between p-4 bg-blue-50 rounded-xl border border-blue-200/50 dark:border-blue-500/25 dark:bg-blue-500/10">
                         <div>
                             <h3 class="font-semibold text-gray-800">{{ t('settings.comments.autoUpdate') }}</h3>
                             <p class="text-sm text-gray-500">{{ t('settings.comments.autoUpdateDesc') }}</p>
@@ -640,37 +640,37 @@
                         <div v-if="commentConfig.auto_update">
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.comments.percent') }}</label>
                             <input type="number" min="1" max="100" v-model.number="commentConfig.percent"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.comments.percentDesc') }}</p>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.comments.incremental') }}</label>
                             <input type="number" min="0" max="1000" v-model.number="commentConfig.incremental"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.comments.incrementalDesc') }}</p>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.comments.limit') }}</label>
                             <input type="number" min="0" max="20000" v-model.number="commentConfig.limit"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.comments.limitDesc') }}</p>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.comments.maxVideos') }}</label>
                             <input type="number" min="0" max="5000" v-model.number="commentConfig.max_videos"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.comments.maxVideosDesc') }}</p>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.comments.interval') }}</label>
                             <input type="number" min="0" max="3600" v-model.number="commentConfig.interval"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.comments.intervalDesc') }}</p>
                         </div>
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.comments.sleep') }}</label>
                             <input type="number" min="0" max="60" v-model.number="commentConfig.sleep"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-blue-400 focus:border-blue-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.comments.sleepDesc') }}</p>
                         </div>
                     </div>
@@ -679,8 +679,8 @@
 
 
             <!-- 转码设置（第19项） -->
-            <div v-show="tab === 'transcode'" class="bg-white rounded-lg shadow-lg p-6 mb-6">
-                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3">
+            <div v-show="tab === 'transcode'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
                     {{ t('settings.transcode.title') }}
                 </h2>
                 <p class="text-sm text-gray-500 mb-6">{{ t('settings.transcode.subtitle') }}</p>
@@ -690,7 +690,7 @@
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.transcode.hwaccel') }}</label>
                             <select v-model="transcodeConfig.hwaccel"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
                                 <option value="auto">{{ t('settings.transcode.hwAuto') }}</option>
                                 <option value="cpu">{{ t('settings.transcode.hwCpu') }}</option>
                                 <option value="cuda">{{ t('settings.transcode.hwCuda') }}</option>
@@ -706,7 +706,7 @@
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.transcode.preset') }}</label>
                             <select v-model="transcodeConfig.preset"
-                                class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400">
+                                class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
                                 <option value="ultrafast">ultrafast</option>
                                 <option value="veryfast">veryfast</option>
                                 <option value="faster">faster</option>
@@ -727,8 +727,8 @@
             <!-- 安全设置分组（密码登录 + 接口 API Key）：功能开启才显示 -->
             <div v-show="tab === 'security'" v-if="passwordLoginEnabled || ssoEnabled" class="space-y-6 mb-6">
                 <!-- 修改登录密码（仅密码登录开启时显示） -->
-                <div v-if="passwordLoginEnabled" class="bg-white rounded-lg shadow-lg p-6">
-                    <h2 class="text-xl font-semibold mb-2 text-gray-800">
+                <div v-if="passwordLoginEnabled" class="bg-white rounded-lg shadow-lg p-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                    <h2 class="text-xl font-semibold mb-2 text-gray-800 dark:text-zinc-100">
                         <span class="inline-flex items-center">
                             <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -737,7 +737,7 @@
                             {{ t('settings.security.loginPasswordTitle') }}
                         </span>
                     </h2>
-                    <p class="text-sm text-gray-500 mb-6 border-b border-gray-200 pb-4">{{ t('settings.security.loginPasswordSubtitle') }}</p>
+                    <p class="text-sm text-gray-500 mb-6 border-b border-gray-200 pb-4 dark:border-white/[0.07] dark:text-zinc-400">{{ t('settings.security.loginPasswordSubtitle') }}</p>
 
                     <div class="max-w-md space-y-4">
                         <div>
@@ -745,7 +745,7 @@
                                 {{ t('settings.security.currentPassword') }}<span class="text-red-500 ml-1">*</span>
                             </label>
                             <input v-model="pwdForm.current" type="password" autocomplete="current-password"
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500"
                                 :placeholder="t('settings.security.currentPasswordPlaceholder')" />
                         </div>
                         <div>
@@ -753,7 +753,7 @@
                                 {{ t('settings.security.newPassword') }}<span class="text-red-500 ml-1">*</span>
                             </label>
                             <input v-model="pwdForm.next" type="password" autocomplete="new-password"
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500"
                                 :placeholder="t('settings.security.newPasswordPlaceholder')" />
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.security.passwordMin') }}</p>
                         </div>
@@ -762,7 +762,7 @@
                                 {{ t('settings.security.confirmPassword') }}<span class="text-red-500 ml-1">*</span>
                             </label>
                             <input v-model="pwdForm.confirm" type="password" autocomplete="new-password"
-                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm"
+                                class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-purple-500 focus:border-purple-500 transition duration-200 text-sm dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500"
                                 :placeholder="t('settings.security.confirmPasswordPlaceholder')" />
                         </div>
                         <button @click="changePasswordHandler" :disabled="pwdChanging"
@@ -773,8 +773,8 @@
                 </div>
 
                 <!-- 接口 API Key（Cookie 等自动化接口凭证，密码登录/SSO 开启时显示） -->
-                <div class="bg-white rounded-lg shadow-lg p-6">
-                    <h2 class="text-xl font-semibold mb-2 text-gray-800">
+                <div class="bg-white rounded-lg shadow-lg p-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                    <h2 class="text-xl font-semibold mb-2 text-gray-800 dark:text-zinc-100">
                         <span class="inline-flex items-center">
                             <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
@@ -783,16 +783,16 @@
                             {{ t('settings.security.apiKeyTitle') }}
                         </span>
                     </h2>
-                    <p class="text-sm text-gray-500 mb-6 border-b border-gray-200 pb-4">{{ t('settings.security.apiKeySubtitle') }}</p>
+                    <p class="text-sm text-gray-500 mb-6 border-b border-gray-200 pb-4 dark:border-white/[0.07] dark:text-zinc-400">{{ t('settings.security.apiKeySubtitle') }}</p>
 
                     <div class="max-w-md space-y-4">
                         <div>
                             <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.security.apiKeyLabel') }}</label>
                             <div class="flex items-center space-x-2">
                                 <input :value="displayedApiKey()" readonly
-                                    class="flex-1 px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 text-sm font-mono text-gray-700" />
+                                    class="flex-1 px-4 py-3 border border-gray-300 rounded-lg bg-gray-50 text-sm font-mono text-gray-700 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100" />
                                 <button @click="apiKeyMasked = !apiKeyMasked" :disabled="!apiKey"
-                                    class="px-4 py-3 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition duration-200 disabled:opacity-50">
+                                    class="px-4 py-3 border border-gray-300 rounded-lg text-sm text-gray-600 hover:bg-gray-50 transition duration-200 disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:bg-zinc-700/70">
                                     {{ apiKeyMasked ? t('settings.security.apiKeyShow') : t('settings.security.apiKeyHide') }}
                                 </button>
                             </div>
@@ -804,11 +804,11 @@
                                 {{ t('settings.security.apiKeyCopy') }}
                             </button>
                             <button @click="rotateApiKeyHandler" :disabled="apiKeyLoading"
-                                class="border border-amber-200 text-amber-600 hover:bg-amber-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium disabled:opacity-60 disabled:cursor-not-allowed">
+                                class="border border-amber-200 text-amber-600 hover:bg-amber-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium disabled:opacity-60 disabled:cursor-not-allowed dark:border-amber-500/30 dark:bg-zinc-800/75 dark:text-amber-300 dark:hover:bg-amber-500/15">
                                 {{ t('settings.security.apiKeyRotate') }}
                             </button>
                             <button v-if="!apiKey" @click="loadApiKey" :disabled="apiKeyLoading"
-                                class="border border-gray-200 text-gray-600 hover:bg-gray-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium disabled:opacity-60">
+                                class="border border-gray-200 text-gray-600 hover:bg-gray-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium disabled:opacity-60 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-300 dark:hover:bg-zinc-700/70">
                                 {{ t('settings.security.apiKeyLoad') }}
                             </button>
                         </div>
@@ -816,7 +816,7 @@
                 </div>
 
                 <!-- 退出登录 -->
-                <div class="bg-white rounded-lg shadow-lg p-6">
+                <div class="bg-white rounded-lg shadow-lg p-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
                     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                         <div class="flex items-start space-x-3">
                             <div class="p-2 bg-red-100 rounded-lg flex-shrink-0">
@@ -831,7 +831,7 @@
                             </div>
                         </div>
                         <button @click="logoutHandler"
-                            class="md:flex-shrink-0 border border-red-200 text-red-600 hover:bg-red-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium">
+                            class="md:flex-shrink-0 border border-red-200 text-red-600 hover:bg-red-50 py-2.5 px-6 rounded-lg transition duration-200 font-medium dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300 dark:hover:bg-red-500/15">
                             {{ t('settings.security.logoutButton') }}
                         </button>
                     </div>
@@ -1276,6 +1276,11 @@ onMounted(()=>{
     outline: none;
     box-shadow: 0 0 0 2px rgba(147, 51, 234, 0.5);
     /* 聚焦时的阴影 */
+}
+
+:global(html.dark) .form-radio,
+:global(html.dark) .form-checkbox {
+    border-color: rgba(255, 255, 255, 0.22);
 }
 
 /* 添加复选框样式 */

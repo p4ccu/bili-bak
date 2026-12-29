@@ -1,21 +1,21 @@
 <template>
     <div :class="hideHeader
-        ? 'bg-white dark:bg-gray-950'
-        : 'bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-6 mt-6'">
-        <h3 v-if="!hideHeader" class="text-xl font-bold mb-6 flex items-center gap-2 text-gray-800">
+        ? 'bg-white dark:border-t dark:border-white/[0.08] dark:bg-zinc-900'
+        : 'bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-6 dark:border-white/[0.08] dark:bg-zinc-900/90'">
+        <h3 v-if="!hideHeader" class="text-xl font-bold mb-6 flex items-center gap-2 text-gray-800 dark:text-zinc-100">
             <span>{{ t('video.sectionComments') }}</span>
-            <span v-if="totalCount > 0" class="text-xs font-normal text-gray-500 bg-gray-100 px-3 py-1 rounded-full border border-gray-200">
+            <span v-if="totalCount > 0" class="text-xs font-normal text-gray-500 bg-gray-100 px-3 py-1 rounded-full border border-gray-200 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-400">
                 {{ totalCount }}
             </span>
         </h3>
         
         <div v-if="loading && comments.length === 0" class="py-12 text-center">
             <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-pink-500"></div>
-            <p class="mt-2 text-gray-400 text-sm">{{ t('video.comments.loading') }}</p>
+            <p class="mt-2 text-gray-400 text-sm dark:text-zinc-400">{{ t('video.comments.loading') }}</p>
         </div>
         
         <div v-else-if="comments.length === 0" class="py-12 text-center flex flex-col items-center">
-            <p class="text-gray-400">{{ t('video.comments.empty') }}</p>
+            <p class="text-gray-400 dark:text-zinc-400">{{ t('video.comments.empty') }}</p>
         </div>
         
         <div v-else class="space-y-6">
@@ -23,7 +23,7 @@
                 <VideoCommentItem :comment="comment" :upper-id="upperId" />
             </div>
             
-            <div ref="sentinel" class="py-4 text-center text-xs text-gray-400">
+            <div ref="sentinel" class="py-4 text-center text-xs text-gray-400 dark:text-zinc-500">
                 <span v-if="loadingMore">{{ t('common.loadingMore') }}</span>
                 <span v-else-if="nextPageUrl">{{ t('video.comments.loadMore') }}</span>
                 <span v-else>{{ t('video.comments.end', { count: totalCount }) }}</span>

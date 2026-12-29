@@ -31,10 +31,10 @@
         <div class="mb-12">
             <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 lg:gap-6">
                 <div v-for="subscription in subscriptionList" :key="subscription.id"
-                    class="bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300 dark:bg-gray-900 dark:border dark:border-gray-800">
+                    class="bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
 
                     <!-- 图片/头像区域 - 统一高度 -->
-                    <div class="relative h-32 bg-gray-100 dark:bg-gray-800 sm:h-48">
+                    <div class="relative h-32 bg-gray-100 dark:border-b dark:border-white/[0.07] dark:bg-zinc-800 sm:h-48">
                         <!-- UP主类型 - 圆形头像 + 主色背景 -->
                         <div v-if="subscription.type === 'up'"
                             class="subscription-up-bg w-full h-full flex items-center justify-center transition-colors duration-300"
@@ -44,7 +44,7 @@
                             }">
                             <RouterLink :to="{ name: 'subscription-id', params: { id: subscription.id } }"
                                 class="block hover:opacity-90 transition-opacity duration-200">
-                                <div class="w-20 h-20 rounded-full overflow-hidden border-2 border-gray-100 shadow-lg dark:border-gray-800 sm:w-32 sm:h-32 sm:border-4">
+                                <div class="w-20 h-20 rounded-full overflow-hidden border-2 border-gray-100 shadow-lg dark:border-white/[0.08] sm:w-32 sm:h-32 sm:border-4">
                                     <Image :src="subscription.cover_info?.image_url || '/assets/images/notfound.webp'"
                                         :title="subscription.name"
                                         class="w-full h-full object-cover select-none pointer-events-none" />
@@ -91,7 +91,7 @@
 
                     <!-- 内容区域 - 统一样式 -->
                     <div class="p-3 sm:p-4">
-                        <h3 class="font-semibold text-gray-800 mb-2 line-clamp-2 min-h-[2.5rem] flex items-center text-sm sm:text-base"
+                        <h3 class="font-semibold text-gray-800 mb-2 line-clamp-2 min-h-[2.5rem] flex items-center text-sm sm:text-base dark:text-zinc-100"
                             :title="subscription.name">
                             <RouterLink :to="{ name: 'subscription-id', params: { id: subscription.id } }"
                                 class="hover:text-purple-600 transition-colors duration-200">
@@ -100,14 +100,14 @@
                         </h3>
 
                         <p v-if="subscription.description"
-                            class="text-xs sm:text-sm text-gray-600 mb-3 line-clamp-2 min-h-[2.5rem]">
+                            class="text-xs sm:text-sm text-gray-600 mb-3 line-clamp-2 min-h-[2.5rem] dark:text-zinc-300">
                             {{ subscription.description }}
                         </p>
-                        <p v-else class="text-sm text-gray-600 mb-3 min-h-[2.5rem]">
+                        <p v-else class="text-sm text-gray-600 mb-3 min-h-[2.5rem] dark:text-zinc-300">
                             &nbsp;
                         </p>
 
-                        <div class="text-xs text-gray-500 space-y-1">
+                        <div class="text-xs text-gray-500 space-y-1 dark:text-zinc-400">
                             <div class="flex justify-between">
                                 <span>ID:</span>
                                 <span>{{ subscription.mid }}</span>
@@ -136,15 +136,15 @@
 
         <!-- 创建订阅模态框 -->
         <BaseModal v-model="showCreateModal" max-width-class="max-w-md">
-            <h2 class="mb-5 text-lg font-semibold text-gray-900 dark:text-gray-100">{{ t('subscription.createNewSubscription') }}</h2>
+            <h2 class="mb-5 text-lg font-semibold text-gray-900 dark:text-zinc-100">{{ t('subscription.createNewSubscription') }}</h2>
 
             <form @submit.prevent="createSubscription">
                 <div class="mb-4">
-                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">
                         {{ t('subscription.subscriptionType') }}
                     </label>
                     <select v-model="newSubscription.type"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-gray-700">
+                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-white/[0.12]">
                         <option value="up">{{ t('subscription.upMaster') }}</option>
                         <option value="series">{{ t('subscription.series') }}</option>
                         <option value="seasons">{{ t('subscription.seasons') }}</option>
@@ -153,17 +153,17 @@
                 </div>
 
                 <div class="mb-6">
-                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-300">
+                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">
                         {{ t('subscription.subscriptionLink') }}
                     </label>
                     <input v-model="newSubscription.url" type="url" required
                         :placeholder="t('subscription.enterSubscriptionLink')"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-gray-700" />
+                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-white/[0.12]" />
                 </div>
 
                 <div class="flex flex-col-reverse gap-2 sm:flex-row">
                     <button type="button" @click="showCreateModal = false"
-                        class="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">
+                        class="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-700/40 dark:text-zinc-200 dark:hover:bg-zinc-700/70">
                         {{ t('common.cancel') }}
                     </button>
                     <button type="submit"
@@ -185,7 +185,7 @@
                 <button 
                     v-if="showBackToTop" 
                     @click="scrollToTop"
-                    class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800 sm:right-6"
+                    class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-white/[0.12] dark:bg-zinc-900 dark:hover:bg-zinc-800/75 sm:right-6"
                     :aria-label="t('common.backToTop')"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">

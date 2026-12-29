@@ -1,7 +1,7 @@
 <template>
-  <div class="min-h-[100dvh] bg-gray-50">
-    <div class="container mx-auto md:px-4 md:py-4">
-      <nav class="bg-gradient-to-r from-purple-500 to-pink-500 md:rounded-lg shadow-lg md:mb-6">
+  <div class="min-h-[100dvh] bg-gray-50 dark:bg-zinc-950">
+    <div :class="isVideoRoute ? 'w-full md:px-2 md:py-2' : 'container mx-auto md:px-4 md:py-4'">
+      <nav class="bg-gradient-to-r from-purple-500 to-pink-500 md:rounded-lg shadow-lg dark:border-b dark:border-white/[0.09] dark:bg-none dark:bg-zinc-900/90 dark:shadow-lg dark:shadow-black/30 dark:backdrop-blur" :class="isVideoRoute ? 'md:mb-1.5' : 'md:mb-6'">
         <div class="flex items-center justify-between gap-3 p-3 sm:p-4">
           <!-- Logo -->
           <router-link to="/" class="flex min-w-0 shrink-0 items-center">
@@ -54,14 +54,14 @@
               </button>
               
               <!-- Language Dropdown -->
-              <div v-if="isLanguageDropdownOpen" class="absolute right-0 mt-2 w-32 bg-white rounded-md shadow-lg z-50">
+              <div v-if="isLanguageDropdownOpen" class="absolute right-0 mt-2 w-32 bg-white rounded-md shadow-lg z-50 dark:border dark:border-white/[0.18] dark:bg-zinc-800 dark:shadow-2xl dark:shadow-black/60">
                 <div class="py-1">
                   <button 
                     v-for="lang in availableLanguages" 
                     :key="lang.code"
                     @click="changeLanguage(lang.code)"
-                    class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
-                    :class="{ 'bg-purple-100 text-purple-700': currentLocale === lang.code }"
+                    class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors dark:text-zinc-200 dark:hover:bg-zinc-700/70"
+                    :class="{ 'bg-purple-100 text-purple-700 dark:bg-zinc-700/70 dark:text-zinc-100': currentLocale === lang.code }"
                   >
                     {{ lang.name }}
                   </button>
@@ -102,14 +102,14 @@
               </button>
               
               <!-- Mobile Language Dropdown -->
-              <div v-if="isMobileLanguageDropdownOpen" class="absolute right-0 mt-2 w-32 bg-white rounded-md shadow-lg z-50">
+              <div v-if="isMobileLanguageDropdownOpen" class="absolute right-0 mt-2 w-32 bg-white rounded-md shadow-lg z-50 dark:border dark:border-white/[0.18] dark:bg-zinc-800 dark:shadow-2xl dark:shadow-black/60">
                 <div class="py-1">
                   <button 
                     v-for="lang in availableLanguages" 
                     :key="lang.code"
                     @click="changeLanguage(lang.code)"
-                    class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors"
-                    :class="{ 'bg-purple-100 text-purple-700': currentLocale === lang.code }"
+                    class="block w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-gray-100 transition-colors dark:text-zinc-200 dark:hover:bg-zinc-700/70"
+                    :class="{ 'bg-purple-100 text-purple-700 dark:bg-zinc-700/70 dark:text-zinc-100': currentLocale === lang.code }"
                   >
                     {{ lang.name }}
                   </button>
@@ -126,20 +126,20 @@
 
       <!-- Drawer Overlay -->
       <transition name="fade">
-        <div v-if="isDrawerOpen" @click="isDrawerOpen = false" class="fixed inset-0 z-50 bg-black/50 lg:hidden"></div>
+        <div v-if="isDrawerOpen" @click="isDrawerOpen = false" class="fixed inset-0 z-50 bg-black/50 lg:hidden dark:bg-black/70 dark:backdrop-blur-[2px]"></div>
       </transition>
 
       <!-- Drawer Menu -->
       <transition name="slide">
-        <div v-if="isDrawerOpen" class="fixed left-0 top-0 z-[60] h-full w-64 overflow-y-auto bg-white p-5 shadow-lg dark:bg-gray-900 sm:p-6 lg:hidden">
-          <h2 class="mb-6 text-xl font-bold text-gray-900 dark:text-gray-100">{{ t('navigation.menu') }}</h2>
+        <div v-if="isDrawerOpen" class="fixed left-0 top-0 z-[60] h-full w-64 overflow-y-auto bg-white p-5 shadow-lg sm:p-6 lg:hidden dark:border-r dark:border-white/[0.18] dark:bg-zinc-800 dark:shadow-2xl dark:shadow-black/60">
+          <h2 class="mb-6 text-xl font-bold text-gray-900 dark:text-zinc-100">{{ t('navigation.menu') }}</h2>
           <nav class="flex flex-col space-y-4">
             <router-link
               v-for="(link, index) in navLinks"
               :key="`drawer-${index}`"
               :to="link.path"
               @click="isDrawerOpen = false"
-              class="drawer-link text-gray-700 hover:text-purple-600 p-2 rounded-md"
+              class="drawer-link text-gray-700 hover:text-purple-600 p-2 rounded-md dark:text-zinc-300 dark:hover:text-zinc-100"
             >
               {{ t(`navigation.${link.key}`) }}
             </router-link>
@@ -150,7 +150,7 @@
       <ToastContainer />
       <AppDialog />
 
-      <main class="bg-white md:rounded-lg shadow-lg p-2 md:p-6">
+      <main class="bg-white md:rounded-lg shadow-lg p-2 md:p-6 dark:border dark:border-white/[0.06] dark:bg-zinc-950 dark:shadow-xl dark:shadow-black/30">
         <router-view v-slot="{ Component }">
           <keep-alive>
             <component :is="Component" :key="$route.path" v-if="$route.meta.keepAlive"/>
@@ -175,6 +175,8 @@ import { applyDocumentTitle } from './router';
 
 const { t, locale } = useI18n();
 const route = useRoute();
+// 视频播放页使用全宽容器（缩短左右留白），其余页面保持 container 居中
+const isVideoRoute = computed(() => ['video-id', 'favlist-video-id', 'subscription-video-id'].includes(String(route.name ?? '')));
 // 播放页在同一入口上下文内切换视频时复用组件（不重建、不重拉右侧连播清单）；
 // 仅当入口上下文变化（进度页 / 收藏夹 ID / 订阅 ID）才重建。
 const routeViewKey = (route: RouteLocationNormalizedLoaded): string => {
@@ -223,7 +225,7 @@ const navLinks = [
 ];
 
 const availableLanguages = [
-  { code: 'zh-CN', name: '中文' },
+  { code: 'zh-CN', name: '中文' }, // i18n-ignore 语言自称：切换器固定显示各语言本名
   { code: 'en-US', name: 'English' }
 ];
 
@@ -324,6 +326,11 @@ onUnmounted(() => {
 
 .drawer-link.router-link-active {
   @apply bg-purple-100 text-purple-700 font-semibold;
+}
+
+:global(html.dark) .drawer-link.router-link-active {
+  background-color: #27272a;
+  color: #f4f4f5;
 }
 
 /* Transitions for drawer */

@@ -3,12 +3,12 @@
         <Transition name="dialog">
             <div
                 v-if="dialog"
-                class="fixed inset-0 z-[300] flex items-end justify-center bg-gray-950/50 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+                class="fixed inset-0 z-[300] flex items-end justify-center bg-gray-950/50 p-3 backdrop-blur-sm sm:items-center sm:p-4 dark:bg-black/70 dark:backdrop-blur-[2px]"
                 role="presentation"
                 @click.self="cancel"
             >
                 <div
-                    class="w-full max-w-sm overflow-hidden rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-700 dark:bg-gray-900"
+                    class="w-full max-w-sm overflow-hidden rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-white/[0.18] dark:bg-zinc-800 dark:shadow-2xl dark:shadow-black/60"
                     role="alertdialog"
                     aria-modal="true"
                     :aria-label="dialog.title || defaultTitle"
@@ -34,11 +34,11 @@
                             </svg>
                         </span>
                         <div class="min-w-0 flex-1">
-                            <h3 v-if="dialog.title" class="text-base font-semibold leading-snug text-gray-900 dark:text-gray-100">
+                            <h3 v-if="dialog.title" class="text-base font-semibold leading-snug text-gray-900 dark:text-zinc-100">
                                 {{ dialog.title }}
                             </h3>
                             <p
-                                class="whitespace-pre-line text-sm leading-relaxed text-gray-600 dark:text-gray-300"
+                                class="whitespace-pre-line text-sm leading-relaxed text-gray-600 dark:text-zinc-300"
                                 :class="dialog.title ? 'mt-1.5' : ''"
                             >
                                 {{ dialog.message }}
@@ -51,7 +51,7 @@
                             v-if="dialog.showCancel !== false"
                             ref="cancelButtonRef"
                             type="button"
-                            class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800"
+                            class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-gray-400 dark:border-white/[0.12] dark:bg-zinc-700/40 dark:text-zinc-200 dark:hover:bg-zinc-700/70"
                             @click="cancel"
                         >
                             {{ dialog.cancelText || t('common.cancel') }}
@@ -59,7 +59,7 @@
                         <button
                             ref="confirmButtonRef"
                             type="button"
-                            class="inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-medium text-white shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-gray-900"
+                            class="inline-flex h-10 items-center justify-center rounded-lg px-4 text-sm font-medium text-white shadow-sm transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-white dark:focus-visible:ring-offset-zinc-800"
                             :class="dialog.danger
                                 ? 'bg-red-600 hover:bg-red-700 focus-visible:ring-red-500'
                                 : 'bg-blue-600 hover:bg-blue-700 focus-visible:ring-blue-500'"

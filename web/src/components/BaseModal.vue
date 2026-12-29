@@ -3,12 +3,12 @@
         <Transition name="modal">
             <div
                 v-if="modelValue"
-                class="fixed inset-0 z-[200] flex items-end justify-center overflow-y-auto bg-gray-950/50 p-3 backdrop-blur-sm sm:items-center sm:p-4"
+                class="fixed inset-0 z-[200] flex items-end justify-center overflow-y-auto bg-gray-950/50 p-3 backdrop-blur-sm sm:items-center sm:p-4 dark:bg-black/70 dark:backdrop-blur-[2px]"
                 role="presentation"
                 @click.self="close"
             >
                 <div
-                    class="my-auto w-full overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-gray-700 dark:bg-gray-900 sm:p-6"
+                    class="my-auto w-full overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-white/[0.18] dark:bg-zinc-800 dark:shadow-2xl dark:shadow-black/60 sm:p-6"
                     :class="maxWidthClass"
                     role="dialog"
                     aria-modal="true"

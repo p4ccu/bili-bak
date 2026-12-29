@@ -1,34 +1,34 @@
 <template>
-    <div class="flex gap-4 py-4" :class="{'border-b border-gray-100': !isReply}">
+    <div class="flex gap-4 py-4" :class="{'border-b border-gray-100 dark:border-white/[0.07]': !isReply}">
         <div class="flex-shrink-0 cursor-pointer">
-            <img :src="comment.avatar" class="w-10 h-10 rounded-full border border-gray-100 shadow-sm hover:opacity-80 transition-opacity"
+            <img :src="comment.avatar" class="w-10 h-10 rounded-full border border-gray-100 shadow-sm hover:opacity-80 transition-opacity dark:border-white/[0.12]"
                 loading="lazy" referrerpolicy="no-referrer" />
         </div>
 
         <div class="flex-grow min-w-0">
             <div class="flex items-center gap-2 mb-1">
-                <span class="text-sm font-bold" :class="isUpper ? 'text-pink-500' : 'text-gray-600'">
+                <span class="text-sm font-bold" :class="isUpper ? 'text-pink-500' : 'text-gray-600 dark:text-zinc-300'">
                     {{ comment.uname }}
                 </span>
-                <span v-if="isUpper" class="px-1 py-0.5 text-[10px] leading-none text-pink-500 border border-pink-200 bg-pink-50 rounded">UP</span>
+                <span v-if="isUpper" class="px-1 py-0.5 text-[10px] leading-none text-pink-500 border border-pink-200 bg-pink-50 rounded dark:border-pink-500/30 dark:bg-pink-500/15">UP</span>
                 <span v-if="comment.is_top" class="px-1 py-0.5 text-[10px] leading-none text-white bg-pink-500 rounded">{{ t('video.comments.pinned') }}</span>
             </div>
 
-            <div class="text-[15px] text-gray-800 leading-7 break-words whitespace-pre-wrap select-text video-comment-content" v-html="parsedContent"></div>
+            <div class="text-[15px] text-gray-800 leading-7 break-words whitespace-pre-wrap select-text video-comment-content dark:text-zinc-300" v-html="parsedContent"></div>
 
             <div v-if="comment.pictures && comment.pictures.length > 0" class="mt-3 pswp-gallery" :id="'gallery-' + comment.rpid">
                 <div class="flex gap-2 flex-wrap">
-                    <a v-for="(pic, idx) in comment.pictures" 
-                    :key="idx" 
-                    :href="getRawUrl(pic)" 
-                    :data-pswp-width="getImageWidth(idx)" 
+                    <a v-for="(pic, idx) in comment.pictures"
+                    :key="idx"
+                    :href="getRawUrl(pic)"
+                    :data-pswp-width="getImageWidth(idx)"
                     :data-pswp-height="getImageHeight(idx)"
                     target="_blank"
-                    class="relative group overflow-hidden rounded-lg cursor-zoom-in block bg-gray-100"
-                    :style="getLongImageStyle(idx)" 
+                    class="relative group overflow-hidden rounded-lg cursor-zoom-in block bg-gray-100 dark:bg-zinc-800"
+                    :style="getLongImageStyle(idx)"
                     >
-                        <img :src="getWebpUrl(pic)" 
-                            class="h-full w-full object-cover object-top hover:brightness-95 transition-all" 
+                        <img :src="getWebpUrl(pic)"
+                            class="h-full w-full object-cover object-top hover:brightness-95 transition-all"
                             loading="lazy"
                             @load="onImageLoad($event, idx)"
                         >
@@ -39,40 +39,40 @@
                 </div>
             </div>
 
-            <div class="flex items-center gap-4 text-xs text-gray-400 mt-2 select-none">
+            <div class="flex items-center gap-4 text-xs text-gray-400 mt-2 select-none dark:text-zinc-500">
                 <span>{{ formatCustomTime(comment.ctime) }}</span>
-                <div class="flex items-center gap-1 cursor-pointer hover:text-gray-600 transition-colors">
-                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" class="text-gray-400 hover:text-gray-600"><path d="M18.77,11h-4.23l1.52-4.94C16.38,5.03,15.54,4,14.38,4c-0.58,0-1.14,0.24-1.52,0.65L7,11H3v10h4h1h9.43 c1.06,0,1.98-0.67,2.19-1.61l1.34-6C21.23,12.15,20.18,11,18.77,11z M7,20H4v-8h3V20z M19.98,13.17l-1.34,6 C18.54,19.65,18.03,20,17.43,20H8v-8.61l5.6-6.06C13.79,5.12,14.08,5,14.38,5c0.26,0,0.5,0.11,0.63,0.3 c0.07,0.1,0.15,0.26,0.09,0.47l-1.52,4.94L13.18,12h1.35h4.23c0.41,0,0.8,0.17,1.03,0.46C19.92,12.61,20.05,12.86,19.98,13.17z"></path></svg>
+                <div class="flex items-center gap-1 cursor-pointer hover:text-gray-600 transition-colors dark:hover:text-zinc-300">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" class="text-gray-400 hover:text-gray-600 dark:text-zinc-500 dark:hover:text-zinc-300"><path d="M18.77,11h-4.23l1.52-4.94C16.38,5.03,15.54,4,14.38,4c-0.58,0-1.14,0.24-1.52,0.65L7,11H3v10h4h1h9.43 c1.06,0,1.98-0.67,2.19-1.61l1.34-6C21.23,12.15,20.18,11,18.77,11z M7,20H4v-8h3V20z M19.98,13.17l-1.34,6 C18.54,19.65,18.03,20,17.43,20H8v-8.61l5.6-6.06C13.79,5.12,14.08,5,14.38,5c0.26,0,0.5,0.11,0.63,0.3 c0.07,0.1,0.15,0.26,0.09,0.47l-1.52,4.94L13.18,12h1.35h4.23c0.41,0,0.8,0.17,1.03,0.46C19.92,12.61,20.05,12.86,19.98,13.17z"></path></svg>
                     <span>{{ comment.like }}</span>
                 </div>
             </div>
 
-            <div v-if="comment.replies && comment.replies.length > 0" class="mt-3 bg-gray-50/80 rounded-lg p-3">
+            <div v-if="comment.replies && comment.replies.length > 0" class="mt-3 bg-gray-50/80 rounded-lg p-3 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
                 <div class="space-y-4">
                     <div v-for="reply in displayedReplies" :key="reply.id" class="flex gap-2">
                         <img :src="reply.avatar" class="w-6 h-6 rounded-full flex-shrink-0 mt-0.5 cursor-pointer" referrerpolicy="no-referrer">
                         <div class="flex-grow min-w-0">
                             <div class="flex items-center gap-2">
-                                <span class="text-sm font-bold" :class="isReplyUpper(reply.mid) ? 'text-pink-500' : 'text-gray-600'">{{ reply.uname }}</span>
-                                <span v-if="isReplyUpper(reply.mid)" class="px-1 text-[10px] leading-none text-pink-500 border border-pink-200 rounded bg-pink-50">UP</span>
-                                <span v-if="reply.parent !== comment.rpid" class="text-xs text-gray-500"> {{ t('video.comments.replyTo', { name: reply.member?.uname ?? t('video.comments.unknownUser') }) }}</span>
+                                <span class="text-sm font-bold" :class="isReplyUpper(reply.mid) ? 'text-pink-500' : 'text-gray-600 dark:text-zinc-300'">{{ reply.uname }}</span>
+                                <span v-if="isReplyUpper(reply.mid)" class="px-1 text-[10px] leading-none text-pink-500 border border-pink-200 rounded bg-pink-50 dark:border-pink-500/30 dark:bg-pink-500/15">UP</span>
+                                <span v-if="reply.parent !== comment.rpid" class="text-xs text-gray-500 dark:text-zinc-400"> {{ t('video.comments.replyTo', { name: reply.member?.uname ?? t('video.comments.unknownUser') }) }}</span>
                             </div>
-                            
-                            <div class="text-sm text-gray-800 leading-6 break-words whitespace-pre-wrap mt-0.5 video-comment-content" v-html="parseReplyContent(reply)"></div>
-                             
+
+                            <div class="text-sm text-gray-800 leading-6 break-words whitespace-pre-wrap mt-0.5 video-comment-content dark:text-zinc-300" v-html="parseReplyContent(reply)"></div>
+
                              <div v-if="reply.pictures && reply.pictures.length" class="mt-2 pswp-gallery" :id="'gallery-' + reply.rpid">
                                 <div class="flex gap-2 flex-wrap">
-                                    <a v-for="(pic, idx) in reply.pictures" 
-                                       :key="idx" 
+                                    <a v-for="(pic, idx) in reply.pictures"
+                                       :key="idx"
                                        :href="getRawUrl(pic)"
                                        target="_blank"
                                        class="relative group overflow-hidden rounded cursor-zoom-in block"
                                        :style="{ height: '80px', width: 'auto' }"
-                                       :data-pswp-width="getReplyImageWidth(reply.rpid, idx)" 
+                                       :data-pswp-width="getReplyImageWidth(reply.rpid, idx)"
                                        :data-pswp-height="getReplyImageHeight(reply.rpid, idx)"
                                     >
-                                        <img :src="getWebpUrl(pic)" 
-                                             class="h-full w-auto object-cover border border-gray-200" 
+                                        <img :src="getWebpUrl(pic)"
+                                             class="h-full w-auto object-cover border border-gray-200 dark:border-white/[0.12]"
                                              loading="lazy"
                                              @load="onReplyImageLoad($event, reply.rpid, idx)"
                                         >
@@ -80,10 +80,10 @@
                                 </div>
                              </div>
 
-                             <div class="flex items-center gap-4 text-xs text-gray-400 mt-1 select-none">
+                             <div class="flex items-center gap-4 text-xs text-gray-400 mt-1 select-none dark:text-zinc-500">
                                 <span>{{ formatCustomTime(reply.ctime) }}</span>
-                                <div class="flex items-center gap-1 hover:text-gray-600">
-                                    <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="text-gray-400"><path d="M18.77,11h-4.23l1.52-4.94C16.38,5.03,15.54,4,14.38,4c-0.58,0-1.14,0.24-1.52,0.65L7,11H3v10h4h1h9.43 c1.06,0,1.98-0.67,2.19-1.61l1.34-6C21.23,12.15,20.18,11,18.77,11z M7,20H4v-8h3V20z M19.98,13.17l-1.34,6 C18.54,19.65,18.03,20,17.43,20H8v-8.61l5.6-6.06C13.79,5.12,14.08,5,14.38,5c0.26,0,0.5,0.11,0.63,0.3 c0.07,0.1,0.15,0.26,0.09,0.47l-1.52,4.94L13.18,12h1.35h4.23c0.41,0,0.8,0.17,1.03,0.46C19.92,12.61,20.05,12.86,19.98,13.17z"></path></svg>
+                                <div class="flex items-center gap-1 hover:text-gray-600 dark:hover:text-zinc-300">
+                                    <svg viewBox="0 0 24 24" width="12" height="12" fill="currentColor" class="text-gray-400 dark:text-zinc-500"><path d="M18.77,11h-4.23l1.52-4.94C16.38,5.03,15.54,4,14.38,4c-0.58,0-1.14,0.24-1.52,0.65L7,11H3v10h4h1h9.43 c1.06,0,1.98-0.67,2.19-1.61l1.34-6C21.23,12.15,20.18,11,18.77,11z M7,20H4v-8h3V20z M19.98,13.17l-1.34,6 C18.54,19.65,18.03,20,17.43,20H8v-8.61l5.6-6.06C13.79,5.12,14.08,5,14.38,5c0.26,0,0.5,0.11,0.63,0.3 c0.07,0.1,0.15,0.26,0.09,0.47l-1.52,4.94L13.18,12h1.35h4.23c0.41,0,0.8,0.17,1.03,0.46C19.92,12.61,20.05,12.86,19.98,13.17z"></path></svg>
                                     <span>{{ reply.like }}</span>
                                 </div>
                             </div>
@@ -91,30 +91,30 @@
                     </div>
                 </div>
 
-                <div v-if="totalReplyCount > 3" class="mt-3 text-xs text-gray-500 select-none">
+                <div v-if="totalReplyCount > 3" class="mt-3 text-xs text-gray-500 select-none dark:text-zinc-400">
                     <div v-if="!isExpanded">
-                        <span class="cursor-pointer hover:text-blue-500" @click="expandReplies">
+                        <span class="cursor-pointer hover:text-blue-500 dark:hover:text-sky-400" @click="expandReplies">
                             {{ t('video.comments.repliesCount', { count: totalReplyCount }) }}
                         </span>
                     </div>
                     <div v-else class="flex flex-wrap items-center gap-2">
                         <span>{{ t('video.comments.totalPages', { pages: totalPages }) }}</span>
                         <div class="flex gap-1">
-                            <span v-for="(p, index) in paginationDisplay" :key="index" 
+                            <span v-for="(p, index) in paginationDisplay" :key="index"
                                   class="px-2 py-0.5 rounded transition-colors"
                                   :class="
-                                      p === '...' 
-                                      ? 'cursor-default text-gray-400 bg-transparent' 
-                                      : (p === currentPage 
-                                          ? 'bg-blue-500 text-white' 
-                                          : 'bg-gray-100 hover:bg-gray-200 cursor-pointer text-gray-700')
+                                      p === '...'
+                                      ? 'cursor-default text-gray-400 bg-transparent dark:text-zinc-500'
+                                      : (p === currentPage
+                                          ? 'bg-blue-500 text-white dark:bg-sky-600 dark:text-white'
+                                          : 'bg-gray-100 hover:bg-gray-200 cursor-pointer text-gray-700 dark:bg-zinc-700/60 dark:text-zinc-200 dark:hover:bg-zinc-700')
                                   "
                                   @click="p !== '...' ? changePage(p) : null">
                                 {{ p }}
                             </span>
                         </div>
-                        <span v-if="currentPage < totalPages" class="cursor-pointer hover:text-blue-500 ml-1" @click="changePage(currentPage + 1)">{{ t('common.nextPage') }}</span>
-                        <span class="cursor-pointer hover:text-blue-500 ml-2" @click="collapseReplies">{{ t('common.collapse') }}</span>
+                        <span v-if="currentPage < totalPages" class="cursor-pointer hover:text-blue-500 dark:hover:text-sky-400 ml-1" @click="changePage(currentPage + 1)">{{ t('common.nextPage') }}</span>
+                        <span class="cursor-pointer hover:text-blue-500 dark:hover:text-sky-400 ml-2" @click="collapseReplies">{{ t('common.collapse') }}</span>
                     </div>
                 </div>
             </div>
@@ -148,7 +148,7 @@ const isLongImage = (index: number) => {
 };
 
 const getLongImageStyle = (index: number) => {
-    return { height: '120px', width: '120px' }; 
+    return { height: '120px', width: '120px' };
 };
 
 const props = defineProps<{
@@ -217,12 +217,12 @@ onMounted(() => {
             gallery: '#gallery-' + props.comment.rpid,
             children: 'a',
             pswpModule: () => import('photoswipe'),
-            bgOpacity: 0.8, 
-            showHideOpacity: true, 
+            bgOpacity: 0.8,
+            showHideOpacity: true,
         });
         lightbox.init();
     }
-    
+
     initReplyLightboxes(props.comment.replies);
 });
 
@@ -263,7 +263,7 @@ const parseContent = (content: string, emotes: any) => {
         }
         return match;
     });
-    
+
     return parsed;
 };
 
@@ -340,7 +340,7 @@ const fetchRepliesPage = async (page: number) => {
 
         displayedReplies.value = response.data.data;
         currentPage.value = page;
-        
+
         nextTick(() => {
             initReplyLightboxes(displayedReplies.value);
         });
@@ -351,22 +351,22 @@ const fetchRepliesPage = async (page: number) => {
     }
 };
 
-const expandReplies = () => { 
+const expandReplies = () => {
     fetchRepliesPage(1).then(() => {
-        isExpanded.value = true; 
+        isExpanded.value = true;
     });
 };
 
-const collapseReplies = () => { 
-    isExpanded.value = false; 
-    currentPage.value = 1; 
+const collapseReplies = () => {
+    isExpanded.value = false;
+    currentPage.value = 1;
     displayedReplies.value = [...(props.comment.replies || [])];
 };
 
-const changePage = (p: any) => { 
+const changePage = (p: any) => {
     if (typeof p === 'number' && p !== currentPage.value) {
         fetchRepliesPage(p);
-    } 
+    }
 };
 
 </script>
@@ -374,10 +374,10 @@ const changePage = (p: any) => {
 <style scoped>
 :deep(.video-comment-content .bili-emoji) {
     display: inline-block;
-    height: 1.25em;       
-    width: auto;         
+    height: 1.25em;
+    width: auto;
     vertical-align: text-bottom;
-    margin: 0 2px;       
+    margin: 0 2px;
     max-width: none !important;
     max-height: none !important;
     border: none;

@@ -3,7 +3,7 @@
         <header class="mb-6 flex items-center gap-3">
             <PageBackButton fallback="/progress" />
             <div class="min-w-0">
-                <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">
+                <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-zinc-100 sm:text-2xl">
                     {{ t('videoManagement.title') }}
                 </h1>
             </div>
@@ -13,14 +13,14 @@
             <div class="relative">
                 <input v-model="searchQuery" type="search"
                     :placeholder="t('videoManagement.searchPlaceholder')"
-                    class="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-11 pr-11 text-[15px] text-gray-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-colors focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                    class="w-full rounded-2xl border border-gray-200 bg-white py-3 pl-11 pr-11 text-[15px] text-gray-900 shadow-[0_1px_2px_rgba(0,0,0,0.03)] outline-none transition-colors focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500 dark:focus:border-sky-500/70"
                     @input="handleSearch" />
                 <svg class="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <circle cx="11" cy="11" r="6.5" stroke-width="1.8"></circle>
                     <path stroke-linecap="round" stroke-width="1.8" d="M16 16l4 4"></path>
                 </svg>
                 <button v-if="searchQuery" @click="clearSearch" :aria-label="t('common.clearSearch')"
-                    class="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200">
+                    class="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-zinc-800/75 dark:hover:text-zinc-200">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>
                     </svg>
@@ -29,21 +29,21 @@
 
             <div class="flex flex-wrap items-center gap-2">
                 <select v-model="filters.favId" :aria-label="t('videoManagement.favorite')"
-                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-200 dark:focus:border-sky-500/70">
                     <option value="">{{ t('videoManagement.allFavorites') }}</option>
                     <option v-for="fav in favList" :key="fav.id" :value="fav.id">
                         {{ fav.title }} ({{ fav.media_count }})
                     </option>
                 </select>
                 <select v-model="filters.status" :aria-label="t('videoManagement.status')"
-                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-200 dark:focus:border-sky-500/70">
                     <option value="all">{{ t('videoManagement.allStatus') }}</option>
                     <option value="valid">{{ t('videoManagement.validOnly') }}</option>
                     <option value="invalid">{{ t('videoManagement.invalidOnly') }}</option>
                     <option value="frozen">{{ t('videoManagement.frozenOnly') }}</option>
                 </select>
                 <select v-model="filters.sort" :aria-label="t('videoManagement.sortBy')"
-                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-200 dark:focus:border-sky-500/70">
                     <option value="">{{ t('videoManagement.sortDefault') }}</option>
                     <option value="view">{{ t('videoManagement.sortView') }}</option>
                     <option value="danmaku">{{ t('videoManagement.sortDanmaku') }}</option>
@@ -52,31 +52,31 @@
                     <option value="favtime">{{ t('videoManagement.sortFavtime') }}</option>
                 </select>
                 <select v-if="filters.sort" v-model="filters.order" :aria-label="t('videoManagement.sortOrder')"
-                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-200 dark:focus:border-sky-500/70">
                     <option value="desc">{{ t('videoManagement.sortDesc') }}</option>
                     <option value="asc">{{ t('videoManagement.sortAsc') }}</option>
                 </select>
                 <select v-model="filters.downloaded" :aria-label="t('videoManagement.cacheStatus')"
-                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-200 dark:focus:border-sky-500/70">
                     <option value="all">{{ t('videoManagement.allCache') }}</option>
                     <option value="yes">{{ t('videoManagement.cachedOnly') }}</option>
                     <option value="no">{{ t('videoManagement.notCachedOnly') }}</option>
                 </select>
                 <select v-model="filters.multiPart" :aria-label="t('videoManagement.multiPart')"
-                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200">
+                    class="h-9 max-w-full min-w-0 rounded-full border border-gray-200 bg-white px-3.5 text-sm text-gray-700 outline-none transition-colors focus:border-blue-400 focus:ring-2 focus:ring-blue-500/10 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-200 dark:focus:border-sky-500/70">
                     <option value="all">{{ t('videoManagement.allParts') }}</option>
                     <option value="no">{{ t('videoManagement.singlePartOnly') }}</option>
                     <option value="yes">{{ t('videoManagement.multiPartOnly') }}</option>
                 </select>
                 <button type="button" @click="resetFilters"
-                    class="ml-auto inline-flex h-9 items-center rounded-full border border-transparent px-3 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-800 dark:hover:text-gray-100">
+                    class="ml-auto inline-flex h-9 items-center rounded-full border border-transparent px-3 text-sm text-gray-500 transition-colors hover:bg-gray-100 hover:text-gray-900 dark:text-zinc-400 dark:hover:bg-zinc-800/75 dark:hover:text-zinc-100">
                     {{ t('videoManagement.resetFilters') }}
                 </button>
             </div>
 
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" @click="selectAll"
-                    class="inline-flex h-9 items-center rounded-full bg-gray-900 px-4 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white">
+                    class="inline-flex h-9 items-center rounded-full bg-gray-900 px-4 text-sm font-medium text-white transition-colors hover:bg-gray-700 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-100 dark:hover:bg-zinc-700/70">
                     {{ selectedVideos.size === filteredVideos.length && filteredVideos.length > 0
                         ? t('videoManagement.deselectAll') : t('videoManagement.selectAll') }}
                 </button>
@@ -88,57 +88,57 @@
         </section>
 
         <section class="mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-zinc-900">
+                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-zinc-400">
                     <span class="h-2 w-2 rounded-full bg-blue-500"></span>{{ t('videoManagement.totalVideos') }}
                 </div>
-                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-gray-100 sm:text-3xl">{{ stat.count.toLocaleString() }}</div>
+                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-zinc-100 sm:text-3xl">{{ stat.count.toLocaleString() }}</div>
             </div>
-            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-zinc-900">
+                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-zinc-400">
                     <span class="h-2 w-2 rounded-full bg-emerald-500"></span>{{ t('videoManagement.validVideos') }}
                 </div>
-                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-gray-100 sm:text-3xl">{{ stat.valid.toLocaleString() }}</div>
+                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-zinc-100 sm:text-3xl">{{ stat.valid.toLocaleString() }}</div>
             </div>
-            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-zinc-900">
+                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-zinc-400">
                     <span class="h-2 w-2 rounded-full bg-red-500"></span>{{ t('videoManagement.invalidVideos') }}
                 </div>
-                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-gray-100 sm:text-3xl">{{ stat.invalid.toLocaleString() }}</div>
+                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-zinc-100 sm:text-3xl">{{ stat.invalid.toLocaleString() }}</div>
             </div>
-            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-gray-800 dark:bg-gray-900">
-                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+            <div class="rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-zinc-900">
+                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-zinc-400">
                     <span class="h-2 w-2 rounded-full bg-amber-500"></span>{{ t('videoManagement.frozenVideos') }}
                 </div>
-                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-gray-100 sm:text-3xl">{{ stat.frozen.toLocaleString() }}</div>
+                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-zinc-100 sm:text-3xl">{{ stat.frozen.toLocaleString() }}</div>
             </div>
-            <div class="col-span-2 rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-gray-800 dark:bg-gray-900 sm:col-span-1">
-                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+            <div class="col-span-2 rounded-2xl border border-gray-200/80 bg-white p-4 dark:border-white/[0.08] dark:bg-zinc-900 sm:col-span-1">
+                <div class="flex items-center gap-2 text-xs font-medium text-gray-500 dark:text-zinc-400">
                     <span class="h-2 w-2 rounded-full bg-violet-500"></span>{{ t('videoManagement.filteredCount') }}
                 </div>
-                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-gray-100 sm:text-3xl">{{ filteredVideos.length.toLocaleString() }}</div>
+                <div class="mt-2 text-2xl font-semibold tracking-tight tabular-nums text-gray-900 dark:text-zinc-100 sm:text-3xl">{{ filteredVideos.length.toLocaleString() }}</div>
             </div>
         </section>
 
 
-        <div v-if="loading" class="flex flex-col items-center justify-center py-24 text-gray-500 dark:text-gray-400">
-            <div class="h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-blue-500 dark:border-gray-700 dark:border-t-blue-400"></div>
+        <div v-if="loading" class="flex flex-col items-center justify-center py-24 text-gray-500 dark:text-zinc-400">
+            <div class="h-8 w-8 animate-spin rounded-full border-2 border-gray-200 border-t-blue-500 dark:border-white/[0.12] dark:border-t-blue-400"></div>
             <p class="mt-4 text-sm">{{ t('common.loading') }}</p>
         </div>
 
-        <div v-else-if="filteredVideos.length === 0" class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 py-24 text-center dark:border-gray-700">
-            <svg class="h-10 w-10 text-gray-300 dark:text-gray-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+        <div v-else-if="filteredVideos.length === 0" class="flex flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 py-24 text-center dark:border-white/[0.12]">
+            <svg class="h-10 w-10 text-gray-300 dark:text-zinc-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <rect x="3" y="5" width="18" height="14" rx="2" stroke-width="1.5"></rect>
                 <path stroke-linecap="round" stroke-width="1.5" d="M8 10h8M8 14h5"></path>
             </svg>
-            <p class="mt-3 text-base text-gray-500 dark:text-gray-400">{{ t('videoManagement.noVideos') }}</p>
+            <p class="mt-3 text-base text-gray-500 dark:text-zinc-400">{{ t('videoManagement.noVideos') }}</p>
         </div>
 
         <div v-else class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 xl:grid-cols-5">
             <article v-for="item in filteredVideos" :key="item.id"
-                class="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200/80 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:border-gray-800 dark:bg-gray-900"
-                :class="{ 'ring-2 ring-blue-500 ring-offset-2 ring-offset-gray-50 dark:ring-offset-gray-950': selectedVideos.has(item.id) }">
-                <div class="relative aspect-video cursor-pointer overflow-hidden bg-gray-100 dark:bg-gray-800" @click="toggleSelection(item.id)">
+                class="group relative flex min-w-0 flex-col overflow-hidden rounded-2xl border border-gray-200/80 bg-white transition-all duration-200 hover:-translate-y-0.5 hover:shadow-lg dark:border-white/[0.08] dark:bg-zinc-900"
+                :class="{ 'ring-2 ring-blue-500 ring-offset-2 ring-offset-gray-50 dark:ring-offset-zinc-950': selectedVideos.has(item.id) }">
+                <div class="relative aspect-video cursor-pointer overflow-hidden bg-gray-100 dark:border-b dark:border-white/[0.07] dark:bg-zinc-800" @click="toggleSelection(item.id)">
                     <Image class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                         :src="item.cover_info?.image_url ?? '/assets/images/notfound.webp'"
                         :class="{ 'grayscale-image': item.video_downloaded_num == 0 && item.audio_downloaded_num == 0 }" :title="item.title" />
@@ -162,17 +162,17 @@
                 </div>
                 <div class="flex flex-1 flex-col p-3 sm:p-3.5">
                     <RouterLink :to="{ name: 'video-id', params: { id: item.id } }" target="_blank"
-                        class="line-clamp-2 text-sm font-semibold leading-snug text-gray-900 transition-colors hover:text-blue-600 dark:text-gray-100 dark:hover:text-blue-400"
+                        class="line-clamp-2 text-sm font-semibold leading-snug text-gray-900 transition-colors hover:text-blue-600 dark:text-zinc-100 dark:hover:text-blue-400"
                         :title="item.title">
                         {{ item.title }}
                     </RouterLink>
 
-                    <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-gray-400">
+                    <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500 dark:text-zinc-400">
                         <span>{{ t('videoManagement.published') }}: {{ formatTimestamp(item.pubtime, "yyyy.mm.dd") }}</span>
                         <span v-if="item.fav_time > 0">{{ t('videoManagement.favorited') }}: {{ formatTimestamp(item.fav_time, "yyyy.mm.dd") }}</span>
                     </div>
 
-                    <div class="mt-auto flex items-center justify-between gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
+                    <div class="mt-auto flex items-center justify-between gap-2 border-t border-gray-100 pt-3 dark:border-white/[0.08]">
                         <span v-if="item.video_downloaded_num > 0 || item.audio_downloaded_num > 0"
                             class="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                             <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
@@ -180,7 +180,7 @@
                             </svg>
                             {{ t('videoManagement.cached') }}
                         </span>
-                        <span v-else class="text-xs text-gray-400 dark:text-gray-500">{{ t('videoManagement.notCachedOnly') }}</span>
+                        <span v-else class="text-xs text-gray-400 dark:text-zinc-500">{{ t('videoManagement.notCachedOnly') }}</span>
                         <button type="button" @click.stop="confirmDelete(item)"
                             class="inline-flex h-8 w-8 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-500/10 dark:hover:text-red-400"
                             :title="t('videoManagement.delete')" :aria-label="t('videoManagement.delete')">
@@ -193,28 +193,28 @@
             </article>
         </div>
 
-        <div v-if="!loading && filteredVideos.length > 0" class="flex items-center justify-center py-8 text-sm text-gray-500 dark:text-gray-400">
+        <div v-if="!loading && filteredVideos.length > 0" class="flex items-center justify-center py-8 text-sm text-gray-500 dark:text-zinc-400">
             <div v-if="isLoadingMore" class="flex items-center gap-2">
-                <div class="h-5 w-5 animate-spin rounded-full border-2 border-gray-200 border-t-blue-500 dark:border-gray-700 dark:border-t-blue-400"></div>
+                <div class="h-5 w-5 animate-spin rounded-full border-2 border-gray-200 border-t-blue-500 dark:border-white/[0.12] dark:border-t-blue-400"></div>
                 <span>{{ t('common.loading') }}</span>
             </div>
             <span v-else-if="!hasMore">{{ t('videoManagement.noMoreVideos') }}</span>
         </div>
 
         <BaseModal v-model="showDeleteDialog" max-width-class="max-w-md">
-            <h3 class="mb-4 text-base font-semibold text-gray-900 dark:text-gray-100">
+            <h3 class="mb-4 text-base font-semibold text-gray-900 dark:text-zinc-100">
                 {{ t('videoManagement.confirmDeleteTitle') }}
             </h3>
-            <p class="mb-5 text-sm leading-relaxed text-gray-600 dark:text-gray-300">
+            <p class="mb-5 text-sm leading-relaxed text-gray-600 dark:text-zinc-300">
                 {{ deleteTarget ? t('videoManagement.confirmDeleteMessage') :
                     t('videoManagement.confirmBatchDeleteMessage', { count: selectedVideos.size }) }}
             </p>
-            <div v-if="deleteTarget" class="mb-5 rounded-lg bg-gray-50 p-3 dark:bg-gray-800/60">
-                <p class="text-sm font-medium line-clamp-2 text-gray-800 dark:text-gray-200">{{ deleteTarget.title }}</p>
+            <div v-if="deleteTarget" class="mb-5 rounded-lg bg-gray-50 p-3 dark:border dark:border-white/[0.12] dark:bg-zinc-800/75">
+                <p class="text-sm font-medium line-clamp-2 text-gray-800 dark:text-zinc-200">{{ deleteTarget.title }}</p>
             </div>
             <div class="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                 <button type="button" @click="showDeleteDialog = false"
-                    class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-gray-700 dark:text-gray-200 dark:hover:bg-gray-800">
+                    class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-700/40 dark:text-zinc-200 dark:hover:bg-zinc-700/70">
                     {{ t('common.cancel') }}
                 </button>
                 <button type="button" @click="handleDelete"
