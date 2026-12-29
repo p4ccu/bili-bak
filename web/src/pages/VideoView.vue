@@ -1,24 +1,28 @@
 <template>
-    <div class="m-4">
-        <Breadcrumbs :items="breadcrumbItems">
-            <template #actions>
-                <div class="text-sm text-gray-600 bg-gray-100 px-3 py-1 rounded-full hidden md:block">
-                    {{ videoId }}
-                </div>
-            </template>
-        </Breadcrumbs>
+    <div class="-mx-2 -mt-2 md:m-4">
+        <div class="hidden md:block">
+            <Breadcrumbs :items="breadcrumbItems">
+                <template #actions>
+                    <div class="text-sm text-gray-600 bg-gray-100 px-3 py-1 rounded-full hidden md:block">
+                        {{ videoId }}
+                    </div>
+                </template>
+            </Breadcrumbs>
+        </div>
 
-        <div class="space-y-4" v-if="videoInfo != null">
-            <!-- 【B站样式】标题+UP主信息横跨全宽（延伸到分P清单上方）；ref 用于进入页面时标题与窗口顶部齐平 -->
-            <div ref="titleHeaderRef" class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-4">
-                        <div class="flex flex-col md:flex-row md:items-center gap-4">
-                            <div class="flex-1 min-w-0">
-                                <!-- 移动端（第16项）：标题/元信息自适应字号；标题即"在哔哩哔哩观看"入口（原按钮改为超链接） -->
-                                <h2 class="text-xl md:text-2xl font-bold leading-tight break-words">
+        <div class="flex flex-col gap-0 md:grid md:grid-cols-[minmax(0,1fr)_18rem] md:items-start md:gap-4" v-if="videoInfo != null">
+            <!-- 标题+UP主信息：移动端位于播放器与简介/评论切换栏下方；桌面/平板位于顶部横跨两列 -->
+            <div ref="titleHeaderRef" class="order-3 mb-3 border-y border-gray-100 bg-white px-3 py-3 dark:border-gray-800 dark:bg-gray-950 md:order-none md:col-span-2 md:row-start-1 md:mb-0 md:rounded-xl md:border md:border-gray-200/50 md:bg-white/90 md:p-4 md:shadow-lg md:backdrop-blur-sm dark:md:border-gray-800 dark:md:bg-gray-900/90"
+                :class="mobileTab === 'comments' ? 'hidden md:block' : ''">
+                        <div class="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
+                            <div class="order-2 min-w-0 flex-1 md:order-none">
+                                <!-- 标题即"在哔哩哔哩观看"入口；单行展示，超长省略 -->
+                                <h2 class="min-w-0 text-base font-semibold leading-snug text-gray-900 dark:text-gray-100 sm:text-lg md:text-xl lg:text-2xl">
                                     <a :href="bilibiliUrl(videoInfo)" target="_blank" rel="noopener noreferrer"
-                                        class="inline-flex items-start gap-1.5 text-gray-800 transition-colors duration-200 hover:text-blue-600">
-                                        <span>{{ videoInfo.title }}</span>
-                                        <svg class="mt-1.5 h-3.5 w-3.5 flex-shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                        class="flex min-w-0 max-w-full items-center gap-1.5 text-gray-900 transition-colors duration-200 hover:text-blue-600 dark:text-gray-100"
+                                        :title="videoInfo.title">
+                                        <span class="truncate">{{ videoInfo.title }}</span>
+                                        <svg class="h-3.5 w-3.5 flex-shrink-0 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 17L17 7M9 7h8v8"></path>
                                         </svg>
                                     </a>
@@ -44,7 +48,7 @@
                                 </div>
                             </div>
                             <!-- 标题右侧：UP 主信息 -->
-                            <div v-if="videoInfo.upper" class="flex items-center space-x-3 rounded-lg border border-gray-200/50 bg-gray-50 px-3 py-2 flex-shrink-0 dark:border-gray-700/60 dark:bg-gray-800/60">
+                            <div v-if="videoInfo.upper" class="order-1 flex flex-shrink-0 items-center space-x-2.5 rounded-lg border border-gray-200/50 bg-gray-50 px-2.5 py-1.5 dark:border-gray-700/60 dark:bg-gray-800/60 md:order-none md:space-x-3 md:px-3 md:py-2">
                                 <div class="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 bg-gradient-to-br from-pink-400 to-purple-500">
                                     <img :src="videoInfo.upper.cover_info?.image_url" alt="UP主头像" class="w-full h-full object-cover">
                                 </div>
@@ -63,33 +67,59 @@
                         </div>
                     </div>
 
-            <!-- 播放器与侧栏（分P清单/播放清单） -->
-            <div class="flex flex-col lg:flex-row gap-4">
-                <div ref="leftColRef" class="flex-1 min-w-0">
-                    <div ref="playerContainer" id="playerContainer" 
-                        class="-mx-6 md:mx-0 bg-white shadow-lg overflow-hidden md:border border-gray-200/50 mb-4">
-                        <Player ref="playerRef" @ready="onPlayerReady" @ended="onPlayerEnded" :danmaku="danmaku" 
-                            :url="currentPart?.url ?? ''" />
-                    </div>
+            <!-- 播放器：移动端最上方；桌面/平板位于左列顶部 -->
+            <div ref="playerContainer" id="playerContainer" 
+                class="order-1 overflow-hidden bg-black md:order-none md:col-start-1 md:row-start-2 md:mb-0 md:border md:border-gray-200/50 md:bg-white md:shadow-lg">
+                <Player ref="playerRef" @ready="onPlayerReady" @ended="onPlayerEnded"
+                    @playing="onPlayerPlaying" @waiting="onPlayerWaiting" @paused="onPlayerPaused"
+                    :danmaku="danmaku" :url="currentPart?.url ?? ''" />
+            </div>
 
-                    <div class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-4 mb-4">
-                        <div class="space-y-4">
+            <!-- 移动端 B 站样式：简介 / 评论 切换栏 -->
+            <div class="order-2 flex h-11 items-center gap-6 border-b border-gray-100 bg-white px-3 md:hidden dark:border-gray-800 dark:bg-gray-950">
+                <button type="button" @click="mobileTab = 'intro'"
+                    class="relative flex h-full items-center text-sm transition-colors"
+                    :class="mobileTab === 'intro' ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'">
+                    {{ t('video.sectionIntro') }}
+                    <span v-if="mobileTab === 'intro'" class="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-pink-500"></span>
+                </button>
+                <button type="button" @click="mobileTab = 'comments'"
+                    class="relative flex h-full items-center text-sm transition-colors"
+                    :class="mobileTab === 'comments' ? 'font-semibold text-gray-900 dark:text-gray-100' : 'text-gray-500 dark:text-gray-400'">
+                    {{ t('video.sectionComments') }}
+                    <span v-if="commentTotal > 0" class="ml-1 text-xs font-normal text-gray-400">{{ commentTotal }}</span>
+                    <span v-if="mobileTab === 'comments'" class="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-pink-500"></span>
+                </button>
+            </div>
+
+            <!-- 简介内容（移动端简介页包含标题/操作/待播放清单，不包含评论） -->
+            <div ref="descCardRef" 
+                class="order-4 mb-3 bg-white px-3 py-3 dark:bg-gray-950 md:order-none md:col-start-1 md:row-start-3 md:mb-0 md:rounded-xl md:border md:border-gray-200/50 md:bg-white/90 md:p-4 md:shadow-lg md:backdrop-blur-sm dark:md:border-gray-800 dark:md:bg-gray-900/90"
+                :class="mobileTab === 'comments' ? 'hidden md:block' : ''">
+                        <div class="space-y-3 md:space-y-4">
                             <!-- 收藏时间（其余元信息保留在描述卡片中） -->
-                            <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500">
+                            <div class="hidden flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 md:flex">
                                 <span>
                                     {{ t('video.favoriteTime') }}：
                                     {{ videoInfo.fav_time ? formatTimestamp(videoInfo.fav_time, "yyyy-mm-dd hh:ii:ss") : '-' }}
                                 </span>
                             </div>
 
-                            <div class="bg-gray-50 rounded-lg p-4">
-                                <h3 class="text-lg font-semibold text-gray-700 mb-2 flex items-center">
+                            <div class="bg-transparent p-0 md:rounded-lg md:bg-gray-50 md:p-4">
+                                <h3 class="mb-2 hidden items-center text-lg font-semibold text-gray-700 md:flex">
                                     <span class="w-1.5 h-1.5 bg-gray-400 rounded-full mr-2"></span>
                                     {{ t('video.videoDescription') }}
                                 </h3>
-                                <div class="mt-4 text-sm text-gray-700 dark:text-gray-300">
-                                    <p class="whitespace-pre-wrap" v-if="videoInfo?.intro">{{ videoInfo.intro }}</p>
-                                    <div class="video-tag-container" v-if="videoInfo?.tags && videoInfo.tags.length > 0">
+                                <div class="text-sm text-gray-700 dark:text-gray-300 md:mt-4">
+                                    <p class="whitespace-pre-wrap leading-relaxed" :class="{ 'line-clamp-2 lg:line-clamp-none': !introExpanded }">{{ videoInfo?.intro || t('video.noIntro') }}</p>
+                                    <button v-if="videoInfo?.intro" type="button" @click="introExpanded = !introExpanded"
+                                        class="mt-1.5 inline-flex items-center gap-1 text-xs font-medium text-blue-600 lg:hidden dark:text-blue-400">
+                                        {{ introExpanded ? t('video.collapse') : t('video.expand') }}
+                                        <svg class="h-3 w-3 transition-transform" :class="{ 'rotate-180': introExpanded }" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 9l6 6 6-6" />
+                                        </svg>
+                                    </button>
+                                    <div class="video-tag-container" :class="{ 'hidden lg:block': !introExpanded }" v-if="videoInfo?.tags && videoInfo.tags.length > 0">
                                         <div class="tag-panel">
                                             <div class="tag not-btn-tag" v-for="tag in videoInfo.tags" :key="tag.tag_id">
                                                 <div v-if="tag.tag_type === 'bgm'" class="bgm-tag">
@@ -148,32 +178,30 @@
                         </div>
                     </div>
 
-                    <VideoComments v-if="videoInfo && videoInfo.id" :video-id="videoInfo.id" :upper-id="videoInfo.upper_id" />
-                </div>
-
-                <!-- 第21项：侧栏 = 分P列表（置顶固定高度内滚动） + 同收藏夹播放清单（平铺下延到评论区） -->
-                <div ref="rightColRef" class="w-full lg:w-72 lg:shrink-0 flex flex-col gap-3"
-                    v-if="videoInfo && ((videoInfo.video_parts && videoInfo.video_parts.length > 1) || playlist.length > 0)">
+            <!-- 第21项：侧栏 = 分P列表（紧凑平铺） + 播放清单；移动端放在简介下方，评论页隐藏 -->
+            <div ref="rightColRef" class="order-5 mb-3 flex w-full flex-col gap-3 px-3 md:order-none md:col-start-2 md:row-start-2 md:row-span-3 md:mb-0 md:w-72 md:shrink-0 md:px-0"
+                :class="mobileTab === 'comments' ? 'hidden md:flex' : 'flex'"
+                v-if="videoInfo && ((videoInfo.video_parts && videoInfo.video_parts.length > 1) || playlist.length > 0)">
+                    <!-- 多 P 选集：平铺列表但限制卡片高度，避免占用播放清单空间 -->
                     <div v-if="videoInfo.video_parts && videoInfo.video_parts.length > 1"
-                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3 flex flex-col"
-                        :style="{ height: sidebarHeight }">
-                        <h3 class="text-xl font-semibold mb-3 text-gray-800 flex items-center flex-shrink-0">
-                            <span class="w-2 h-2 bg-gradient-to-r from-pink-500 to-purple-600 rounded-full mr-2"></span>
-                            {{ t('video.videoParts') }}&nbsp;
-                            <span class="text-gray-500 text-sm font-normal">
+                        class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-3 dark:border-gray-700/60 dark:bg-gray-900/85">
+                        <h3 class="mb-2 flex items-center text-sm font-semibold text-gray-800 dark:text-gray-100">
+                            <span class="mr-2 h-2 w-2 rounded-full bg-gradient-to-r from-pink-500 to-purple-600"></span>
+                            {{ t('video.videoParts') }}
+                            <span class="ml-1.5 text-xs font-normal text-gray-500 dark:text-gray-400">
                                 ({{ videoInfo.video_parts.findIndex(part => part.id === currentPart?.id) + 1 }}/{{ videoInfo.video_parts.length }})
                             </span>
                         </h3>
-                        <div class="space-y-1 overflow-y-auto flex-1 min-h-0 pr-1 custom-scrollbar">
-                            <button v-for="part in videoInfo?.video_parts" :key="part.id" @click="playPart(part.id)"
-                                class="w-full px-3 py-2 text-left rounded-lg transition-all duration-300 group relative overflow-hidden"
+                        <div class="max-h-28 space-y-1 overflow-y-auto pr-1 custom-scrollbar">
+                            <button v-for="part in videoInfo.video_parts" :key="part.id" @click="playPart(part.id)"
+                                class="w-full rounded-lg px-2.5 py-1.5 text-left text-xs transition-colors"
                                 :class="{
-                                    'bg-gradient-to-r from-pink-500 to-purple-600 text-white shadow': currentPart?.id === part.id && part.downloaded,
-                                    'bg-gray-50 hover:bg-gray-100 text-gray-700 hover:text-gray-900': currentPart?.id !== part.id && part.downloaded,
+                                    'bg-gradient-to-r from-pink-500 to-purple-600 text-white shadow-sm': currentPart?.id === part.id && part.downloaded,
+                                    'bg-gray-50 text-gray-700 hover:bg-gray-100': currentPart?.id !== part.id && part.downloaded,
                                     'bg-gray-100 text-gray-500 cursor-not-allowed': !part.downloaded
                                 }">
-                                <div class="flex items-center justify-between">
-                                    <span class="font-medium truncate">{{ part.title }}</span>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="truncate font-medium">{{ part.title }}</span>
                                     <span v-if="currentPart?.id === part.id" class="h-1.5 w-1.5 flex-shrink-0 rounded-full bg-current"></span>
                                 </div>
                             </button>
@@ -191,10 +219,10 @@
                         </h3>
                         <div ref="playlistListRef" class="space-y-2">
                             <button v-for="item in displayedPlaylist" :key="item.id"
-                                :data-active="item.id === videoInfo?.id ? 'true' : 'false'"
+                                :data-active="item.id === currentVideoId ? 'true' : 'false'"
                                 @click="navigateToVideo(item.id)"
                                 class="w-full flex gap-2.5 p-1.5 rounded-lg transition-all duration-200 text-left"
-                                :class="item.id === videoInfo?.id
+                                :class="item.id === currentVideoId
                                     ? 'bg-amber-50 ring-1 ring-amber-300 shadow-sm dark:bg-amber-500/10 dark:ring-amber-500/40'
                                     : 'hover:bg-gray-50 dark:hover:bg-gray-800/70'">
                                 <!-- 封面（右下角时长角标，照搬B站样式） -->
@@ -211,7 +239,7 @@
                                 <!-- 标题 + UP主 + 播放量·弹幕（图标标识） -->
                                 <div class="flex-1 min-w-0 flex flex-col justify-between py-0.5">
                                     <h4 class="text-[13px] font-medium text-gray-800 leading-snug line-clamp-2 dark:text-gray-100"
-                                        :class="item.id === videoInfo?.id ? 'text-amber-700 dark:text-amber-300' : ''">
+                                        :class="item.id === currentVideoId ? 'text-amber-700 dark:text-amber-300' : ''">
                                         {{ item.title }}
                                     </h4>
                                     <div class="text-[11px] text-gray-500 space-y-0.5">
@@ -241,7 +269,13 @@
                             </div>
                         </div>
                     </div>
-                </div>
+            </div>
+
+            <!-- 评论：移动端评论页只显示评论；桌面/平板位于左列简介下方 -->
+            <div ref="commentsWrapRef" class="order-6 px-2 pb-4 md:order-none md:col-start-1 md:row-start-4 md:px-0 md:pb-0"
+                :class="mobileTab === 'intro' ? 'hidden md:block' : ''">
+                <VideoComments v-if="videoInfo && videoInfo.id" :video-id="videoInfo.id" :upper-id="videoInfo.upper_id"
+                    :hide-header="isMobileView" @total="commentTotal = $event" />
             </div>
         </div>
 
@@ -330,7 +364,6 @@ const { t } = useI18n();
 const toast = useToast();
 const playerRef = ref()
 const playerContainer = ref<HTMLDivElement | null>(null)
-const sidebarHeight = ref('auto')
 
 const route = useRoute()
 
@@ -522,6 +555,120 @@ const onPlayerReady = () => {
     playPart(videoInfo.value?.video_parts?.[0]?.id ?? 0)
 }
 
+// ===== 连播下一视频预加载：仅在当前播放流畅时以低优先级预取下一视频前几 MB =====
+const PREFETCH_DELAY_MS = 4000
+const PREFETCH_RANGE_BYTES = 3 * 1024 * 1024
+const isPlayerPlaying = ref(false)
+const isPlayerBuffering = ref(false)
+let prefetchTimer: number | null = null
+let prefetchAbort: AbortController | null = null
+const prefetchedUrls = new Set<string>()
+
+const clearPrefetchTimer = () => {
+    if (prefetchTimer !== null) {
+        window.clearTimeout(prefetchTimer)
+        prefetchTimer = null
+    }
+}
+const cancelPrefetch = () => {
+    clearPrefetchTimer()
+    if (prefetchAbort) {
+        prefetchAbort.abort()
+        prefetchAbort = null
+    }
+}
+const useCompatiblePlaybackSource = () => {
+    const isSmallScreen = document.documentElement.clientWidth < 768
+    const isMobileDevice = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent)
+        || (navigator.userAgent.includes('Mac') && navigator.maxTouchPoints > 0)
+    return isSmallScreen || isMobileDevice
+}
+const playbackUrlForPart = (part?: VideoPartType | null): string => {
+    if (!part) return ''
+    if (useCompatiblePlaybackSource() && part.mobile_url) return part.mobile_url
+    return part.url || ''
+}
+const prefetchRange = async (url: string, signal: AbortSignal) => {
+    if (!url || prefetchedUrls.has(url)) return
+    try {
+        const init = {
+            method: 'GET',
+            headers: { Range: `bytes=0-${PREFETCH_RANGE_BYTES - 1}` },
+            signal,
+            priority: 'low',
+        } as RequestInit
+        const response = await fetch(url, init)
+        if (response.status === 206) {
+            await response.arrayBuffer()
+            if (prefetchedUrls.size > 20) prefetchedUrls.clear()
+            prefetchedUrls.add(url)
+        } else {
+            try { await response.body?.cancel() } catch { /* ignore */ }
+        }
+    } catch (error) {
+        if ((error as { name?: string })?.name !== 'AbortError') {
+            console.debug('预加载下一视频失败（忽略）', error)
+        }
+    }
+}
+const resolveNextPlaybackUrl = async (signal: AbortSignal): Promise<string> => {
+    const parts = videoInfo.value?.video_parts ?? []
+    const partIdx = parts.findIndex(part => part.id === currentPart.value?.id)
+    if (partIdx >= 0 && partIdx < parts.length - 1) {
+        return playbackUrlForPart(parts[partIdx + 1])
+    }
+    const next = nextPlaylistVideo()
+    if (!next) return ''
+    try {
+        const detail = await getVideoInfo(next.id, { signal })
+        const nextParts = detail?.video_parts ?? []
+        return nextParts.length > 0 ? playbackUrlForPart(nextParts[0]) : ''
+    } catch (error) {
+        if ((error as { name?: string })?.name !== 'AbortError') {
+            console.debug('预加载下一视频详情失败（忽略）', error)
+        }
+        return ''
+    }
+}
+const prefetchNextVideo = async () => {
+    if (!autoPlayNext.value || !isPlayerPlaying.value || isPlayerBuffering.value || document.hidden) return
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection
+    if (connection?.saveData || connection?.effectiveType === 'slow-2g' || connection?.effectiveType === '2g') return
+    cancelPrefetch()
+    const controller = new AbortController()
+    prefetchAbort = controller
+    try {
+        const url = await resolveNextPlaybackUrl(controller.signal)
+        if (!url || controller.signal.aborted) return
+        if (!autoPlayNext.value || !isPlayerPlaying.value || isPlayerBuffering.value) return
+        await prefetchRange(url, controller.signal)
+    } finally {
+        if (prefetchAbort === controller) prefetchAbort = null
+    }
+}
+const schedulePrefetchNext = () => {
+    clearPrefetchTimer()
+    if (!autoPlayNext.value || !isPlayerPlaying.value || isPlayerBuffering.value || document.hidden) return
+    prefetchTimer = window.setTimeout(() => {
+        prefetchTimer = null
+        void prefetchNextVideo()
+    }, PREFETCH_DELAY_MS)
+}
+const onPlayerPlaying = () => {
+    isPlayerPlaying.value = true
+    isPlayerBuffering.value = false
+    schedulePrefetchNext()
+}
+const onPlayerWaiting = () => {
+    isPlayerPlaying.value = false
+    isPlayerBuffering.value = true
+    cancelPrefetch()
+}
+const onPlayerPaused = () => {
+    isPlayerPlaying.value = false
+    cancelPrefetch()
+}
+
 const playPart = (partId: number) => {
     const part = videoInfo.value?.video_parts?.find(part => part.id === partId)
     if (part && playerRef.value) {
@@ -550,8 +697,11 @@ const AUTOPLAY_STORAGE_KEY = 'mybili_autoplay_next'
 const autoPlayNext = ref(localStorage.getItem(AUTOPLAY_STORAGE_KEY) === '1')
 watch(autoPlayNext, (value) => {
     localStorage.setItem(AUTOPLAY_STORAGE_KEY, value ? '1' : '0')
+    if (value) schedulePrefetchNext()
+    else cancelPrefetch()
 })
 const playlist = ref<FavVideo[]>([])        // 当前入口上下文的播放清单（隐藏已失效）
+const playlistAnchorPending = ref(true)      // 新清单加载后首次默认定位到当前视频前 2 条
 const playlistFavId = ref<string>('')    // 清单所属收藏夹 ID
 type PlaylistContext = 'fav' | 'subscription' | 'progress'
 const playlistContext = computed<PlaylistContext>(() => {
@@ -570,26 +720,40 @@ const autoplayContextLabel = computed(() => {
     return t('video.autoplayFav')
 })
 const titleHeaderRef = ref<HTMLElement | null>(null)
-const leftColRef = ref<HTMLElement | null>(null)
+const descCardRef = ref<HTMLElement | null>(null)
+const commentsWrapRef = ref<HTMLElement | null>(null)
 const rightColRef = ref<HTMLElement | null>(null)
 const playlistListRef = ref<HTMLElement | null>(null)
 let alignObserver: ResizeObserver | null = null
 let fillTimer: number | null = null
 
-/** 进入页面/切集后：滚动使带超链接的视频标题与浏览器窗口顶部齐平。
- *  必须在视频数据渲染完成后调用（标题卡 v-if="videoInfo != null"）。
- *  behavior=auto + 零偏移：精确对齐、不受动画时序影响。 */
+// ===== 移动端 B 站样式布局状态（<768px 手机为 B 站样式；>=768 平板/PC 保持双栏） =====
+const isMobileView = ref(window.innerWidth < 768)
+const mobileTab = ref<'intro' | 'comments'>('intro')
+const commentTotal = ref(0)
+const introExpanded = ref(false)
+const onViewportResize = () => {
+    isMobileView.value = window.innerWidth < 768
+}
+
+/** 进入页面/切集后：移动端回到页面顶部；桌面/平板使标题与浏览器窗口顶部齐平。 */
 const scrollTitleToTop = () => {
     nextTick(() => {
+        if (isMobileView.value) {
+            window.scrollTo({ top: 0, behavior: 'auto' })
+            return
+        }
         const el = titleHeaderRef.value
         if (!el) return
         window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY, behavior: 'auto' })
     })
 }
 
+/** 当前视频 ID（路由参数驱动，确保清单点击后高亮立即更新） */
+const currentVideoId = computed(() => parseInt(videoId.value as string))
 /** 收藏夹清单当前索引（-1 表示不在清单中） */
 const playlistIndex = computed(() => {
-    const id = parseInt(videoId.value as string)
+    const id = currentVideoId.value
     return playlist.value.findIndex(v => v.id === id)
 })
 
@@ -665,6 +829,7 @@ const fetchProgressPlaylist = () => {
  *  - 订阅播放页 → 订阅内部排序
  *  - 进度页 / 直链 → 进度页最近下载顺序 */
 const loadPlaylist = () => {
+    playlistAnchorPending.value = true
     if (playlistContext.value === 'fav') {
         const favId = route.params.id as string
         playlistFavId.value = favId
@@ -703,6 +868,8 @@ const navigateToVideo = (targetId: number) => {
  * 仅由播放器 ended 事件触发；用户手动暂停/停止不进入此流程。
  */
 const onPlayerEnded = () => {
+    isPlayerPlaying.value = false
+    cancelPrefetch()
     // ① 分P连播（优先级最高，属同一视频的自然续播）
     const parts = videoInfo.value?.video_parts ?? []
     const idx = parts.findIndex(p => p.id === currentPart.value?.id)
@@ -733,14 +900,10 @@ const displayedPlaylist = computed(() =>
 const hasMorePlaylistItems = computed(() =>
     playlistWindowStart.value + displayedPlaylist.value.length < playlist.value.length
 )
-const ensurePlaylistWindowContainsCurrent = () => {
+// 播放页默认/切换视频时，清单窗口始终重新锚定到当前视频前 2 条开始
+const anchorPlaylistWindowToCurrent = () => {
     const idx = playlistIndex.value
-    if (idx < 0) return
-    const end = playlistWindowStart.value + playlistDisplayCount.value
-    if (idx < playlistWindowStart.value || idx >= end) {
-        playlistWindowStart.value = Math.max(0, idx - 2)
-        playlistDisplayCount.value = Math.max(playlistDisplayCount.value, PLAYLIST_PAGE_SIZE)
-    }
+    playlistWindowStart.value = idx >= 0 ? Math.max(0, idx - 2) : 0
 }
 
 /**
@@ -768,8 +931,12 @@ const fillPlaylist = () => {
     const wantBottom = window.innerHeight + LEAD_ITEMS * itemH
     let add = Math.ceil((wantBottom - list.getBoundingClientRect().bottom) / itemH)
 
-    // 规则2（保底）：右列覆盖左列（评论区）高度
-    const leftH = leftColRef.value?.scrollHeight ?? 0
+    // 规则2（保底）：桌面/平板右列覆盖左列高度（移动端右列在简介下方，无需与左列等高）
+    const leftH = isMobileView.value
+        ? 0
+        : (playerContainer.value?.offsetHeight ?? 0)
+            + (descCardRef.value?.offsetHeight ?? 0)
+            + (commentsWrapRef.value?.offsetHeight ?? 0)
     if (leftH > right.scrollHeight) {
         add = Math.max(add, Math.ceil((leftH - right.scrollHeight) / itemH))
     }
@@ -782,12 +949,14 @@ const fillPlaylist = () => {
 /** 滚动/尺寸变化时保持右列超前填充 */
 const maybeLoadMorePlaylist = () => fillPlaylist()
 
-/** 观察左列（评论懒加载）/右列高度变化，实时补齐清单保持两侧对齐 */
+/** 观察左列（播放器/简介/评论懒加载）与右列高度变化，实时补齐清单保持对齐 */
 const setupAlignObserver = () => {
     alignObserver?.disconnect()
     if (typeof ResizeObserver === 'undefined') return
     alignObserver = new ResizeObserver(() => fillPlaylist())
-    if (leftColRef.value) alignObserver.observe(leftColRef.value)
+    if (playerContainer.value) alignObserver.observe(playerContainer.value)
+    if (descCardRef.value) alignObserver.observe(descCardRef.value)
+    if (commentsWrapRef.value) alignObserver.observe(commentsWrapRef.value)
     if (rightColRef.value) alignObserver.observe(rightColRef.value)
 }
 
@@ -807,10 +976,11 @@ const stopFillPolling = () => {
     }
 }
 
-/** 重置清单窗口（起点=当前视频前 2 条）并立即按目标高度铺满 */
+/** 重置清单窗口（默认起点=当前视频前 2 条）并立即按目标高度铺满 */
 const resetPlaylistWindow = () => {
-    playlistWindowStart.value = Math.max(0, playlistIndex.value - 2)
+    anchorPlaylistWindowToCurrent()
     playlistDisplayCount.value = 6
+    playlistAnchorPending.value = false
     nextTick(() => {
         setupAlignObserver()
         fillPlaylist()
@@ -820,11 +990,22 @@ const resetPlaylistWindow = () => {
 // 视频/清单异步数据（先后顺序任意）就绪后重建观察、铺满并开启保底轮询 ——
 // 修复"清单先于模板渲染完成导致观察器挂在空 ref 上"的死角
 watch([videoInfo, playlist], () => {
-    ensurePlaylistWindowContainsCurrent()
+    if (playlistAnchorPending.value && playlist.value.length > 0) {
+        resetPlaylistWindow()
+    } else if (playlistIndex.value >= 0) {
+        anchorPlaylistWindowToCurrent()
+    }
     nextTick(() => {
         setupAlignObserver()
         fillPlaylist()
         startFillPolling()
+    })
+})
+
+watch(mobileTab, () => {
+    nextTick(() => {
+        setupAlignObserver()
+        fillPlaylist()
     })
 })
 
@@ -887,15 +1068,6 @@ const confirmDeleteVideo = async () => {
     }
 }
 
-const updateSidebarHeight = () => {
-    if (playerContainer.value) {
-        const height = playerContainer.value.offsetHeight
-        sidebarHeight.value = height > 0 ? `${height}px` : 'auto'
-    }
-}
-
-let resizeObserver: ResizeObserver | null = null
-
 const showBackToTop = ref(false);
 
 const handleScroll = () => {
@@ -932,16 +1104,6 @@ onMounted(() => {
             videoInfo.value = data
             // 数据渲染完成后：标题与窗口顶部齐平（此前在模板渲染前调用无效）
             scrollTitleToTop()
-            updateSidebarHeight()
-            nextTick(() => {
-                updateSidebarHeight()
-                if (playerContainer.value && window.ResizeObserver) {
-                    resizeObserver = new ResizeObserver(() => {
-                        updateSidebarHeight()
-                    })
-                    resizeObserver.observe(playerContainer.value)
-                }
-            })
         }
     })
     // 按进入入口加载自动连播清单
@@ -949,6 +1111,7 @@ onMounted(() => {
     window.addEventListener('scroll', handleScroll);
     // 清单平铺随页面滚动自动加载（超前填充）
     window.addEventListener('scroll', maybeLoadMorePlaylist);
+    window.addEventListener('resize', onViewportResize);
     window.addEventListener('resize', maybeLoadMorePlaylist);
 })
 
@@ -958,31 +1121,42 @@ watch(() => [route.name as string, readRouteVideoId()] as const, (current, previ
     const [previousName, oldId] = previous
     if (!newId || (newId === oldId && currentName === previousName)) return
     videoId.value = newId
+    mobileTab.value = 'intro'
+    introExpanded.value = false
+    commentTotal.value = 0
+    isPlayerPlaying.value = false
+    cancelPrefetch()
     if (currentName !== previousName) {
         loadPlaylist()
+    } else {
+        // 同一清单内手动点击下一个视频：立即重锚清单窗口并刷新高亮
+        anchorPlaylistWindowToCurrent()
+        nextTick(() => {
+            setupAlignObserver()
+            fillPlaylist()
+        })
     }
     getVideoInfo(parseInt(newId)).then((data) => {
         if (data) {
             videoInfo.value = data
             playPart(data.video_parts?.[0]?.id ?? 0)
-            // 同一清单内切换视频：只在当前项落出已渲染窗口时才调整起点，保持列表顺序稳定
-            ensurePlaylistWindowContainsCurrent()
-            nextTick(() => {
-                setupAlignObserver()
-                fillPlaylist()
-            })
+            if (!playlistAnchorPending.value) {
+                anchorPlaylistWindowToCurrent()
+                nextTick(() => {
+                    setupAlignObserver()
+                    fillPlaylist()
+                })
+            }
             scrollTitleToTop()
         }
     })
 })
 
 onUnmounted(() => {
-    if (resizeObserver) {
-        resizeObserver.disconnect()
-        resizeObserver = null
-    }
+    cancelPrefetch()
     window.removeEventListener('scroll', handleScroll);
     window.removeEventListener('scroll', maybeLoadMorePlaylist);
+    window.removeEventListener('resize', onViewportResize);
     window.removeEventListener('resize', maybeLoadMorePlaylist);
     alignObserver?.disconnect();
     alignObserver = null;

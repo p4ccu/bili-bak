@@ -1,6 +1,8 @@
 <template>
-    <div class="bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-6 mt-6">
-        <h3 class="text-xl font-bold mb-6 flex items-center gap-2 text-gray-800">
+    <div :class="hideHeader
+        ? 'bg-white dark:bg-gray-950'
+        : 'bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-6 mt-6'">
+        <h3 v-if="!hideHeader" class="text-xl font-bold mb-6 flex items-center gap-2 text-gray-800">
             <span>评论</span>
             <span v-if="totalCount > 0" class="text-xs font-normal text-gray-500 bg-gray-100 px-3 py-1 rounded-full border border-gray-200">
                 {{ totalCount }}
@@ -38,6 +40,10 @@ import VideoCommentItem from './VideoCommentItem.vue';
 const props = defineProps<{
     videoId: number;
     upperId?: number | null;
+    hideHeader?: boolean;
+}>();
+const emit = defineEmits<{
+    (e: 'total', value: number): void;
 }>();
 
 const comments = ref<any[]>([]);
@@ -75,6 +81,7 @@ const fetchComments = async (isLoadMore = false) => {
         
         // 从后端的 paginate 响应中读取真实的总评论数
         totalCount.value = response.data.total; 
+        emit('total', totalCount.value);
         nextPageUrl.value = response.data.next_page_url;
         
         if (!isLoadMore) {

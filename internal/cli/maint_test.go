@@ -35,7 +35,19 @@ func TestNoNetworkMaintenanceCommands(t *testing.T) {
 	// 2) database-maintenance --init --analyze
 	env.mustRun("app:database-maintenance", "--init", "--analyze")
 
-	// 3) download-diagnose（只读 + 修复选项）
+	// 3) download-diagnose（只读 + 修复选项，prune-invalid 含 failed 队列项）
+	var invalidID int64
+	if err := env.db.MainRead().QueryRow(`SELECT id FROM videos WHERE invalid = 1 LIMIT 1`).Scan(&invalidID); err != nil {
+		t.Fatalf("查询样本失效视频失败: %v", err)
+	}
+	ins, err := env.db.MainWrite().Exec(
+		`INSERT INTO download_queue (type, video_id, status, priority, error_msg, unique_key, created_at, updated_at)
+		 VALUES ('video', ?, 'failed', 0, 'video invalid', 'test:invalid-failed', '2026-01-01 00:00:00', '2026-01-01 00:00:00')`,
+		invalidID)
+	if err != nil {
+		t.Fatalf("插入失效视频 failed 队列项失败: %v", err)
+	}
+	invalidQueueID, _ := ins.LastInsertId()
 	out = env.mustRun("app:download-diagnose")
 	if !strings.Contains(out, "下载诊断报告") {
 		t.Errorf("download-diagnose 输出 = %q", out)
@@ -43,6 +55,13 @@ func TestNoNetworkMaintenanceCommands(t *testing.T) {
 	out = env.mustRun("app:download-diagnose", "--prune-invalid", "--reset-stale", "--stale-hours=6")
 	if !strings.Contains(out, "已取消失效视频残留队列行") || !strings.Contains(out, "已重置滞留 running 队列行") {
 		t.Errorf("download-diagnose 修复输出 = %q", out)
+	}
+	var prunedStatus string
+	if err := env.db.MainRead().QueryRow(`SELECT status FROM download_queue WHERE id = ?`, invalidQueueID).Scan(&prunedStatus); err != nil {
+		t.Fatalf("读取失效视频队列项失败: %v", err)
+	}
+	if prunedStatus != "cancelled" {
+		t.Errorf("失效视频 failed 队列项状态 = %q, want cancelled", prunedStatus)
 	}
 
 	// 4) sync-mobile-videos / fix-freeze-status

@@ -2,6 +2,9 @@ package jobs
 
 import (
 	"context"
+	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -113,5 +116,61 @@ func TestSummarizeDownloadErrorExtractsErrorLine(t *testing.T) {
 	}
 	if strings.Contains(got, "50.0%") {
 		t.Fatalf("应剔除进度日志: %q", got)
+	}
+	if !shouldCleanupBrokenPartials(got) {
+		t.Fatal("HTTP 424 应触发损坏分片清理")
+	}
+}
+
+func TestRequeueLongDownloadOnContextEnd(t *testing.T) {
+	ctx := context.Background()
+	db, _ := newTestDB(t, false)
+	deps := testDeps(t, db, t.TempDir(), nil, nil)
+	deps.DownloadQueue = queue.NewDownloadQueueCoordinator(db)
+	coord := deps.DownloadQueue
+	id, _, err := coord.Enqueue(ctx, queue.DownloadQueueRequest{VideoID: 1, VideoPartID: 91})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := coord.MarkRunning(ctx, id); err != nil || !ok {
+		t.Fatalf("MarkRunning = (%v,%v)", ok, err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if !deps.requeueLongDownloadOnContextEnd(canceled, id, errors.New("yt-dlp interrupted")) {
+		t.Fatal("上下文取消时应归还下载槽位")
+	}
+	task, err := coord.Get(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != queue.DownloadQueuePending || task.RetryCount != 0 {
+		t.Fatalf("长任务中断后状态异常: status=%s retry=%d", task.Status, task.RetryCount)
+	}
+}
+
+func TestCleanupBrokenPartialsRemovesOnlyPartFiles(t *testing.T) {
+	dir := t.TempDir()
+	media := filepath.Join(dir, "508539944.part495648238.mp4")
+	partFile := media + ".f30120.mp4.part"
+	otherPart := filepath.Join(dir, "other.mp4.part")
+	if err := os.WriteFile(partFile, []byte("partial"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(media+".part", []byte("partial2"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(otherPart, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cleanupBrokenPartials(media)
+	if _, err := os.Stat(partFile); !os.IsNotExist(err) {
+		t.Fatalf("分片 .part 未删除: %v", err)
+	}
+	if _, err := os.Stat(media + ".part"); !os.IsNotExist(err) {
+		t.Fatalf("终极 .part 未删除: %v", err)
+	}
+	if _, err := os.Stat(otherPart); err != nil {
+		t.Fatalf("不应删除其他任务 .part: %v", err)
 	}
 }

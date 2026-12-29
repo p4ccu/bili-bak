@@ -196,7 +196,7 @@
                 <input v-model.number="diagnoseStaleHours" type="number" min="1" max="720" class="tool-input !w-24 !py-1" />
               </div>
               <label class="mt-2 flex items-center text-xs text-gray-600 dark:text-gray-400">
-                <input type="checkbox" v-model="diagnosePruneInvalid" class="mr-1.5 rounded" /> 取消失效视频残留队列行
+                <input type="checkbox" v-model="diagnosePruneInvalid" class="mr-1.5 rounded" /> 取消失效视频队列项（含失败）
               </label>
               <button @click="execDownloadDiagnose" class="tool-btn tool-btn-orange tool-btn-center mt-2">运行下载队列诊断</button>
             </div>
@@ -214,10 +214,7 @@
             </div>
             <div class="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
               <div class="mb-2 text-xs font-medium text-gray-600 dark:text-gray-400">评论空间回收</div>
-              <label class="flex items-center text-xs text-gray-600 dark:text-gray-400">
-                <input type="checkbox" v-model="reclaimVacuum" class="mr-1.5 rounded" /> 完成后执行 comments.sqlite VACUUM
-              </label>
-              <button @click="execCommentsReclaim" class="tool-btn tool-btn-orange tool-btn-center mt-2">执行空间回收</button>
+              <button @click="execCommentsReclaim" class="tool-btn tool-btn-orange tool-btn-center">执行空间回收</button>
             </div>
             <div class="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
               <div class="mb-2 text-xs font-medium text-gray-600 dark:text-gray-400">旧弹幕迁移到磁盘 (.json.gz)</div>
@@ -229,16 +226,6 @@
                 <input type="checkbox" v-model="danmakuDryRun" class="mr-1.5 rounded" /> 仅统计（dry-run）
               </label>
               <button @click="execDanmakuMigrate" class="tool-btn tool-btn-orange tool-btn-center mt-2">执行弹幕迁移</button>
-            </div>
-            <button @click="execCmdConfirm('db-vacuum', '数据库 VACUUM', '对数据库执行 VACUUM 压缩空间（可能耗时并短暂阻塞写入）。确定继续？', {}, { danger: true })" class="tool-btn tool-btn-danger">数据库 VACUUM</button>
-            <div class="rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-900">
-              <div class="mb-2 text-xs font-medium text-gray-600 dark:text-gray-400">孤儿数据扫描 / 清理</div>
-              <label class="flex items-center text-xs text-gray-600 dark:text-gray-400">
-                <input type="checkbox" v-model="cleanupOrphansForce" class="mr-1.5 rounded" /> 真正执行删除（--force）
-              </label>
-              <button @click="execCleanupOrphans" class="tool-btn tool-btn-danger tool-btn-center mt-2">
-                {{ cleanupOrphansForce ? '扫描并清理孤儿数据' : '仅扫描孤儿数据' }}
-              </button>
             </div>
           </div>
         </div>
@@ -282,10 +269,8 @@ const scanTargetId = ref('')
 const noPartsId = ref('')
 const noPartsForce = ref(false)
 const backfillBatch = ref(500)
-const reclaimVacuum = ref(false)
 const danmakuLimit = ref(200)
 const danmakuDryRun = ref(false)
-const cleanupOrphansForce = ref(false)
 const diagnosePruneInvalid = ref(false)
 const diagnoseResetStale = ref(false)
 const diagnoseStaleHours = ref(6)
@@ -460,25 +445,13 @@ const execCommentsBackfill = () => {
 }
 
 const execCommentsReclaim = () => {
-  const vacuum = reclaimVacuum.value
-  execCmdConfirm('comments-reclaim', '评论空间回收', `回收评论冗余字段并压缩表情映射${vacuum ? '，完成后执行 VACUUM' : ''}？`, { vacuum })
+  execCmdConfirm('comments-reclaim', '评论空间回收', '回收评论冗余字段并压缩表情映射？', { vacuum: false })
 }
 
 const execDanmakuMigrate = () => {
   const limit = Math.max(0, Number(danmakuLimit.value) || 0)
   const dryRun = danmakuDryRun.value
   execCmdConfirm('danmaku-migrate', '旧弹幕迁移到磁盘', `将旧弹幕迁移为 .json.gz 文件${limit ? `（上限 ${limit}）` : ''}${dryRun ? '，仅统计不写入' : ''}？`, { limit, dryRun })
-}
-
-const execCleanupOrphans = () => {
-  const force = cleanupOrphansForce.value
-  execCmdConfirm(
-    'cleanup-orphans',
-    force ? '清理孤儿数据' : '扫描孤儿数据',
-    force ? '危险操作：将真正删除主库 / 评论库中的孤儿行，确定继续？' : '仅扫描并输出孤儿数据报告（不删除任何数据），确定继续？',
-    { force },
-    { danger: force }
-  )
 }
 
 const execDownloadDiagnose = () => {

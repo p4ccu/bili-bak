@@ -17,8 +17,8 @@ func TestVideoAndAudioQueueUniqueKeys(t *testing.T) {
 	if DownloadQueueMaxRetries != 3 {
 		t.Errorf("MAX_RETRIES = %d, want 3", DownloadQueueMaxRetries)
 	}
-	if DownloadQueueStuckTimeout != 600*time.Second {
-		t.Errorf("STUCK_TIMEOUT = %s, want 600s", DownloadQueueStuckTimeout)
+	if DownloadQueueStuckTimeout <= 3600*time.Second {
+		t.Errorf("STUCK_TIMEOUT = %s, 必须大于下载 Job 3600s 超时（避免长视频被重复派发）", DownloadQueueStuckTimeout)
 	}
 	if DownloadQueueHistoryDays != 7 {
 		t.Errorf("HISTORY_DAYS = %d, want 7", DownloadQueueHistoryDays)
@@ -278,13 +278,13 @@ func TestDownloadQueueResetStuckTasks(t *testing.T) {
 		}
 	}
 
-	// 500s：未达 600s 阈值，不应回收。
-	clock.Advance(500 * time.Second)
+	// 3600s：不超过单次下载 Job 超时，不应回收（否则长视频会被重复派发）。
+	clock.Advance(3600 * time.Second)
 	if n, err := coord.ResetStuckTasks(ctx); err != nil || n != 0 {
-		t.Fatalf("500s 时 ResetStuckTasks = (%d,%v), want 0", n, err)
+		t.Fatalf("3600s 时 ResetStuckTasks = (%d,%v), want 0", n, err)
 	}
 
-	// 再推进 200s（累计 700s > 600s）：stuckID 应退回 pending。
+	// 再推进 200s（累计 3800s > 3700s）：stuckID 应退回 pending。
 	clock.Advance(200 * time.Second)
 	if ok, err := coord.MarkRunning(ctx, freshID); err != nil || !ok {
 		t.Fatalf("重新 MarkRunning(fresh) = (%v,%v)", ok, err)

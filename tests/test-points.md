@@ -262,3 +262,35 @@
 | 评论超时治理 | 批量评论 `limit` 封顶 400；`FetchVideoComments` 6 分钟时间预算到点返回已抓部分并正常结束；父 ctx 取消仍返回错误 | `internal/bilibili/comment_fetch_budget_test.go`、`internal/jobs/comment_jobs.go` |
 | 下载错误可读性 | yt-dlp 失败优先写 `ERROR:` 行/末行；`download_queue.error_msg` 截断保留末尾 500 字符而非前 500 字符 | `internal/jobs/post_download_test.go`（`TestSummarizeDownloadErrorExtractsErrorLine`）、`internal/queue/downloadqueue_test.go`（`TestTruncateDownloadQueueErrorKeepsTail`） |
 | 视频管理重设计 | 搜索与筛选不再框套框；中性圆角统计卡片 + 状态色点；移除查看按钮，删除按钮入卡片底部；三页统一 `PageBackButton`；390px 无横向溢出 | `web/src/pages/VideoManagement.vue`、`web/src/components/PageBackButton.vue`、`DownloadQueueView.vue`、`ScheduledTasksProgressView.vue` + Playwright |
+## 2026-12-28 追加：定时任务排序切换、移除高危运维按钮、播放清单初始定位、多 P 选集紧凑化
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 定时任务进度排序 | 默认按 `next_run` 升序（空值置后，同时间高频优先）；可切换「高频任务优先」按 everyMinute→weekly 排序，组内仍按 next_run 升序；切回默认顺序一致 | `web/src/pages/ScheduledTasksProgressView.vue` + Playwright 对照组核对 |
+| 运维工具高危操作 | 日志/运维工具页面移除「数据库 VACUUM」「孤儿数据扫描/清理」按钮及对应脚本引用；评论空间回收不再提供 VACUUM 选项 | `web/src/pages/LogView.vue` + Playwright 页面文本/按钮断言 |
+| 播放清单默认起点与切换更新 | 打开播放页时清单默认从「当前视频前 2 条」开始展示并向后延伸（如当前索引 11 则首项为索引 9，当前项位于展示区第 3 项）；手动点击下一个视频后清单重新锚定（首项变为索引 10，高亮在当前视频且立即更新），不重新拉取集合顺序 | `web/src/pages/VideoView.vue` + Playwright 实测收藏夹 22 项清单 |
+| 多 P 选集紧凑化 | 多 P 视频选集保持平铺按钮列表（非下拉框），用 `max-h-28` 内滚 + 小字号紧凑行将卡片高度压到约 114px（2P），不再按播放器等高撑满侧栏；切换分 P 仍正常播放 | `web/src/pages/VideoView.vue` + Playwright 实测 2P 视频 |
+
+## 2026-12-29 追加：自动连播下一视频预加载、失效队列清理、下载错误自愈与默认发布时间排序
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 自动连播预加载 | 开启自动连播且当前视频稳定播放 4s、未缓冲时不阻塞当前播放，低优先级 Range 预取下一视频/下一分 P 前 3MiB；暂停/缓冲/切集/关闭连播/隐藏标签页立即 abort；SaveData/2G 跳过 | `web/src/pages/VideoView.vue`、`web/src/components/Player.vue`、`web/src/api/video.ts`（vue-tsc/build 通过；实际预取受媒体可用性影响） |
+| 断点续传损坏自愈 | yt-dlp 报 `HTTP Error 416/424` 时自动删除当前 savePath 对应 `*.part` 临时分片（不动最终媒体、不动其他任务 .part），下一次重试从 0 开始 | `internal/jobs/post_download_test.go`（`TestCleanupBrokenPartialsRemovesOnlyPartFiles`） |
+| 失效视频队列清理 | `GET/POST` 运维命令 `download-diagnose --prune-invalid` 把失效/已删除视频的 `pending/running/failed` 队列行置为 `cancelled`；下载队列页新增「清理无效视频队列」按钮走同一命令；CLI 测试插入失效视频 failed 行并验证状态变为 cancelled | `internal/cli/cmd_diagnose.go`、`internal/cli/maint_test.go`、`web/src/pages/DownloadQueueView.vue` + Playwright 实测 |
+| 视频管理默认排序 | 视频管理页默认请求 `sort=pubtime&order=desc`，新发布视频排最前；筛选重置后保持该默认排序 | `web/src/pages/VideoManagement.vue` + Playwright 实测样本库首卡=最新发布日期视频 |
+
+## 2026-12-29 追加：移动端 B 站样式视频页、订阅两列、GitHub 按钮与长视频续传保护
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 移动端视频页布局 | <768px：播放器置顶；下方「简介 / 评论 N」切换；标题在播放器下方单行截断；UP 信息在标题上方 | Playwright 390×844：播放器 390×219.4、tab 紧随其下、h2 高度 22px（单行）、无横向溢出 |
+| 简介默认折叠 | 移动端/平板简介默认 `line-clamp-2`，提供展开/收起；桌面 ≥1024 直接完整展示且隐藏切换按钮 | Playwright：390px / 820px 简介高度 45.5px、可展开至 364px；1440px 高度 341px、无展开按钮 |
+| 简介/评论切换 | 简介页含标题/操作/待播放清单、不显示评论；评论页仅评论、不显示播放清单/标题 | Playwright 390px：简介页 playlist 按钮 6 个可见、评论内容隐藏；点击评论后 playlist 0 个可见、标题隐藏、评论「到底了 (共 11 条)」可见 |
+| 平板端接近 PC | ≥768px 保持双栏（左播放器/简介/评论 + 右侧栏）；标题单行；简介默认折叠；移动端 tab 隐藏；播放器 16:9 | Playwright 820×1180：grid `352px 288px`、播放器 352×198.9、标题 28px、评论与播放清单均可见、tab 隐藏 |
+| 返回顶部小火箭 | 移动端滚动后出现并保持可点击；不被内容遮挡 | Playwright 390px 滚动到底：按钮 50×50 可见，位于右下角 |
+| 订阅移动端两列 | 移除 scoped 媒体查询覆盖后，手机 2 列、平板 3 列、桌面 4 列 | Playwright 390px：`169px 169px` 两列；卡片 304px 高；无横向溢出 |
+| GitHub 按钮 | 移动端宽度自适应内容并水平/垂直居中，不再被 flex 拉伸占满整行 | Playwright 390px：按钮 152.8×36，父宽 342，文本中心与按钮中心一致（y 578） |
+| 下载队列顶部 | 头部不再出现「视频管理」入口 | Playwright `/download-queue` 页面文本/链接均无「视频管理」 |
+| 长视频断点续传保护 | 卡死回收阈值 3700s > 单次下载 Job 3600s，避免 10 分钟重复派发；Job 超时/停机时队列回 pending 且不消耗 retry_count，保留 `.part` 续传 | `internal/queue/downloadqueue_test.go`（阈值与 3600s 不回收、3800s 回收）；`internal/jobs/post_download_test.go`（`TestRequeueLongDownloadOnContextEnd`） |
+

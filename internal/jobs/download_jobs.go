@@ -242,7 +242,13 @@ func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
 			}
 			return d.deferDownloadOnRisk(ctx, dqID, dlErr, reason, "download_video", attrs...)
 		}
+		if d.requeueLongDownloadOnContextEnd(ctx, dqID, dlErr, appendLogAttrs(attrs, "video_part_id", part.ID)...) {
+			return nil
+		}
 		summary := summarizeDownloadError(dlErr)
+		if shouldCleanupBrokenPartials(summary) {
+			cleanupBrokenPartials(abs)
+		}
 		d.logWarn("jobs: 视频下载失败", appendLogAttrs(attrs, "video_part_id", part.ID, "error", summary)...)
 		d.markDownloadQueueRetryOrFailed(ctx, dqID, summary)
 		return nil
@@ -373,7 +379,13 @@ func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
 			}
 			return d.deferDownloadOnRisk(ctx, dqID, dlErr, reason, "download_audio", audioAttrs...)
 		}
+		if d.requeueLongDownloadOnContextEnd(ctx, dqID, dlErr, audioAttrs...) {
+			return nil
+		}
 		summary := summarizeDownloadError(dlErr)
+		if shouldCleanupBrokenPartials(summary) {
+			cleanupBrokenPartials(abs)
+		}
 		d.logWarn("jobs: 音频下载失败", appendLogAttrs(audioAttrs, "error", summary)...)
 		d.markDownloadQueueRetryOrFailed(ctx, dqID, summary)
 		return nil
@@ -465,6 +477,61 @@ func summarizeDownloadError(err error) string {
 		return lastNonEmpty
 	}
 	return de.Error()
+}
+
+// requeueLongDownloadOnContextEnd 处理长视频单次下载超时/服务停机导致的上下文结束：
+// 不消耗 download_queue retry_count，直接把任务归还 pending，让 yt-dlp 下次从 .part 断点续传。
+func (d *Deps) requeueLongDownloadOnContextEnd(ctx context.Context, dqID int64, err error, logAttrs ...any) bool {
+	if ctx == nil || ctx.Err() == nil || err == nil {
+		return false
+	}
+	bg, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if dqID > 0 && d.DownloadQueue != nil {
+		_, _ = d.DownloadQueue.MarkPending(bg, dqID)
+	}
+	d.logWarn("jobs: 长视频单次下载超时/中断，已归还下载槽位并保留分片等待断点续传", logAttrs...)
+	return true
+}
+
+// shouldCleanupBrokenPartials 判断是否应清理损坏的断点续传临时文件：
+// HTTP 416/424 通常是旧 .part 与远端文件不一致，继续续传必然重复失败，删掉可让下一次重试从 0 开始。
+func shouldCleanupBrokenPartials(summary string) bool {
+	return strings.Contains(summary, "HTTP Error 416") || strings.Contains(summary, "HTTP Error 424")
+}
+
+// cleanupBrokenPartials 删除 savePath 对应的 yt-dlp 未完成临时分片（仅 .part 后缀，不动最终媒体）。
+func cleanupBrokenPartials(savePath string) {
+	savePath = strings.TrimSpace(savePath)
+	if savePath == "" {
+		return
+	}
+	dir := filepath.Dir(savePath)
+	base := strings.TrimSuffix(filepath.Base(savePath), filepath.Ext(savePath))
+	if base == "" {
+		return
+	}
+	patterns := []string{
+		filepath.Join(dir, base+"*.part"),
+		savePath + ".part",
+	}
+	seen := make(map[string]struct{})
+	for _, pattern := range patterns {
+		matches, err := filepath.Glob(pattern)
+		if err != nil {
+			continue
+		}
+		for _, match := range matches {
+			if _, dup := seen[match]; dup {
+				continue
+			}
+			seen[match] = struct{}{}
+			if !strings.HasSuffix(strings.ToLower(match), ".part") {
+				continue
+			}
+			_ = os.Remove(match)
+		}
+	}
 }
 
 func writeSHA256Sidecar(path string) error {

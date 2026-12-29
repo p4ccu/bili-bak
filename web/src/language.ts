@@ -190,6 +190,9 @@ const messages = {
             hours: '{n} 小时',
             days: '{n} 天',
             weeklyAt: '每周 {time}',
+            sortBy: '排序方式',
+            sortNextRun: '下次执行优先',
+            sortFrequency: '高频任务优先',
         },
 
         // 收藏夹页面
@@ -217,6 +220,11 @@ const messages = {
         video: {
             title: '视频',
             videoParts: '视频选集',
+            sectionIntro: '简介',
+            sectionComments: '评论',
+            expand: '展开',
+            collapse: '收起',
+            noIntro: '暂无简介',
             // 第21项：连播与播放清单
             autoplay: '连播',
             autoplayOff: '连播已关闭',
@@ -918,6 +926,9 @@ const messages = {
             hours: '{n}h',
             days: '{n}d',
             weeklyAt: 'Weekly {time}',
+            sortBy: 'Sort by',
+            sortNextRun: 'Next run',
+            sortFrequency: 'High frequency',
         },
 
         // 收藏夹页面
@@ -944,6 +955,11 @@ const messages = {
         video: {
             title: 'Video',
             videoParts: 'Video Parts',
+            sectionIntro: 'Intro',
+            sectionComments: 'Comments',
+            expand: 'Expand',
+            collapse: 'Collapse',
+            noIntro: 'No description',
             autoplay: 'Auto Play',
             autoplayOff: 'Auto Play Off',
             autoplayPart: 'Parts Auto Play {current}/{total}',

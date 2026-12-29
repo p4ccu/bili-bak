@@ -34,23 +34,42 @@
             {{ t('scheduledProgress.schedulerUnavailable') }}
         </div>
 
-        <div class="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-b border-gray-200 pb-3 text-sm dark:border-gray-800">
-            <span class="text-gray-500 dark:text-gray-400">
-                {{ t('scheduledProgress.summaryTotal') }}
-                <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-gray-100">{{ data.summary.total }}</strong>
-            </span>
-            <span class="text-gray-500 dark:text-gray-400">
-                {{ t('scheduledProgress.summaryEnabled') }}
-                <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-gray-100">{{ data.summary.enabled }}</strong>
-            </span>
-            <span class="text-gray-500 dark:text-gray-400">
-                {{ t('scheduledProgress.summaryRunning') }}
-                <strong class="ml-1 font-medium tabular-nums" :class="data.summary.running > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-900 dark:text-gray-100'">{{ data.summary.running }}</strong>
-            </span>
-            <span class="text-gray-500 dark:text-gray-400">
-                {{ t('scheduledProgress.summaryFailed') }}
-                <strong class="ml-1 font-medium tabular-nums" :class="data.summary.failed_last > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100'">{{ data.summary.failed_last }}</strong>
-            </span>
+        <div class="mt-5 flex flex-col gap-3 border-b border-gray-200 pb-3 text-sm dark:border-gray-800 sm:flex-row sm:items-center sm:justify-between">
+            <div class="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <span class="text-gray-500 dark:text-gray-400">
+                    {{ t('scheduledProgress.summaryTotal') }}
+                    <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-gray-100">{{ data.summary.total }}</strong>
+                </span>
+                <span class="text-gray-500 dark:text-gray-400">
+                    {{ t('scheduledProgress.summaryEnabled') }}
+                    <strong class="ml-1 font-medium tabular-nums text-gray-900 dark:text-gray-100">{{ data.summary.enabled }}</strong>
+                </span>
+                <span class="text-gray-500 dark:text-gray-400">
+                    {{ t('scheduledProgress.summaryRunning') }}
+                    <strong class="ml-1 font-medium tabular-nums" :class="data.summary.running > 0 ? 'text-blue-600 dark:text-blue-400' : 'text-gray-900 dark:text-gray-100'">{{ data.summary.running }}</strong>
+                </span>
+                <span class="text-gray-500 dark:text-gray-400">
+                    {{ t('scheduledProgress.summaryFailed') }}
+                    <strong class="ml-1 font-medium tabular-nums" :class="data.summary.failed_last > 0 ? 'text-red-600 dark:text-red-400' : 'text-gray-900 dark:text-gray-100'">{{ data.summary.failed_last }}</strong>
+                </span>
+            </div>
+            <div class="inline-flex shrink-0 items-center gap-1 self-start rounded-full border border-gray-200 bg-white p-0.5 sm:self-auto dark:border-gray-700 dark:bg-gray-900"
+                role="group" :aria-label="t('scheduledProgress.sortBy')">
+                <button type="button" @click="sortMode = 'nextRun'"
+                    class="inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors"
+                    :class="sortMode === 'nextRun'
+                        ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
+                        : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'">
+                    {{ t('scheduledProgress.sortNextRun') }}
+                </button>
+                <button type="button" @click="sortMode = 'frequency'"
+                    class="inline-flex h-7 items-center rounded-full px-3 text-xs font-medium transition-colors"
+                    :class="sortMode === 'frequency'
+                        ? 'bg-gray-900 text-white dark:bg-gray-100 dark:text-gray-900'
+                        : 'text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100'">
+                    {{ t('scheduledProgress.sortFrequency') }}
+                </button>
+            </div>
         </div>
 
         <div v-if="loading && tasks.length === 0" class="flex justify-center py-20">
@@ -60,7 +79,7 @@
             <p class="text-sm">{{ t('scheduledProgress.noNextRun') }}</p>
         </div>
         <div v-else class="divide-y divide-gray-100 dark:divide-gray-800">
-            <article v-for="task in tasks" :key="task.key" class="py-4">
+            <article v-for="task in sortedTasks" :key="task.key" class="py-4">
                 <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
@@ -145,6 +164,46 @@ const data = ref<ScheduledTasksProgressResponse>({
 
 const tasks = computed(() => data.value.tasks ?? []);
 const autoRefresh = computed(() => true);
+type TaskSortMode = 'nextRun' | 'frequency';
+const sortMode = ref<TaskSortMode>('nextRun');
+const frequencyOrder: Record<string, number> = {
+    everyMinute: 0,
+    everyFiveMinutes: 1,
+    everyTenMinutes: 2,
+    everyThirtyMinutes: 3,
+    hourly: 4,
+    daily: 5,
+    weekly: 6,
+};
+function nextRunEpochMs(task: ScheduledTaskProgressItem): number {
+    if (task.next_run) {
+        const parsed = Date.parse(task.next_run.replace(' ', 'T'));
+        if (!Number.isNaN(parsed)) return parsed;
+    }
+    if (task.next_run_in_seconds != null) {
+        return Date.now() + task.next_run_in_seconds * 1000;
+    }
+    return Number.MAX_SAFE_INTEGER;
+}
+const sortedTasks = computed(() => {
+    const list = [...tasks.value];
+    if (sortMode.value === 'frequency') {
+        return list.sort((a, b) => {
+            const rankDiff = (frequencyOrder[a.frequency] ?? 99) - (frequencyOrder[b.frequency] ?? 99);
+            if (rankDiff !== 0) return rankDiff;
+            const timeDiff = nextRunEpochMs(a) - nextRunEpochMs(b);
+            if (timeDiff !== 0) return timeDiff;
+            return a.key.localeCompare(b.key);
+        });
+    }
+    return list.sort((a, b) => {
+        const timeDiff = nextRunEpochMs(a) - nextRunEpochMs(b);
+        if (timeDiff !== 0) return timeDiff;
+        const rankDiff = (frequencyOrder[a.frequency] ?? 99) - (frequencyOrder[b.frequency] ?? 99);
+        if (rankDiff !== 0) return rankDiff;
+        return a.key.localeCompare(b.key);
+    });
+});
 
 const load = async (manual = false) => {
     if (manual) loading.value = true;

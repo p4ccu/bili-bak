@@ -19,10 +19,10 @@
                     </svg>
                     刷新
                 </button>
-                <RouterLink to="/videos"
-                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
-                    视频管理
-                </RouterLink>
+                <button v-if="category === 'video'" type="button" @click="handlePruneInvalidQueue" :disabled="pruningInvalid"
+                    class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
+                    {{ pruningInvalid ? '清理中…' : '清理无效视频队列' }}
+                </button>
             </div>
         </header>
 
@@ -222,6 +222,10 @@ import {
     type QueueItem, type QueueStat, type QueueStatus, type JobTaskItem, type JobTaskCategory, type JobTaskStat,
 } from '@/api/downloadQueue'
 import { getActiveDownloads } from '@/api/video'
+import { confirmDialog } from '@/composables/dialog'
+import { useToast } from '@/composables/toast'
+
+const toast = useToast()
 
 type TaskCategory = 'video' | JobTaskCategory
 type StatusTab = 'active' | 'done' | 'failed' | 'all'
@@ -244,6 +248,7 @@ const total = ref(0)
 const loading = ref(true)
 const loadingMore = ref(false)
 const actionLoading = ref<Set<number>>(new Set())
+const pruningInvalid = ref(false)
 const currentPage = ref(1)
 const hasMore = ref(false)
 const PER_PAGE = 30
@@ -428,6 +433,34 @@ async function refreshSilently() {
         jobStat.value = res.stat
         total.value = res.total
         hasMore.value = res.list.length < res.total
+    }
+}
+
+async function handlePruneInvalidQueue() {
+    const ok = await confirmDialog({
+        title: '清理无效视频队列',
+        message: '将失效/已删除视频的待处理、下载中、失败队列项标记为已取消（不会删除视频数据）？',
+        confirmText: '清理',
+        danger: true,
+    })
+    if (!ok) return
+    pruningInvalid.value = true
+    try {
+        const response = await fetch('/api/system/maintenance/run-command', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ command: 'download-diagnose', pruneInvalid: true }),
+        })
+        const data = await response.json().catch(() => ({}))
+        if (!response.ok || !data?.success) {
+            throw new Error(data?.message || '清理失败')
+        }
+        toast.success('已清理失效视频队列项')
+        await loadData(true)
+    } catch (error) {
+        toast.error(error instanceof Error ? error.message : '清理失败')
+    } finally {
+        pruningInvalid.value = false
     }
 }
 

@@ -112,9 +112,10 @@ export async function getVideoDanmaku(id: number): Promise<any[]> {
     return data.data;
 }
 
-export async function getVideoInfo(id: number): Promise<Video> {
+export async function getVideoInfo(id: number, options?: { signal?: AbortSignal }): Promise<Video> {
     const response = await fetch(`/api/videos/${id}`, {
         method: 'GET',
+        signal: options?.signal,
     });
     return response.json();
 }

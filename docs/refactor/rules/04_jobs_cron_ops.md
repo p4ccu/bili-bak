@@ -57,7 +57,7 @@
 
 模型 `DownloadQueue`（`app/Models/DownloadQueue.php:15-62`）：
 - 字段：`id, type('video'|'audio'), video_id, video_part_id, status(pending|running|done|failed|cancelled), priority(default0), retry_count(default0), error_msg, unique_key, scheduled_at, completed_at, created_at, updated_at`。
-- 常量：`MAX_RETRIES=3`、`STUCK_TIMEOUT=600`；`unique_key = "{type}:{id}"`：视频用 `video:{video_part_id}`，音频用 `audio:{video_id}`。
+- 常量：`MAX_RETRIES=3`、`STUCK_TIMEOUT=3700`（Go 侧调整：必须大于下载 Job 3600s 超时，避免长视频下载 10 分钟即被判卡死重复派发；旧版为 600）；`unique_key = "{type}:{id}"`：视频用 `video:{video_part_id}`，音频用 `audio:{video_id}`。
 - `DownloadQueueService`（`DownloadQueueService.php`）：
   - `enqueueVideo($part,$priority=0)`：若存在同 `unique_key` 且 `status in (pending,running)` → 返回 null；否则 `updateOrCreate(['unique_key'], [...当前字段重置])`（可复用 done/failed/cancelled 行，重置 retry/error/scheduled/completed）；`enqueueAudio` 同（`unique_key=audio:{video_id}`, `video_part_id=null`）。
   - `getNextBatch($limit)`：`status=pending ORDER BY priority DESC, id ASC LIMIT`；
@@ -66,7 +66,7 @@
   - `markDoneByVideoPart/Audio`：`done`、`completed_at=now()`、`error_msg=null`；
   - `markFailedByVideoPart/Audio`：`failed`、`completed_at=now()`、`error_msg=mb_substr(...,0,500)`；
   - `markRetryOrFailedByVideoPart/Audio`：`retry_count+1`；若 `>=3` → failed + completed_at；否则 pending + `error_msg="[retry N] ..."`（不设置下次执行时间，由轮询重新派发）；
-  - `cancel($id)`：仅 pending → cancelled；`retry($id)`：仅 failed/cancelled → pending 并重置 retry_count=0/error_msg=null/scheduled_at=null/completed_at=null；`setPriority` 任意状态；`resetStuckTasks()`：`running` 且 `scheduled_at < now-600s` → pending、`error_msg='Reset: stuck timeout'`；`cleanupHistory(7)`：删 `done/cancelled` 且 `updated_at < now-7天`；`getStat`：按 status 分组计数映射五键。
+  - `cancel($id)`：仅 pending → cancelled；`retry($id)`：仅 failed/cancelled → pending 并重置 retry_count=0/error_msg=null/scheduled_at=null/completed_at=null；`setPriority` 任意状态；`resetStuckTasks()`：`running` 且 `scheduled_at < now-3700s` → pending、`error_msg='Reset: stuck timeout'`；`cleanupHistory(7)`：删 `done/cancelled` 且 `updated_at < now-7天`；`getStat`：按 status 分组计数映射五键。
 - `ProcessDownloadQueue`（`ProcessDownloadQueue.php:27-99`，定时 `download_queue` 每分钟，`withoutOverlapping()`）：
   1. `resetStuckTasks()`；
   2. 读 `BilibiliSuspendService::getSuspendEndTime()`，未结束则跳过（`Bilibili suspended, skip processing. Resume at: ...`）；
@@ -228,7 +228,7 @@ CREATE UNIQUE INDEX idx_go_jobs_unique_active ON go_jobs(unique_key)
 | 命令 | 关键参数 | 行为、跳过与防风控规则 | 源码 |
 | --- | --- | --- | --- |
 | `app:sync-media` | `--fav-list`,`--fav-videos`,`--fav=`,`--fav-page=`,`--subscriptions`,`--subscription=`,`--pull-all`,`--video-parts`,`--video-id=`,`--download`,`--fix-invalid` | 至少一个动作否则 FAILURE；`--fav-videos` 按收藏夹 `media_count/pageSize` 派发每页 `UpdateFavVideosJob`（可 `--fav-page` 单页）；`--subscriptions` 全部/单订阅 `UpdateSubscriptionJob`；`--download` 遍历 `VideoPart` 调 `CheckVideoPartFileToDownloadAction($part,true)`（不检查 `--video-id` 的软删? 仅 video_parts.video_id）；`--fix-invalid` 派发 `FixInvalidFavVideosJob` | `SyncMedia.php:20-216` |
-| `app:process-download-queue` | 无 | 见 §1.3；stuck 600s 重置；suspend 跳过；并发 `download_concurrency`；1% 清历史 | `ProcessDownloadQueue.php:15-100` |
+| `app:process-download-queue` | 无 | 见 §1.3；stuck 3700s 重置（>下载 Job 3600s，防止长视频被重复派发）；suspend 跳过；并发 `download_concurrency`；1% 清历史 | `ProcessDownloadQueue.php:15-100` |
 | `app:download-all-comments` | `video_id?`,`--force`,`--incremental=`,`--limit=`,`--max-videos=`,`--sleep=3`,`--interval=`,`--auto-update`,`--percent=3`,`--status` | 见 03 §2.2；开关 `download_comments_enabled`（`?? 'on'` 严格）；仅 `invalid=0`；auto-update 按 `comments_updated_at asc` 抽 `max(50, total*percent%)`；传统轮询默认 3000；默认跳过已有评论（`whereDoesntHave('comments')`）；轮询类型 `comments-batch`、`sleep=0`、`interval` 默认 `max(1,intdiv(72000,totalJobs))`；非轮询 `comments-batch` 且 `sleep=$sleep` | `DownloadAllComments.php:24-213` |
 | `app:danmaku-download` | `video_id?`,`--force`,`--status` | 指定 video_id 时不过滤 invalid/已下载；否则只 `invalid=0` 且非 force 仅 `danmaku_downloaded_at IS NULL`；`chunkById(100)` 派发 `DownloadDanmakuJob`（slow）；**不检查 `danmaku_download_enabled`** | `DanmakuDownload.php:17-112` |
 | `app:download-tags` | `video_id?`,`--force`,`--max-videos=3000`,`--status` | 仅 `invalid=0`；非 force 仅 `whereNull('tags')`；未指定 video_id 时 `limit(maxVideos)`；派发 `DownloadVideoTagsJob`（default）；无休眠/无 412 熔断（见 01 风险） | `DownloadVideoTags.php:12-93` |
@@ -242,7 +242,7 @@ CREATE UNIQUE INDEX idx_go_jobs_unique_active ON go_jobs(unique_key)
 | `app:fix-freeze-status` | 无 | 查 `frozen=1 && invalid=1` 且下载数=0 的视频，重算 `video_parts.video_downloaded_at`/`audio_parts.audio_downloaded_at` 计数与 frozen；最后 `RebuildVideosCacheJob` 延迟 2s `fast` | `FixFreezeStatus.php:21-56` |
 | `app:update-no-parts-valid-video` | `--id=`,`--force` | 查无 `video_parts`、`video_downloaded_num=0`、`frozen=0`、`invalid=0` 的视频；默认 24h Redis 缓存 `update-no-parts-valid-video:{id}` 跳过（`--force` 绕过）；若收藏夹全部被 `fav_exclude` 排除则跳过；执行 `UpdateVideoPartsAction` | `UpdateNoPartsValidVideo.php:18-81` |
 
-| `app:download-diagnose` | `--prune-invalid`,`--reset-stale`,`--stale-hours=6` | 默认只读报告：失效视频遗留分P/有效待下载/滞留 running/失效队列残留；`--prune-invalid` 将失效视频的 pending/running video 队列行置 cancelled（不删数据）；`--reset-stale` 把 running 超过 stale-hours 置 pending | `DownloadDiagnose.php:24-89` |
+| `app:download-diagnose` | `--prune-invalid`,`--reset-stale`,`--stale-hours=6` | 默认只读报告：失效视频遗留分P/有效待下载/滞留 running/失效队列残留；`--prune-invalid` 将失效视频的 pending/running/failed video 队列行置 cancelled（不删数据）；`--reset-stale` 把 running 超过 stale-hours 置 pending | `DownloadDiagnose.php:24-89` |
 | `app:calculate-system-stats` | 无 | 全量写缓存（见 §4.1）；`du -sb` 统计 `videos`/`images`；`PRAGMA page_count*page_size` | `CalculateSystemStats.php:18-84` |
 | `app:database-maintenance` | `--init`,`--analyze`,`--vacuum` | 非 SQLite 跳过；`--init`: WAL/busy_timeout=5000/synchronous NORMAL/foreign_keys ON；`--analyze`: `PRAGMA optimize`；`--vacuum`: `wal_checkpoint(TRUNCATE)` + `VACUUM` + `ANALYZE`（VACUUM 阻塞写） | `DatabaseMaintenance.php:22-139` |
 | `app:split-comments-db` | `--status`,`--execute`,`--rollback`,`--chunk=20000`,`--force` | 见 03 §1.1-1.4；`--execute` 复制+增量补偿+校验+写 marker；`--rollback` 仅删 marker（旧表被 drop 时默认阻止，`--force` 强制） | `SplitCommentsDb.php:27-481` |

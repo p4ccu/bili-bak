@@ -645,3 +645,38 @@
 | 视频管理页 | Playwright 桌面/390px 深色：卡片 30、查看按钮 0、删除按钮 30、无横向溢出（修复 select 固有宽度导致的 118px 溢出）、统计/卡片/输入框深色背景正确 | 通过 |
 | 返回按钮 | `/scheduled-tasks` 与 `/videos` / 下载队列共用 `PageBackButton` 相同 class/尺寸/aria | 通过 |
 | 生产恢复建议 | 部署新版本后 pending 评论任务按 6m 预算自动完成；历史失败视频先清理对应 `.part`/分片残留再重试，`62012` 标为失效跳过；历史评论失败可在新版本重试 | 待部署执行 |
+
+## 2026-12-28 追加：定时任务排序、高危运维入口移除、播放清单初始定位、多 P 选集紧凑化
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| Go 全量 | `go vet ./...`、`go build ./...`、`go test ./... -count=1` | 通过（全部包 ok） |
+| 前端 | `cd web && npx vue-tsc --noEmit`、`npm run build` | 通过 |
+| 定时任务排序 | Playwright 实测默认 DOM 顺序与按 next_run 升序（含高频 tie-break）完全一致；切换高频优先后按频率分组排序；切回默认顺序一致；390px 无横向溢出 | 通过 |
+| 运维工具 | Playwright `/logs` 断言页面无 `VACUUM`、`孤儿数据`、`db-vacuum`、`cleanup-orphans` 文案/按钮；评论空间回收仍保留但不含 VACUUM 选项 | 通过 |
+| 播放清单默认与切换 | Playwright `/fav/3981816386/video/117816858510843`：初始当前索引 11，首项=索引 9，activeIdx=2；点击下一个视频后 URL 切换、首项更新为索引 10、当前视频索引 12 位于 activeIdx=2，高亮立即更新 | 通过 |
+| 多 P 选集 | 同一 2P 视频：保持平铺按钮（无 select），卡片高度 114px（原为播放器等高），播放清单紧随其下；390px 无横向溢出；分 P 切换逻辑保留 | 通过 |
+
+## 2026-12-29 追加：移动端 B 站样式视频页、订阅两列、GitHub 按钮与长视频续传保护
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| Go 静态/构建/测试 | `gofmt -l internal cmd`、`go vet ./...`、`go build ./...`、`go test ./... -count=1` | 通过 |
+| Go race（相关包） | `CGO_ENABLED=1 go test -race ./internal/queue ./internal/jobs -count=1` | 通过 |
+| 前端 | `cd web && npx vue-tsc --noEmit && npm run build` | 通过 |
+| 移动视频页 | Playwright 390×844：播放器 390×219.4 置顶；简介/评论 tab 紧邻；标题单行 22px；简介默认折叠 45.5px ↔ 展开 364px；切换评论后仅评论可见、播放清单/标题隐藏；滚动后小火箭 50×50 可见；无横向溢出 | 通过 |
+| 平板/桌面视频页 | Playwright 820×1180：双栏 `352px 288px`、播放器 352×198.9（16:9）、标题单行 28px、简介默认折叠可展开、评论与播放清单均可见、移动 tab 隐藏；1440×1000：双栏 `864px 288px`、简介完整展示且无展开按钮 | 通过 |
+| 订阅 / GitHub / 下载队列 | Playwright 390×844：订阅网格 `169px 169px`（2 列）、卡片 304px 高；GitHub 按钮 152.8×36 居中且文本与按钮中心一致；`/download-queue` 无「视频管理」入口 | 通过 |
+| 长视频续传保护 | `DownloadQueueStuckTimeout` 3700s，3600s 不回收、3800s 回收；`TestRequeueLongDownloadOnContextEnd` 验证取消上下文的下载任务回 pending 且 `retry_count=0` | 通过 |
+| 剩余风险 | 样本库媒体文件缺失导致浏览器媒体 404；真实 iOS Safari 未实机测试；`download_queue` 单次 Job 超时仍为 3600s，极长视频可能跨多个 1 小时窗口续传（每个窗口从 `.part` 继续，不再重复派发） | 不阻塞本次需求 |
+
+## 2026-12-29 追加：自动连播预加载、失效队列清理、416/424 自愈与默认发布时间排序
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| Go 测试 | `go test ./internal/jobs ./internal/cli ./internal/api -count=1` + 全量测试 | 通过 |
+| 前端 | `npx vue-tsc --noEmit`、`npm run build` | 通过 |
+| 默认排序 | Playwright `/videos`：请求含 `sort=pubtime&order=desc`，首卡与 API 最新 pubtime 视频一致（「圣诞快乐呀…」）；排序下拉默认 pubtime | 通过 |
+| 失效队列清理 | Playwright `/download-queue` 失败页签含失效视频 failed 行，点击「清理无效视频队列」确认后该行消失、其他 failed 行保留；CLI 测试断言 DB 状态 cancelled | 通过 |
+| 断点续传自愈 | 单测覆盖 416/424 触发清理 `.part` 且不误删其他任务文件；生产 Apex 残留 `/app/storage/app/public/videos/508539944.part495648238.f30120.mp4.part` 部署后重试可自动清理 | 通过（待部署实测） |
+| 预加载 | 事件转发 `playing/waiting/paused` 与 Range 低优先级预取逻辑通过类型检查/构建；仅在开启连播且播放稳定后触发，跳过 SaveData/2G，切集/缓冲即 abort | 通过（实现验证；实际提速取决于浏览器 HTTP 缓存/NAS 缓存） |

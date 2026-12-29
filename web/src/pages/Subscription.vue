@@ -29,12 +29,12 @@
 
         <!-- 订阅列表 -->
         <div class="mb-12">
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 w-full gap-4 sm:gap-6">
+            <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4 lg:grid-cols-4 lg:gap-6">
                 <div v-for="subscription in subscriptionList" :key="subscription.id"
                     class="bg-white rounded-lg shadow-lg overflow-hidden hover:shadow-xl transition-shadow duration-300 dark:bg-gray-900 dark:border dark:border-gray-800">
 
                     <!-- 图片/头像区域 - 统一高度 -->
-                    <div class="relative h-48 bg-gray-100 dark:bg-gray-800">
+                    <div class="relative h-32 bg-gray-100 dark:bg-gray-800 sm:h-48">
                         <!-- UP主类型 - 圆形头像 + 主色背景 -->
                         <div v-if="subscription.type === 'up'"
                             class="subscription-up-bg w-full h-full flex items-center justify-center transition-colors duration-300"
@@ -44,7 +44,7 @@
                             }">
                             <RouterLink :to="{ name: 'subscription-id', params: { id: subscription.id } }"
                                 class="block hover:opacity-90 transition-opacity duration-200">
-                                <div class="w-32 h-32 rounded-full overflow-hidden border-4 border-gray-100 shadow-lg dark:border-gray-800">
+                                <div class="w-20 h-20 rounded-full overflow-hidden border-2 border-gray-100 shadow-lg dark:border-gray-800 sm:w-32 sm:h-32 sm:border-4">
                                     <Image :src="subscription.cover_info?.image_url || '/assets/images/notfound.webp'"
                                         :title="subscription.name"
                                         class="w-full h-full object-cover select-none pointer-events-none" />
@@ -90,8 +90,8 @@
                     </div>
 
                     <!-- 内容区域 - 统一样式 -->
-                    <div class="p-4">
-                        <h3 class="font-semibold text-gray-800 mb-2 line-clamp-2 min-h-[2.5rem] flex items-center"
+                    <div class="p-3 sm:p-4">
+                        <h3 class="font-semibold text-gray-800 mb-2 line-clamp-2 min-h-[2.5rem] flex items-center text-sm sm:text-base"
                             :title="subscription.name">
                             <RouterLink :to="{ name: 'subscription-id', params: { id: subscription.id } }"
                                 class="hover:text-purple-600 transition-colors duration-200">
@@ -100,7 +100,7 @@
                         </h3>
 
                         <p v-if="subscription.description"
-                            class="text-sm text-gray-600 mb-3 line-clamp-2 min-h-[2.5rem]">
+                            class="text-xs sm:text-sm text-gray-600 mb-3 line-clamp-2 min-h-[2.5rem]">
                             {{ subscription.description }}
                         </p>
                         <p v-else class="text-sm text-gray-600 mb-3 min-h-[2.5rem]">
@@ -364,28 +364,4 @@ onUnmounted(() => {
     overflow: hidden;
 }
 
-/* 响应式设计 */
-@media (max-width: 768px) {
-    .grid {
-        grid-template-columns: repeat(1, 1fr);
-    }
-}
-
-@media (min-width: 769px) and (max-width: 1024px) {
-    .grid {
-        grid-template-columns: repeat(2, 1fr);
-    }
-}
-
-@media (min-width: 1025px) and (max-width: 1280px) {
-    .grid {
-        grid-template-columns: repeat(3, 1fr);
-    }
-}
-
-@media (min-width: 1281px) {
-    .grid {
-        grid-template-columns: repeat(4, 1fr);
-    }
-}
 </style>

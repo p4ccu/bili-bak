@@ -24,8 +24,10 @@ const (
 
 	// DownloadQueueMaxRetries 是 DownloadQueue::MAX_RETRIES。
 	DownloadQueueMaxRetries = 3
-	// DownloadQueueStuckTimeout 是 DownloadQueue::STUCK_TIMEOUT（600s）。
-	DownloadQueueStuckTimeout = 600 * time.Second
+	// DownloadQueueStuckTimeout 是 running 任务判定卡死超时。
+	// 必须大于单次 DownloadVideo/Audio Job 超时（3600s），否则长视频下载到 10 分钟就会被
+	// 误判卡死并重复派发，造成并发写同一文件/分片损坏；此处留 100s 回收宽限。
+	DownloadQueueStuckTimeout = 3700 * time.Second
 	// DownloadQueueHistoryDays 是终态历史保留天数（cleanupHistory(7)）。
 	DownloadQueueHistoryDays = 7
 	// 错误信息截断长度（mb_substr(...,0,500)）。
@@ -72,7 +74,7 @@ type DownloadQueueRequest struct {
 
 // DownloadQueueCoordinator 是 download_queue 表的状态机协调辅助：
 // 入队（活动任务去重/终态复用）、批量取任务、running/pending/done/failed/retry 状态迁移、
-// 卡死任务回收（600s）与终态历史清理（7 天）。
+// 卡死任务回收（3700s > 单次下载 Job 3600s，避免长任务重复派发）与终态历史清理（7 天）。
 type DownloadQueueCoordinator struct {
 	db  *storage.DBManager
 	now func() time.Time
@@ -382,7 +384,7 @@ func (c *DownloadQueueCoordinator) MarkRetryOrFailed(ctx context.Context, id int
 	return status, newRetry, nil
 }
 
-// ResetStuckTasks 回收卡死的 running 任务：scheduled_at 早于 now-600s 的记录退回 pending，
+// ResetStuckTasks 回收卡死的 running 任务：scheduled_at 早于 now-3700s 的记录退回 pending，
 // error_msg='Reset: stuck timeout'（scheduled_at 为 NULL 的 running 记录不匹配，与 PHP 一致）。
 func (c *DownloadQueueCoordinator) ResetStuckTasks(ctx context.Context) (int64, error) {
 	return c.ResetStuckTasksAt(ctx, c.now())

@@ -16,6 +16,9 @@ const $container = ref<HTMLDivElement | null>(null)
 const emit = defineEmits<{
     ready: []
     ended: []
+    playing: []
+    waiting: []
+    paused: []
 }>()
 
 const props = defineProps<{
@@ -162,6 +165,15 @@ onMounted(async () => {
     art.value?.on('video:ended', () => {
         emit('ended')
     });
+    art.value?.on('video:playing', () => {
+        emit('playing')
+    });
+    art.value?.on('video:waiting', () => {
+        emit('waiting')
+    });
+    art.value?.on('video:pause', () => {
+        emit('paused')
+    });
 
     emit('ready')
 })
@@ -180,9 +192,18 @@ defineExpose({
     overflow: hidden;
 }
 
-@media (max-width: 768px) {
+@media (min-width: 768px) and (max-width: 1023px) {
     .artplayer-app {
-        height: 300px;
+        height: auto;
+        aspect-ratio: 16 / 9;
+    }
+}
+
+@media (max-width: 767px) {
+    .artplayer-app {
+        height: 56.25vw;
+        min-height: 210px;
+        max-height: 360px;
     }
 }
 </style>

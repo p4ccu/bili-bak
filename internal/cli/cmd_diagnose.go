@@ -44,7 +44,7 @@ func (r *Registry) cmdDownloadDiagnose(ctx context.Context, args []string, out i
 	}
 	fs := flag.NewFlagSet("app:download-diagnose", flag.ContinueOnError)
 	fs.SetOutput(out)
-	pruneInvalid := fs.Bool("prune-invalid", false, "将失效视频的 pending/running video 队列行置 cancelled")
+	pruneInvalid := fs.Bool("prune-invalid", false, "将失效视频的 pending/running/failed video 队列行置 cancelled")
 	resetStale := fs.Bool("reset-stale", false, "将 running 超过 stale-hours 的队列行置 pending")
 	staleHours := fs.Int("stale-hours", 6, "running 超时小时数")
 	if help, err := parseArgs(fs, args); err != nil {
@@ -65,20 +65,20 @@ func (r *Registry) cmdDownloadDiagnose(ctx context.Context, args []string, out i
 	validPending := count(`SELECT COUNT(*) FROM video_parts vp JOIN videos v ON v.id = vp.video_id
 		WHERE v.deleted_at IS NULL AND v.invalid = 0 AND (vp.video_download_path IS NULL OR vp.video_download_path = '')`)
 	stuckRunning := count(`SELECT COUNT(*) FROM download_queue WHERE status = 'running'`)
-	invalidQueue := count(`SELECT COUNT(*) FROM download_queue q WHERE q.type = 'video' AND q.status IN ('pending','running')
+	invalidQueue := count(`SELECT COUNT(*) FROM download_queue q WHERE q.type = 'video' AND q.status IN ('pending','running','failed')
 		AND EXISTS (SELECT 1 FROM videos v WHERE v.id = q.video_id AND (v.invalid = 1 OR v.deleted_at IS NOT NULL))`)
 
 	fmt.Fprintf(out, "下载诊断报告：\n")
 	fmt.Fprintf(out, "  失效视频遗留分 P：%d\n", invalidParts)
 	fmt.Fprintf(out, "  有效视频待下载分 P：%d\n", validPending)
 	fmt.Fprintf(out, "  滞留 running 下载队列行：%d\n", stuckRunning)
-	fmt.Fprintf(out, "  失效视频队列残留（pending/running）：%d\n", invalidQueue)
+	fmt.Fprintf(out, "  失效视频队列残留（pending/running/failed）：%d\n", invalidQueue)
 
 	if *pruneInvalid {
 		now := r.deps.nowString()
 		res, err := db.MainWrite().ExecContext(ctx,
 			`UPDATE download_queue SET status = 'cancelled', updated_at = ?
-			 WHERE type = 'video' AND status IN ('pending','running')
+			 WHERE type = 'video' AND status IN ('pending','running','failed')
 			   AND video_id IN (SELECT id FROM videos WHERE invalid = 1 OR deleted_at IS NOT NULL)`, now)
 		if err != nil {
 			return err

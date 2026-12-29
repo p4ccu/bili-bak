@@ -266,8 +266,8 @@ const filters = ref({
     status: 'valid',
     downloaded: 'all',
     multiPart: 'all',
-    // 第18项：排序字段（空=旧版自然顺序）
-    sort: '',
+    // 默认按视频发布时间降序：新视频在最前
+    sort: 'pubtime',
     order: 'desc',
 })
 
@@ -287,7 +287,7 @@ const resetFilters = () => {
         status: 'valid',
         downloaded: 'all',
         multiPart: 'all',
-        sort: '',
+        sort: 'pubtime',
         order: 'desc',
     }
     selectedVideos.value.clear()
