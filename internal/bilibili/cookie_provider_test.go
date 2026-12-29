@@ -5,24 +5,18 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/p4ccu/bili-bak/internal/storage"
+	"github.com/p4ccu/bili-bak/internal/testfixture"
 )
 
 func TestSettingsCookieProviderAdapter(t *testing.T) {
 	src := filepath.Join("..", "..", "testdata", "database_sample.sqlite")
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatalf("读取样本库失败: %v", err)
-	}
 	tmpDB := filepath.Join(t.TempDir(), "database.sqlite")
-	if err := os.WriteFile(tmpDB, data, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	testfixture.Materialize(t, src, tmpDB)
 	dbm, err := storage.NewDBManager(storage.DBConfig{MainPath: tmpDB})
 	if err != nil {
 		t.Fatal(err)

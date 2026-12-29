@@ -19,6 +19,7 @@ import (
 
 	"github.com/p4ccu/bili-bak/internal/service"
 	"github.com/p4ccu/bili-bak/internal/storage"
+	"github.com/p4ccu/bili-bak/internal/testfixture"
 )
 
 type videoAPIFixture struct {
@@ -36,22 +37,8 @@ func apiTestdata(elem ...string) string {
 
 func apiCopyFile(t *testing.T, src, dst string) {
 	t.Helper()
-	in, err := os.Open(src)
-	if err != nil {
-		t.Fatalf("打开样本失败 %s: %v", src, err)
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		t.Fatalf("创建 %s 失败: %v", dst, err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		t.Fatalf("复制样本失败 %s: %v", src, err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatalf("关闭 %s 失败: %v", dst, err)
-	}
+	// 样本库存在时直接复制；缺失时（CI 全新 clone）回落为纯合成夹具。
+	testfixture.Materialize(t, src, dst)
 }
 
 func TestVideoHandlerProgressPlaylistOrderedByDownloadedAt(t *testing.T) {

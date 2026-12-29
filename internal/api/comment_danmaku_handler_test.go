@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -22,6 +21,7 @@ import (
 
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/storage"
+	"github.com/p4ccu/bili-bak/internal/testfixture"
 )
 
 const (
@@ -45,22 +45,8 @@ type commentDanmakuFixture struct {
 
 func cdCopySample(t *testing.T, src, dst string) {
 	t.Helper()
-	in, err := os.Open(src)
-	if err != nil {
-		t.Fatalf("打开样本文件失败 %s: %v", src, err)
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		t.Fatalf("创建临时文件失败 %s: %v", dst, err)
-	}
-	if _, err := io.Copy(out, in); err != nil {
-		_ = out.Close()
-		t.Fatalf("复制样本文件失败: %v", err)
-	}
-	if err := out.Close(); err != nil {
-		t.Fatalf("关闭临时文件失败: %v", err)
-	}
+	// 样本库存在时直接复制；缺失时（CI 全新 clone）回落为纯合成夹具。
+	testfixture.Materialize(t, src, dst)
 }
 
 // newCommentDanmakuFixture 复制 testdata 样本到 t.TempDir()，建立幂等运维表（go_jobs）并装配路由。

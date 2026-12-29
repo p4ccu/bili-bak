@@ -25,26 +25,13 @@ import (
 	"github.com/p4ccu/bili-bak/internal/media"
 	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/storage"
+	"github.com/p4ccu/bili-bak/internal/testfixture"
 )
 
 func copyTestFile(t *testing.T, src, dst string) {
 	t.Helper()
-	in, err := os.Open(src)
-	if err != nil {
-		t.Fatalf("open %s: %v", src, err)
-	}
-	defer in.Close()
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	out, err := os.Create(dst)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer out.Close()
-	if _, err := io.Copy(out, in); err != nil {
-		t.Fatal(err)
-	}
+	// 样本库存在时直接复制；缺失时（CI 全新 clone）回落为纯合成夹具。
+	testfixture.Materialize(t, src, dst)
 }
 
 func newTestDB(t *testing.T, split bool) (*storage.DBManager, string) {

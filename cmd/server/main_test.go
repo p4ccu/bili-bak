@@ -17,20 +17,13 @@ import (
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
 	"github.com/p4ccu/bili-bak/internal/storage"
+	"github.com/p4ccu/bili-bak/internal/testfixture"
 )
 
 func copyTestFile(t *testing.T, src, dst string) {
 	t.Helper()
-	data, err := os.ReadFile(src)
-	if err != nil {
-		t.Fatalf("读取 %s 失败: %v", src, err)
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(dst, data, 0o644); err != nil {
-		t.Fatalf("写入 %s 失败: %v", dst, err)
-	}
+	// 样本库存在时直接复制；缺失时（CI 全新 clone）回落为纯合成夹具。
+	testfixture.Materialize(t, src, dst)
 }
 
 func setupServerTestEnv(t *testing.T) {

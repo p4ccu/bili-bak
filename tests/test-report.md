@@ -708,3 +708,15 @@
 | 任务目标 | `download_jobs.go` handleDownloadVideo 83.2%、部分清理/风控回滚/槽位路径 100%；`sync_jobs.go` 新增 412 中断+恢复用例；`comment_jobs.go` infoStat/头像 100% | 通过 |
 | 覆盖边界说明 | 设置校验层无文件系统路径字段：未知/路径穿越 key 被丢弃；运维命令的 target/id/subId/queue 白名单拦截已覆盖；超长 JSON body（10 MiB+1）与超长配置字段均被拒绝 | 已验证 |
 | 未覆盖/剩余风险 | `handleDownloadAudio` 及部分订阅类型分支（seasons/series/favorite 订阅）仍未有新增用例覆盖；`handleScanVideoLocalFile` 仅覆盖既有集成路径；`DownloadQueueStatusCounts`/`List` 的 SQL 错误分支未注入故障模拟 | 不阻塞本次补测 |
+
+## 2026-12-29 追加：CI 无样本库环境（纯合成测试夹具自动回落）
+
+- 背景：GitHub Actions 全新 clone 不包含 `.gitignore` 排除的 `testdata/*.sqlite`，`CGO_ENABLED=1 go test -race -count=1 ./...` 因 `open ../../testdata/database_sample.sqlite: no such file or directory` 失败。
+- 方案（方案 A，纯 Go 开箱即用）：新增 `internal/testfixture`，读取 `docs/refactor/schema_database.sql` 与 `schema_comments.sql` 建表，写入 100% 虚构、确定性的合成数据（200 videos / 255 parts / 43 favorite_lists / 23 subscriptions / 249 danmaku_files=21849 / 11808 comments / 9008 comment_users / 3000 emotes 等）；各测试 helper 在 `testdata/*_sample.sqlite` 缺失时自动生成临时副本，存在时仍复制既有样本。未提交任何 `*.sqlite`，`.gitignore` 保持不变。
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 静态/构建 | `go vet ./...`、`go build ./...` | 通过 |
+| 夹具自测 | `go test -count=1 ./internal/testfixture` | 通过（表规模、聚合 count、回落生成/存在复制分支） |
+| 干净环境全量（模拟 CI） | 将 `testdata/*.sqlite` 移至 `/tmp` 后执行 `go vet ./... && CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（全部 13 个包 ok，EXIT=0） |
+| 恢复样本回归 | 还原 `testdata/*.sqlite` 后 `go test -count=1 ./...` | 通过（全部 13 个包 ok） |
