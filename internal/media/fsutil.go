@@ -44,15 +44,26 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmpName, path); err != nil {
-		// 个别共享文件系统 rename 覆盖失败时退回“先删除旧目标再重命名”。
-		if removeErr := os.Remove(path); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
-			return err
-		}
-		if renameErr := os.Rename(tmpName, path); renameErr != nil {
-			return fmt.Errorf("media: 原子写入 %s 失败: %w", path, renameErr)
-		}
+	if err := replaceFileAtomic(tmpName, path); err != nil {
+		return fmt.Errorf("media: 原子写入 %s 失败: %w", path, err)
 	}
 	cleanup = false
+	return nil
+}
+
+// replaceFileAtomic 用同目录临时文件原子替换目标文件：
+// 优先直接 rename（Unix 在目录可写时可替换任意属主/只读文件）；
+// 个别共享文件系统 rename 覆盖失败时退回“先删除旧目标再重命名”。
+// 调用方负责在失败时清理临时文件。
+func replaceFileAtomic(tmpPath, target string) error {
+	if err := os.Rename(tmpPath, target); err == nil {
+		return nil
+	}
+	if removeErr := os.Remove(target); removeErr != nil && !errors.Is(removeErr, os.ErrNotExist) {
+		return fmt.Errorf("media: 原子替换 %s 失败: %w", target, removeErr)
+	}
+	if err := os.Rename(tmpPath, target); err != nil {
+		return fmt.Errorf("media: 原子替换 %s 失败: %w", target, err)
+	}
 	return nil
 }

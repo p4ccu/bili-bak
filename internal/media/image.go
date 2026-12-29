@@ -161,31 +161,55 @@ func (o *ImageOptimizer) Optimize(ctx context.Context, sourcePath string, attrs 
 		conv = &FFmpegImageConverter{}
 	}
 	base := strings.TrimSuffix(filepath.Base(sourcePath), filepath.Ext(sourcePath))
-	target := filepath.Join(filepath.Dir(sourcePath), base+".webp")
+	dir := filepath.Dir(sourcePath)
+	target := filepath.Join(dir, base+".webp")
 
-	// 目标可能为旧版 root 属主只读文件（0644 root:root）：降权后 ffmpeg 直接覆盖会
-	// permission denied；先移除旧目标（同目录重建），转换失败时以下逻辑照旧清理半成品。
-	if _, statErr := os.Stat(target); statErr == nil {
-		if rmErr := os.Remove(target); rmErr != nil {
-			args := appendLogAttrs(attrs, "source", sourcePath, "target", target, "error", rmErr)
-			o.logError("[图片优化] 图片优化失败", args...)
-			return sourcePath
-		}
-	}
-
-	if err := conv.ConvertToWebP(ctx, sourcePath, target, quality); err != nil {
-		args := appendLogAttrs(attrs, "source", sourcePath, "error", err)
+	// 同目录临时文件写入 -> Close -> os.Rename 原子替换：
+	//   - 不原地覆盖目标（旧版 root:root 0644 目标在降权后不可写）；
+	//   - 转换/校验失败时清理临时文件，不产生半截坏图，也不破坏已有目标；
+	//   - 非 root 进程只要父目录可写，即可用 rename 替换只读旧目标。
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(target)+".tmp-*")
+	if err != nil {
+		args := appendLogAttrs(attrs, "source", sourcePath, "target", target, "error", err)
 		o.logError("[图片优化] 图片优化失败", args...)
-		_ = os.Remove(target)
 		return sourcePath
 	}
-	fi, err := os.Stat(target)
+	tmpName := tmp.Name()
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		args := appendLogAttrs(attrs, "source", sourcePath, "target", target, "error", err)
+		o.logError("[图片优化] 图片优化失败", args...)
+		return sourcePath
+	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpName)
+		}
+	}()
+
+	if err := conv.ConvertToWebP(ctx, sourcePath, tmpName, quality); err != nil {
+		args := appendLogAttrs(attrs, "source", sourcePath, "error", err)
+		o.logError("[图片优化] 图片优化失败", args...)
+		return sourcePath
+	}
+	fi, err := os.Stat(tmpName)
 	if err != nil || fi.Size() <= 0 {
 		args := appendLogAttrs(attrs, "source", sourcePath, "target", target)
 		o.logError("[图片优化] 图片优化失败: WebP 输出为空", args...)
-		_ = os.Remove(target)
 		return sourcePath
 	}
+	if err := os.Chmod(tmpName, 0o644); err != nil {
+		args := appendLogAttrs(attrs, "source", sourcePath, "target", target, "error", err)
+		o.logError("[图片优化] 图片优化失败", args...)
+		return sourcePath
+	}
+	if err := replaceFileAtomic(tmpName, target); err != nil {
+		args := appendLogAttrs(attrs, "source", sourcePath, "target", target, "error", err)
+		o.logError("[图片优化] 图片优化失败", args...)
+		return sourcePath
+	}
+	cleanup = false
 	return target
 }
 

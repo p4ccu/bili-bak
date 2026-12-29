@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -25,7 +26,24 @@ func TestImageOptimizerFailureCleansTarget(t *testing.T) {
 	if _, err := os.Stat(target); !os.IsNotExist(err) {
 		t.Fatalf("failed target should be cleaned, stat err = %v", err)
 	}
+	for _, e := range mustReadDir(t, dir) {
+		if strings.Contains(e.Name(), ".tmp-") {
+			t.Fatalf("转换失败后残留临时文件: %s", e.Name())
+		}
+	}
 
+	// 已存在有效旧目标时：转换失败不得破坏旧目标（临时文件清理即可）。
+	if err := os.WriteFile(target, []byte("old-webp"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+	if got := opt.Optimize(context.Background(), src); got != src {
+		t.Fatalf("existing target preserved case should return original, got %q", got)
+	}
+	if data, err := os.ReadFile(target); err != nil || string(data) != "old-webp" {
+		t.Fatalf("转换失败不应破坏已有目标: data=%q err=%v", string(data), err)
+	}
+
+	_ = os.Remove(target)
 	zeroConv := &fakeConverter{content: nil}
 	zeroOpt := NewImageOptimizer(zeroConv, 80, nil)
 	if got := zeroOpt.Optimize(context.Background(), src); got != src {

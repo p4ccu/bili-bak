@@ -294,3 +294,14 @@
 | 下载队列顶部 | 头部不再出现「视频管理」入口 | Playwright `/download-queue` 页面文本/链接均无「视频管理」 |
 | 长视频断点续传保护 | 卡死回收阈值 3700s > 单次下载 Job 3600s，避免 10 分钟重复派发；Job 超时/停机时队列回 pending 且不消耗 retry_count，保留 `.part` 续传 | `internal/queue/downloadqueue_test.go`（阈值与 3600s 不回收、3800s 回收）；`internal/jobs/post_download_test.go`（`TestRequeueLongDownloadOnContextEnd`） |
 
+
+## 2026-12-29 追加：调度重载日志降噪、图片原子落盘、空 dist 兜底与开源合规
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 调度重载日志降噪 | 首次加载打印 Info；配置指纹（启用状态/Cron/防重叠/闸门）未变时仅 Debug，不每分钟刷 Info；任务开关或 Cron 变化时再次输出 Info | `internal/queue/scheduler_test.go`（`TestSchedulerReloadLogsOnlyOnConfigChange`） |
+| 图片 WebP 原子落盘 | 同目录临时文件写入 → Close → rename 覆盖；旧目标在转换期间保持原样；失败清理临时文件且不破坏已有目标；目标只读但父目录可写时可替换 | `internal/media/fsutil_test.go`（`TestImageOptimizerReplacesReadOnlyTargetAtomically`）、`internal/media/image_test.go`、`internal/media/image_failure_test.go` |
+| 评论图/头像原子落盘 | 评论图/头像原图只读、父目录可写时覆盖成功且不残留临时文件 | `internal/jobs/risk_control_test.go`（`TestCommentImageReplacesReadOnlyTargetAtomically`） |
+| 空 `web/dist` 构建兜底 | `dist` 仅 `.gitkeep` 时访问前端页面返回 HTTP 503 明文提示，包含 `cd web && pnpm run build`，不白屏/不 500 | `web/embed_test.go`（`TestEmptyDistReturns503WithBuildHint`） |
+| 开源合规与隐私 | 新增 `NOTICE` 声明 Go 后端 MIT+No-Claude 与 `web/` 上游 MIT 归属；`web/package.json` 含 `"license": "SEE LICENSE IN LICENSE"`；仓库只读隐私扫描仅输出清单 | `NOTICE`、`web/package.json`、扫描脚本（未删除任何文档） |
+

@@ -1,0 +1,58 @@
+bili-bak NOTICE
+===============
+
+This repository contains original work and a frontend derived from an
+MIT-licensed upstream project. The applicable notices are set out below.
+
+1. Original bili-bak Go backend and supporting scripts
+------------------------------------------------------
+
+Copyright (c) 2026 Sporechid
+
+The original Go backend under `cmd/`, `internal/`, the build/packaging
+scripts, container definitions, documentation and other original project
+materials are licensed under the MIT License with No-Claude Additional Term
+("MIT-NC" / SPDX `LicenseRef-MITNC-1.0`), as set out in the root `LICENSE`
+file. The MIT License applies in full except where the No-Claude Additional
+Term restricts the grant. The No-Claude Additional Term is part of the
+License and a condition of the rights granted.
+
+2. Frontend (`web/`)
+-------------------
+
+The Vue 3 + Vite frontend under `web/` is derived from the original
+MIT-licensed upstream project `mybili` and continues to retain the original
+MIT license attribution for upstream-derived portions. Upstream copyright
+and permission notices are preserved and apply to those portions.
+
+For the avoidance of doubt, the original MIT License terms governing the
+upstream `mybili` frontend remain in effect for `web/`:
+
+------------------------------------------------------------------------
+MIT License (frontend / upstream-derived portions)
+
+Copyright (c) mybili contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+------------------------------------------------------------------------
+
+The full project license (MIT + No-Claude Additional Term) is available in
+the root `LICENSE` file. Package metadata in `web/package.json` declares
+`"license": "SEE LICENSE IN LICENSE"` so that the repository root license
+and this NOTICE remain the single source of truth.

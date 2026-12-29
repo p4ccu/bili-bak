@@ -680,3 +680,16 @@
 | 失效队列清理 | Playwright `/download-queue` 失败页签含失效视频 failed 行，点击「清理无效视频队列」确认后该行消失、其他 failed 行保留；CLI 测试断言 DB 状态 cancelled | 通过 |
 | 断点续传自愈 | 单测覆盖 416/424 触发清理 `.part` 且不误删其他任务文件；生产 Apex 残留 `/app/storage/app/public/videos/508539944.part495648238.f30120.mp4.part` 部署后重试可自动清理 | 通过（待部署实测） |
 | 预加载 | 事件转发 `playing/waiting/paused` 与 Range 低优先级预取逻辑通过类型检查/构建；仅在开启连播且播放稳定后触发，跳过 SaveData/2G，切集/缓冲即 abort | 通过（实现验证；实际提速取决于浏览器 HTTP 缓存/NAS 缓存） |
+
+## 2026-12-29 追加：调度重载日志降噪、图片原子落盘、空 dist 兜底与开源合规
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 静态/构建 | `gofmt -l internal cmd web`、`go vet ./...`、`go build ./...`、`git diff --check` | 通过 |
+| 验收门禁（race） | `CGO_ENABLED=1 go test -race ./internal/queue/... ./internal/media/... ./web/... -count=1` | 通过（3 包全部 ok） |
+| 全量 Go 测试 | `go test ./... -count=1` | 通过（12 个包全部 ok） |
+| 调度日志 | 首次 Reload 输出 Info；无变化 Reload 仅 Debug；禁用开关 / Cron 变化各输出一次 Info；再次无变化不增加 Info | 通过 |
+| 图片原子替换 | WebP 目标只读（0444）但父目录可写：转换期间旧目标保持 stale、最终内容替换为 webp-out、权限 644、无 `.tmp-*` 残留；失败不破坏旧目标；评论头像同样覆盖成功 | 通过 |
+| 空 dist 兜底 | 仅 `.gitkeep` 的 `fstest.MapFS`：`/`、`/index.html`、`/fav/123`、`/video/42` 均返回 503 + `text/plain` + `cd web && pnpm run build` 提示 | 通过 |
+| 开源合规 | `NOTICE` 已添加；`web/package.json` JSON 合法且含 `"license": "SEE LICENSE IN LICENSE"` | 通过 |
+| 隐私扫描 | 全仓只读正则扫描（383 个文本文件）：内网 IP 0 命中；发现项仅输出清单，未删除任何文档 | 已输出清单待确认 |

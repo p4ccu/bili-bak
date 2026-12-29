@@ -126,6 +126,11 @@ type Scheduler struct {
 	stopCh   chan struct{}
 	stopOnce sync.Once
 	wg       sync.WaitGroup
+
+	// reloadLogged / lastReloadFingerprint 用于抑制轮询热重载的重复 Info 日志：
+	// 仅首次加载或有效调度配置（启用状态/Cron/防重叠/闸门）发生变化时打印 Info。
+	reloadLogged          bool
+	lastReloadFingerprint string
 }
 
 // NewScheduler 构造调度器（尚未启动，需调用 Start；可先调用 Reload 检查配置）。
@@ -237,8 +242,32 @@ func (s *Scheduler) Reload(ctx context.Context) error {
 		}
 		s.entries[def.Key] = id
 	}
-	s.logInfo("queue: 定时调度表已重载", "tasks", len(newConfigs), "enabled", enabled)
+	fingerprint := scheduleConfigFingerprint(newConfigs)
+	reloadAttrs := []any{"tasks", len(newConfigs), "enabled", enabled}
+	if !s.reloadLogged || fingerprint != s.lastReloadFingerprint {
+		s.logInfo("queue: 定时调度表已重载", reloadAttrs...)
+		s.reloadLogged = true
+		s.lastReloadFingerprint = fingerprint
+	} else {
+		s.logDebug("queue: 定时调度表未变化，跳过重载日志", reloadAttrs...)
+	}
 	return cfgErr
+}
+
+// scheduleConfigFingerprint 计算有效调度配置指纹：
+// 按注册表固定顺序串接任务键、启用状态、Cron 表达式、防重叠开关与运行时闸门设置。
+// Frequency/Time 最终都折叠进 Cron（非法值已由 ResolveTaskConfig 回落默认值）。
+func scheduleConfigFingerprint(configs map[string]TaskConfig) string {
+	var b strings.Builder
+	for _, def := range ScheduledTasks {
+		cfg, ok := configs[def.Key]
+		if !ok {
+			continue
+		}
+		fmt.Fprintf(&b, "%s|%t|%s|%t|%s\n",
+			def.Key, cfg.Enabled, cfg.Cron, cfg.WithoutOverlapping, cfg.GateSetting)
+	}
+	return b.String()
 }
 
 // loadConfigured 读取 settings.scheduled_tasks（缺失/空数组/非对象 → 空 map）。

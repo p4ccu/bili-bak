@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 )
 
 func serve(h http.Handler, method, target string, headers map[string]string) *httptest.ResponseRecorder {
@@ -226,6 +227,30 @@ func TestSPAFallbackAndReservedPaths(t *testing.T) {
 	}
 	if allow := rec.Header().Get("Allow"); allow != "GET, HEAD" {
 		t.Errorf("Allow = %q, want \"GET, HEAD\"", allow)
+	}
+}
+
+// TestEmptyDistReturns503WithBuildHint 验证 web/dist 仅有 .gitkeep（开发者未执行
+// pnpm run build 就直接 go build）时，访问前端页面不会静默白屏/500，而是返回
+// 明确的 503 明文提示与构建命令。
+func TestEmptyDistReturns503WithBuildHint(t *testing.T) {
+	emptyDist := fstest.MapFS{
+		".gitkeep": &fstest.MapFile{Data: []byte{}},
+	}
+	h := newSPAHandlerWithFS(emptyDist, Options{})
+
+	for _, target := range []string{"/", "/index.html", "/fav/123", "/video/42"} {
+		rec := serve(h, http.MethodGet, target, nil)
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET %s 状态码 = %d, want 503（空 dist 兜底）", target, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+			t.Errorf("GET %s Content-Type = %q, want text/plain", target, ct)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, "cd web && pnpm run build") {
+			t.Errorf("GET %s 提示缺少构建命令 cd web && pnpm run build: %s", target, body)
+		}
 	}
 }
 

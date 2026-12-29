@@ -40,6 +40,8 @@ type DualImagePaths struct {
 }
 
 // CommentPicturePaths 生成评论配图双路径：`/storage/comments/{md5}.webp` 与 `/storage/comments/{md5}.{ext}`。
+// 注：本文件仅负责路径/扩展名计算；评论图/头像/表情的实际落盘位于 jobs 层，
+// 统一通过 media.WriteFileAtomic（同目录临时文件 + rename）原子替换，再交给 ImageOptimizer 优化。
 func CommentPicturePaths(rawURL, ext string) DualImagePaths {
 	return DualImagePaths{
 		WebP: StorageURLForRelative(CommentImageWebPRelativePath(CommentsDirName, rawURL)),

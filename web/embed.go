@@ -90,15 +90,22 @@ var textAssetExts = map[string]bool{
 //   - 未知前端 history 路由回退 index.html（运行时注入 __MYBILI_BASE__ 等）；
 //   - 不劫持 /api/*、/storage/*、/auth/*、/up（直接 404，交由上层路由处理）。
 func NewSPAHandler(opts Options) http.Handler {
+	return newSPAHandlerWithFS(distFS, opts)
+}
+
+// newSPAHandlerWithFS 以任意 fs.FS 构造 SPA 处理器（测试空 dist / 缺 index.html 兜底）。
+func newSPAHandlerWithFS(fsys fs.FS, opts Options) http.Handler {
 	h := &spaHandler{
+		fsys:    fsys,
 		base:    normalizeBasePath(opts.BasePath),
 		version: normalizeUserscriptVersion(opts.Version),
 	}
-	h.index, h.indexErr = buildIndex(distFS, h.base, opts.WebsiteID)
+	h.index, h.indexErr = buildIndex(fsys, h.base, opts.WebsiteID)
 	return h
 }
 
 type spaHandler struct {
+	fsys     fs.FS
 	base     string
 	version  string
 	index    []byte
@@ -119,7 +126,12 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.indexErr != nil {
-		http.Error(w, "web assets unavailable: "+h.indexErr.Error(), http.StatusInternalServerError)
+		// 前端未构建（web/dist 仅有 .gitkeep 等）时不要静默白屏/500：
+		// 返回 503 并给出可直接执行的构建指引。
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = fmt.Fprintf(w, "web 前端构建产物不可用：请先执行 `cd web && pnpm run build` 后重新编译 Go 程序。\n详情: %v\n", h.indexErr)
 		return
 	}
 
@@ -152,7 +164,7 @@ func (h *spaHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	name := strings.TrimPrefix(clean, "/")
-	if info, err := fs.Stat(distFS, name); err == nil && !info.IsDir() {
+	if info, err := fs.Stat(h.fsys, name); err == nil && !info.IsDir() {
 		h.serveFile(w, r, name)
 		return
 	}
@@ -198,7 +210,7 @@ func (h *spaHandler) loadFile(name string) ([]byte, error) {
 		cf := v.(cachedFile)
 		return cf.data, cf.err
 	}
-	data, err := fs.ReadFile(distFS, name)
+	data, err := fs.ReadFile(h.fsys, name)
 	if err == nil && textAssetExts[strings.ToLower(path.Ext(name))] {
 		// Vite 在入口 HTML 与 JS 模块预加载辅助里写入 /__MYBILI_BASE__/ 占位，
 		// 必须在所有文本资产中统一替换为实际子路径前缀（根部署为空串 → "/"）。
@@ -256,7 +268,7 @@ func rewriteUserscriptVersion(data []byte, version string) []byte {
 func buildIndex(fsys fs.FS, base, websiteID string) ([]byte, error) {
 	raw, err := fs.ReadFile(fsys, "index.html")
 	if err != nil {
-		return nil, fmt.Errorf("web: 读取内嵌 index.html 失败（请先在 web/ 下执行 pnpm build）: %w", err)
+		return nil, fmt.Errorf("web: 读取内嵌 index.html 失败（请先执行 cd web && pnpm run build 后重新编译 Go 程序）: %w", err)
 	}
 	return renderIndex(raw, base, websiteID), nil
 }

@@ -44,9 +44,10 @@ func TestWriteFileAtomicReplacesExistingAndCleansTemp(t *testing.T) {
 	}
 }
 
-// TestImageOptimizerRemovesStaleTargetBeforeConvert 验证旧版 root 属主只读 .webp 目标不会阻塞转换
-// （Optimize 先移除旧目标再让 ffmpeg 重建）。
-func TestImageOptimizerRemovesStaleTargetBeforeConvert(t *testing.T) {
+// TestImageOptimizerReplacesReadOnlyTargetAtomically 验证目标 .webp 为只读（模拟旧版
+// root:root 0644 遗留文件）、父目录可写时：写入同目录临时文件后原子 rename 覆盖成功，
+// 转换期间旧目标保持原样，成功后无临时文件残留且权限正确。
+func TestImageOptimizerReplacesReadOnlyTargetAtomically(t *testing.T) {
 	dir := t.TempDir()
 	src := filepath.Join(dir, "pic.jpg")
 	writeBytes(t, src, []byte{0xff, 0xd8, 0xff, 0xe0})
@@ -54,7 +55,7 @@ func TestImageOptimizerRemovesStaleTargetBeforeConvert(t *testing.T) {
 	if err := os.WriteFile(target, []byte("stale"), 0o444); err != nil {
 		t.Fatalf("setup target: %v", err)
 	}
-	conv := &staleTargetConverter{}
+	conv := &readOnlyTargetConverter{dir: dir, target: target}
 	opt := NewImageOptimizer(conv, 80, nil)
 	if got := opt.Optimize(context.Background(), src); got != target {
 		t.Fatalf("Optimize=%q want %q", got, target)
@@ -62,14 +63,47 @@ func TestImageOptimizerRemovesStaleTargetBeforeConvert(t *testing.T) {
 	if conv.calls != 1 {
 		t.Fatalf("converter calls=%d want 1", conv.calls)
 	}
+	if conv.tempPath == target || filepath.Dir(conv.tempPath) != dir {
+		t.Fatalf("converter 应写同目录临时文件，got=%q target=%q", conv.tempPath, target)
+	}
+	if !conv.sawStaleTarget {
+		t.Fatal("转换期间旧目标应保持原样（不得提前删除/截断）")
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatalf("read target: %v", err)
+	}
+	if string(got) != "webp-out" {
+		t.Fatalf("target content=%q want webp-out", string(got))
+	}
+	fi, err := os.Stat(target)
+	if err != nil {
+		t.Fatalf("stat target: %v", err)
+	}
+	if fi.Mode().Perm() != 0o644 {
+		t.Fatalf("target mode=%o want 644", fi.Mode().Perm())
+	}
+	for _, e := range mustReadDir(t, dir) {
+		if strings.Contains(e.Name(), ".tmp-") {
+			t.Fatalf("残留临时文件: %s", e.Name())
+		}
+	}
 }
 
-type staleTargetConverter struct{ calls int }
+type readOnlyTargetConverter struct {
+	dir            string
+	target         string
+	tempPath       string
+	calls          int
+	sawStaleTarget bool
+}
 
-func (c *staleTargetConverter) ConvertToWebP(ctx context.Context, sourcePath, targetPath string, quality int) error {
+func (c *readOnlyTargetConverter) ConvertToWebP(_ context.Context, _, targetPath string, _ int) error {
 	c.calls++
-	if _, err := os.Stat(targetPath); !os.IsNotExist(err) {
-		return &os.PathError{Op: "create", Path: targetPath, Err: os.ErrExist}
+	c.tempPath = targetPath
+	if data, err := os.ReadFile(c.target); err == nil && string(data) == "stale" {
+		c.sawStaleTarget = true
 	}
-	return os.WriteFile(targetPath, []byte("webp-out"), 0o644)
+	// 模拟 ffmpeg 以默认权限写临时文件（0644/0600 均可，由 Optimize 统一 chmod）。
+	return os.WriteFile(targetPath, []byte("webp-out"), 0o600)
 }

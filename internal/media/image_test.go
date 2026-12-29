@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -38,6 +39,15 @@ func writeBytes(t *testing.T, path string, data []byte) {
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatalf("write %s: %v", path, err)
 	}
+}
+
+func mustReadDir(t *testing.T, dir string) []os.DirEntry {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatalf("readdir %s: %v", dir, err)
+	}
+	return entries
 }
 
 func TestDetectImageFormatBytes(t *testing.T) {
@@ -91,8 +101,18 @@ func TestImageOptimizerConvertsJpegAndPNG(t *testing.T) {
 	if got != want {
 		t.Fatalf("png optimized path = %q, want %q", got, want)
 	}
-	if conv.calls[1].target != want {
-		t.Fatalf("png target = %q, want %q", conv.calls[1].target, want)
+	if conv.calls[1].target == want {
+		t.Fatalf("png 转换不应直接写最终目标 %q（应写同目录临时文件后原子替换）", want)
+	}
+	for i, call := range conv.calls {
+		if filepath.Dir(call.target) != dir {
+			t.Errorf("call[%d] 临时文件不在目标同目录: %q", i, call.target)
+		}
+	}
+	for _, e := range mustReadDir(t, dir) {
+		if strings.Contains(e.Name(), ".tmp-") {
+			t.Errorf("优化成功后残留临时文件: %s", e.Name())
+		}
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -486,6 +487,63 @@ func TestCommentAvatarWarningIncludesVideoIdentity(t *testing.T) {
 	}
 	if entry.Attrs["bvid"] != "BV1AVATARLOG" || entry.Attrs["title"] != "头像日志标题" {
 		t.Fatalf("告警缺少视频身份字段: %+v", entry.Attrs)
+	}
+}
+
+// TestCommentImageReplacesReadOnlyTargetAtomically 验证评论头像原始文件为只读（模拟旧版
+// root:root 0644 遗留文件）、父目录可写时，下载后可通过临时文件 + rename 原子覆盖，
+// 不产生权限失败回退远链，也不残留临时文件。
+func TestCommentImageReplacesReadOnlyTargetAtomically(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "image/gif")
+		_, _ = w.Write([]byte("new-gif-avatar"))
+	}))
+	defer srv.Close()
+
+	db, _ := newTestDB(t, false)
+	deps := testDeps(t, db, t.TempDir(), nil, nil)
+	deps.HTTPClient = srv.Client()
+	deps.ImageOptimizer = nil
+	d := deps.normalize(nil)
+	ctx := context.Background()
+
+	rawURL := srv.URL + "/bfs/face/readonly.gif"
+	rel := media.CommentImageRelativePath(media.AvatarsDirName, rawURL, "gif")
+	abs := filepath.Join(d.StoragePublic, rel)
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(abs, []byte("old-avatar"), 0o444); err != nil {
+		t.Fatal(err)
+	}
+
+	got := d.processCommentAvatar(ctx, rawURL)
+	want := media.StorageURLForRelative(rel)
+	if got != want {
+		t.Fatalf("processCommentAvatar=%q want %q", got, want)
+	}
+	data, err := os.ReadFile(abs)
+	if err != nil {
+		t.Fatalf("read avatar: %v", err)
+	}
+	if string(data) != "new-gif-avatar" {
+		t.Fatalf("avatar content=%q want new-gif-avatar", string(data))
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		t.Fatalf("stat avatar: %v", err)
+	}
+	if fi.Mode().Perm() != 0o644 {
+		t.Fatalf("avatar perm=%o want 644", fi.Mode().Perm())
+	}
+	entries, err := os.ReadDir(filepath.Dir(abs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.Contains(e.Name(), ".tmp-") {
+			t.Fatalf("残留临时文件: %s", e.Name())
+		}
 	}
 }
 

@@ -1,13 +1,16 @@
 package queue
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/p4ccu/bili-bak/internal/logger"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -31,6 +34,75 @@ func snapshotByKey(states []TaskState, key string) (TaskState, bool) {
 		}
 	}
 	return TaskState{}, false
+}
+
+func TestSchedulerReloadLogsOnlyOnConfigChange(t *testing.T) {
+	env := newQueueEnv(t)
+	ctx := context.Background()
+	var buf bytes.Buffer
+	log := logger.New(&buf, slog.LevelDebug)
+	sched, err := NewScheduler(SchedulerOptions{
+		Settings:     env.Settings,
+		Locks:        NewLockStore(env.DB),
+		Logger:       log,
+		PollInterval: -1,
+	})
+	if err != nil {
+		t.Fatalf("NewScheduler 失败: %v", err)
+	}
+	const reloadMsg = "queue: 定时调度表已重载"
+	infoCount := func() int {
+		return strings.Count(buf.String(), `"message":"`+reloadMsg+`"`)
+	}
+
+	// 首次加载：必须输出 Info 日志。
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("首次 Reload 失败: %v", err)
+	}
+	if got := infoCount(); got != 1 {
+		t.Fatalf("首次 Reload 重载 Info 日志数 = %d, want 1; logs=%s", got, buf.String())
+	}
+
+	// 配置未变化：不重复输出 Info（降级 Debug）。
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("无变化 Reload 失败: %v", err)
+	}
+	if got := infoCount(); got != 1 {
+		t.Fatalf("配置未变化时重载 Info 日志数 = %d, want 1; logs=%s", got, buf.String())
+	}
+	if !strings.Contains(buf.String(), "queue: 定时调度表未变化，跳过重载日志") {
+		t.Errorf("配置未变化时应降级输出 Debug 日志: %s", buf.String())
+	}
+
+	// 任务开关/启用变化：必须再次输出 Info。
+	env.setSetting(t, storage.SettingScheduledTasks, map[string]any{
+		"cover_scan": map[string]any{"enabled": false},
+	})
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("禁用变更 Reload 失败: %v", err)
+	}
+	if got := infoCount(); got != 2 {
+		t.Fatalf("任务开关变化后重载 Info 日志数 = %d, want 2; logs=%s", got, buf.String())
+	}
+
+	// cron 表达式变化（frequency/time）：必须再次输出 Info。
+	env.setSetting(t, storage.SettingScheduledTasks, map[string]any{
+		"video_stats": map[string]any{"frequency": "daily", "time": "01:15"},
+	})
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("Cron 变更 Reload 失败: %v", err)
+	}
+	if got := infoCount(); got != 3 {
+		t.Fatalf("Cron 变化后重载 Info 日志数 = %d, want 3; logs=%s", got, buf.String())
+	}
+
+	// 再次无变化：保持静默（Info 不再增加）。
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("再次无变化 Reload 失败: %v", err)
+	}
+	if got := infoCount(); got != 3 {
+		t.Fatalf("再次无变化时重载 Info 日志数 = %d, want 3; logs=%s", got, buf.String())
+	}
 }
 
 func TestSchedulerReloadAppliesSettingsWithoutDuplicates(t *testing.T) {
