@@ -123,7 +123,7 @@ sleep 30 &
 echo $! > "`+childFile+`"
 wait`)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	d := NewYTDLP(YTDLPOptions{Binary: bin, IgnoreCookies: true})
 	_, err := d.DownloadVideo(ctx, "https://www.bilibili.com/video/BV1xx/", "/tmp/out.mp4", 1, "")

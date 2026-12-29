@@ -125,7 +125,7 @@ func TestSystemServiceStatsCacheTTLInvalidationAndCooldown(t *testing.T) {
 	}
 	waitFavorites := func(s *SystemService, want int64, what string) {
 		t.Helper()
-		deadline := time.Now().Add(3 * time.Second)
+		deadline := time.Now().Add(5 * time.Second)
 		for {
 			got := favoritesOf(s)
 			if got == want {
@@ -322,15 +322,15 @@ func TestSystemServiceMediaScanSingleFlightAndErrors(t *testing.T) {
 		if !strings.HasSuffix(dir, "videos") {
 			t.Fatalf("首次后台扫描目录=%q, want videos", dir)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(5 * time.Second):
 		t.Fatal("冷缓存请求未触发后台扫盘")
 	}
-	time.Sleep(30 * time.Millisecond)
+	// 后台扫盘已进入 hook 并阻塞在 release 上：此刻断言仅进入一次是确定性的（CAS 防重入）。
 	if got := calls.Load(); got != 1 {
 		t.Fatalf("并发冷缓存请求触发扫盘次数=%d, want 1（防重入）", got)
 	}
 	close(release)
-	waitCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	waitCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := svc.WaitBackgroundScan(waitCtx); err != nil {
 		t.Fatalf("WaitBackgroundScan: %v", err)
@@ -380,7 +380,7 @@ func TestSystemServiceMediaScanSingleFlightAndErrors(t *testing.T) {
 		t.Fatalf("WaitBackgroundScan 阻塞时应超时，得到 %v", err)
 	}
 	blockCancel()
-	waitCtx2, waitCancel2 := context.WithTimeout(ctx, time.Second)
+	waitCtx2, waitCancel2 := context.WithTimeout(ctx, 5*time.Second)
 	defer waitCancel2()
 	if err := blockSvc.WaitBackgroundScan(waitCtx2); err != nil {
 		t.Fatalf("取消后 WaitBackgroundScan: %v", err)

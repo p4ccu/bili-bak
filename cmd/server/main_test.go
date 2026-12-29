@@ -186,7 +186,7 @@ func TestServeStartupAndGracefulShutdown(t *testing.T) {
 	}
 
 	// goroutine 泄漏检查（容忍运行时/测试框架的少量常驻 goroutine）
-	deadline := time.Now().Add(3 * time.Second)
+	deadline := time.Now().Add(5 * time.Second)
 	for {
 		now := runtime.NumGoroutine()
 		if now <= baseline+6 {

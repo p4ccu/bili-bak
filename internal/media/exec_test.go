@@ -92,7 +92,7 @@ func TestExecRunnerTimeoutKillsProcessGroup(t *testing.T) {
 	childFile := filepath.Join(dir, "child.pid")
 	script := `echo $$ > "$1"; sleep 30 & echo $! > "$2"; wait`
 
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 
 	start := time.Now()

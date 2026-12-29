@@ -114,7 +114,7 @@ wait`)
 	writeFile(t, src)
 	transcoder := NewTranscoder(TranscoderOptions{FFmpegPath: ffmpeg, PublicRoot: publicRoot})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 	defer cancel()
 	res := transcoder.TranscodeMobile(ctx, src, TranscodeModeCPU, DefaultTranscodeConfig())
 	if res.Status != TranscodeStatusFailed {

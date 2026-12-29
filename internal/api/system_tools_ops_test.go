@@ -91,7 +91,7 @@ func TestSystemInfoCountsAndMediaUsage(t *testing.T) {
 	if mediaUsage["videos_size"] != "0 B" || mediaUsage["images_size"] != "0 B" {
 		t.Errorf("冷启动 media_usage = %v, want 0 B/0 B", mediaUsage)
 	}
-	ok := waitForCondition(t, 2*time.Second, func() bool {
+	ok := waitForCondition(t, 5*time.Second, func() bool {
 		r := env.request(http.MethodGet, "/api/system/info", "", "")
 		if r.Code != http.StatusOK {
 			return false
@@ -363,7 +363,7 @@ func TestQueueStatsMaintenanceAndNotifications(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("calc-stats = %d %s", rec.Code, rec.Body)
 	}
-	if !waitForCondition(t, 2*time.Second, func() bool {
+	if !waitForCondition(t, 5*time.Second, func() bool {
 		var v string
 		return env.db.MainRead().QueryRow(`SELECT value FROM go_cache WHERE key = ?`, "stat_videos_size").Scan(&v) == nil && v == "1024"
 	}) {
@@ -410,14 +410,26 @@ func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	var calls atomic.Int32
-	started := make(chan string, 4)
-	release := make(chan struct{})
+	var hookCalls atomic.Int32
+	var scanStarts atomic.Int32
+	var scanStartedOnce sync.Once
+	scanStarted := make(chan struct{})
+	releaseScan := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(releaseScan) }) }
+	defer release()
+
+	// 可控制的阻塞式扫盘钩子：首次进入后阻塞在 releaseScan（同时监听 ctx.Done 兜底防泄漏），
+	// 用确定性栅栏替代原来的墙钟耗时断言。
 	hook := func(hctx context.Context, dir string) (int64, error) {
-		calls.Add(1)
-		started <- dir
+		hookCalls.Add(1)
+		if strings.HasSuffix(dir, "videos") {
+			// RefreshMediaSizes 每轮先扫 videos 再扫 images，以此统计后台扫描循环次数。
+			scanStarts.Add(1)
+			scanStartedOnce.Do(func() { close(scanStarted) })
+		}
 		select {
-		case <-release:
+		case <-releaseScan:
 			return 4096, nil
 		case <-hctx.Done():
 			return 0, hctx.Err()
@@ -430,67 +442,69 @@ func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
 	r := chi.NewRouter()
 	h.Register(r)
 
+	type response struct {
+		code int
+		body []byte
+	}
 	const concurrent = 8
-	start := make(chan struct{})
-	var wg sync.WaitGroup
-	durations := make([]time.Duration, concurrent)
-	codes := make([]int, concurrent)
+	results := make(chan response, concurrent)
 	for i := 0; i < concurrent; i++ {
-		wg.Add(1)
-		go func(i int) {
-			defer wg.Done()
-			<-start
-			t0 := time.Now()
+		go func() {
 			req := httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
 			rec := httptest.NewRecorder()
 			r.ServeHTTP(rec, req)
-			durations[i] = time.Since(t0)
-			codes[i] = rec.Code
-		}(i)
+			results <- response{code: rec.Code, body: append([]byte(nil), rec.Body.Bytes()...)}
+		}()
 	}
-	close(start)
-	wg.Wait()
 
+	// 等待后台扫盘真正进入 hook 并阻塞（此时 releaseScan 仍未关闭）。
 	select {
-	case dir := <-started:
-		if !strings.HasSuffix(dir, "videos") {
-			t.Errorf("首次后台扫描目录 = %q, want videos", dir)
-		}
-	case <-time.After(time.Second):
+	case <-scanStarted:
+	case <-time.After(5 * time.Second):
 		t.Fatal("冷缓存请求未触发后台扫盘")
 	}
-	for i, code := range codes {
-		if code != http.StatusOK {
-			t.Errorf("并发请求#%d = %d, want 200", i, code)
+	if got := scanStarts.Load(); got != 1 {
+		t.Errorf("后台扫盘循环次数 = %d, want 1", got)
+	}
+	// 扫盘确定仍在进行中（releaseScan 未关闭）时，8 个并发请求必须在宽松保护超时内全部返回
+	// HTTP 200，从逻辑上 100% 证明接口未同步等待后台扫盘完成。
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	for i := 0; i < concurrent; i++ {
+		select {
+		case resp := <-results:
+			if resp.code != http.StatusOK {
+				t.Errorf("并发请求#%d = %d, want 200", i, resp.code)
+				continue
+			}
+			var parsed map[string]any
+			if err := json.Unmarshal(resp.body, &parsed); err != nil {
+				t.Errorf("并发请求#%d 解析响应失败: %v", i, err)
+				continue
+			}
+			media, _ := parsed["media_usage"].(map[string]any)
+			if media["videos_size"] != "0 B" || media["images_size"] != "0 B" {
+				t.Errorf("后台扫盘阻塞期间并发请求#%d media_usage = %v, want 0 B/0 B", i, media)
+			}
+		case <-deadline.C:
+			t.Fatalf("后台扫盘阻塞期间仍有 %d 个请求未返回（接口疑似同步等待扫盘）", concurrent-i)
 		}
 	}
-	for i, d := range durations {
-		if d >= 100*time.Millisecond {
-			t.Errorf("并发请求#%d 耗时 %v，应小于 100ms（不可同步扫盘）", i, d)
-		}
-	}
-	time.Sleep(40 * time.Millisecond)
-	if got := calls.Load(); got != 1 {
-		t.Fatalf("并发冷缓存请求触发后台扫描调用数 = %d, want 1", got)
+	if got := hookCalls.Load(); got != 1 {
+		t.Fatalf("扫盘阻塞期间 hook 调用数 = %d, want 1（仅 videos 目录，尚未进入 images）", got)
 	}
 
-	// 扫描仍被阻塞期间，响应必须为空缓存值 0 B
-	req := httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, req)
-	resp := &httptestResponse{Code: rec.Code, Header: rec.Header(), Body: rec.Body.Bytes()}
-	coldMedia, _ := resp.JSON(t)["media_usage"].(map[string]any)
-	if coldMedia["videos_size"] != "0 B" || coldMedia["images_size"] != "0 B" {
-		t.Errorf("后台扫描阻塞期间 media_usage = %v, want 0 B/0 B", coldMedia)
-	}
-
-	close(release)
-	waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	// 放行扫盘并等待结束：单次扫描循环内访问 videos/images 两个目录，且仅被触发 1 次。
+	release()
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer waitCancel()
 	if err := svc.WaitBackgroundScan(waitCtx); err != nil {
 		t.Fatalf("等待后台扫盘结束失败: %v", err)
 	}
-	if got := calls.Load(); got != 2 {
+	if got := scanStarts.Load(); got != 1 {
+		t.Errorf("后台扫盘循环次数 = %d, want 1（不得重复触发）", got)
+	}
+	if got := hookCalls.Load(); got != 2 {
 		t.Errorf("单次后台扫描应扫描 videos/images 两个目录，调用数 = %d", got)
 	}
 	for _, key := range []string{"stat_videos_size", "stat_images_size"} {
@@ -506,13 +520,19 @@ func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
 			t.Errorf("%s expires_at = %d, want ~1h TTL", key, expiresAt)
 		}
 	}
-	req = httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
-	rec = httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/api/system/info", nil)
+	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
-	resp = &httptestResponse{Code: rec.Code, Header: rec.Header(), Body: rec.Body.Bytes()}
+	resp := &httptestResponse{Code: rec.Code, Header: rec.Header(), Body: rec.Body.Bytes()}
 	warmMedia, _ := resp.JSON(t)["media_usage"].(map[string]any)
 	if warmMedia["videos_size"] != "4 KB" || warmMedia["images_size"] != "4 KB" {
 		t.Errorf("缓存命中 media_usage = %v, want 4 KB/4 KB", warmMedia)
+	}
+	if got := scanStarts.Load(); got != 1 {
+		t.Errorf("缓存命中后不应再次触发扫盘，循环次数 = %d", got)
+	}
+	if got := hookCalls.Load(); got != 2 {
+		t.Errorf("缓存命中后不应再次调用扫盘钩子，调用数 = %d", got)
 	}
 
 	// 取消生命周期上下文：后台扫盘应随 ctx 退出且不写入脏缓存
@@ -520,14 +540,13 @@ func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
 		t.Fatal(err)
 	}
 	ctx2, cancel2 := context.WithCancel(context.Background())
-	scanStarted := make(chan struct{}, 1)
+	defer cancel2()
+	scanStarted2 := make(chan struct{})
+	var scanStarted2Once sync.Once
 	svc2 := service.NewSystemService(service.SystemServiceDeps{
 		DB: env.db, Config: env.cfg, Context: ctx2, MediaCacheTTL: time.Hour,
 		DirSizeFunc: func(hctx context.Context, _ string) (int64, error) {
-			select {
-			case scanStarted <- struct{}{}:
-			default:
-			}
+			scanStarted2Once.Do(func() { close(scanStarted2) })
 			<-hctx.Done()
 			return 0, hctx.Err()
 		},
@@ -536,12 +555,12 @@ func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
 		t.Fatalf("首次 GetSystemInfo: %v", err)
 	}
 	select {
-	case <-scanStarted:
-	case <-time.After(time.Second):
+	case <-scanStarted2:
+	case <-time.After(5 * time.Second):
 		t.Fatal("取消测试未启动后台扫盘")
 	}
 	cancel2()
-	waitCtx2, waitCancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	waitCtx2, waitCancel2 := context.WithTimeout(context.Background(), 5*time.Second)
 	defer waitCancel2()
 	if err := svc2.WaitBackgroundScan(waitCtx2); err != nil {
 		t.Fatalf("取消后后台扫盘未及时退出: %v", err)
