@@ -23,8 +23,8 @@
                 type="button"
                 @click="$emit('clear')"
                 class="absolute right-2.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-gray-400 transition-colors hover:bg-gray-200 hover:text-gray-600 dark:hover:bg-gray-700 dark:hover:text-gray-200"
-                title="清空搜索"
-                aria-label="清空搜索"
+                :title="t('common.clearSearch')"
+                :aria-label="t('common.clearSearch')"
             >
                 <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>
@@ -52,6 +52,9 @@
 
 <script lang="ts" setup>
 import { ref } from 'vue';
+import { useI18n } from 'vue-i18n';
+
+const { t } = useI18n();
 
 const props = withDefaults(defineProps<{
     modelValue: string;

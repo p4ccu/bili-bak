@@ -598,8 +598,8 @@
                                 <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-purple-300 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
                             </label>
                             <div class="min-w-0">
-                                <h3 class="font-semibold text-gray-800">{{ task.name }}</h3>
-                                <p class="text-sm text-gray-500 leading-relaxed">{{ task.description }}</p>
+                                <h3 class="font-semibold text-gray-800">{{ taskDisplayName(task) }}</h3>
+                                <p class="text-sm text-gray-500 leading-relaxed">{{ taskDisplayDescription(task) }}</p>
                             </div>
                         </div>
                         <div class="flex items-center gap-2 flex-shrink-0">
@@ -698,7 +698,7 @@
                             </select>
                         </div>
                         <div>
-                            <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.transcode.quality') }}（{{ transcodeConfig.quality }}）</label>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.transcode.qualityWithValue', { value: transcodeConfig.quality }) }}</label>
                             <input type="range" min="18" max="32" v-model.number="transcodeConfig.quality"
                                 class="w-full accent-purple-600">
                             <p class="text-xs text-gray-400 mt-1">{{ t('settings.transcode.qualityDesc') }}</p>
@@ -853,13 +853,13 @@
 import { getFavList } from '@/api/fav';
 import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getSecurityStatus, changePasswordLogin as changePasswordLoginAPI, getApiKey, rotateApiKey } from '@/api/settings';
 import { withBase } from '@/lib/url';
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import { useRoute } from 'vue-router';
 import { confirmDialog } from '@/composables/dialog';
 import { useToast } from '@/composables/toast';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
 const route = useRoute();
 const toast = useToast();
 
@@ -925,12 +925,43 @@ const availableCollections = ref<Collection[]>([]);
 
 // ===== 设置分组导航（第13项） =====
 const tab = ref('general');
-const tabs = ref<{ key: string; label: string }[]>([]);
+
+// ===== 安全设置状态（先声明，供分组导航 computed 使用） =====
+const passwordLoginEnabled = ref(false);
+const ssoEnabled = ref(false);
+
+// 分组导航：computed 跟随 locale / 安全状态变化，切换语言无需刷新
+const tabs = computed<{ key: string; label: string }[]>(() => {
+    const list = [
+        { key: 'general', label: t('settings.groups.general') },
+        { key: 'filters', label: t('settings.groups.filters') },
+        { key: 'scheduled', label: t('settings.groups.scheduled') },
+        { key: 'comments', label: t('settings.groups.comments') },
+        { key: 'transcode', label: t('settings.groups.transcode') },
+        { key: 'notify', label: t('settings.groups.notify') },
+    ];
+    // 安全分组（密码登录/接口 API Key）：任一开启时出现，全部未开启整组隐藏
+    if (passwordLoginEnabled.value || ssoEnabled.value) {
+        list.push({ key: 'security', label: t('settings.groups.security') });
+    }
+    return list;
+});
 
 // ===== 定时任务配置（第14项） =====
 const scheduledTasks = ref<any[]>([]);
 const taskForm = ref<Record<string, { enabled: boolean; frequency: string; time: string }>>({});
-const frequencyLabels = ref<{ value: string; label: string }[]>([]);
+const frequencyValues = ref<string[]>([]);
+const frequencyLabels = computed(() => frequencyValues.value.map((freq) => ({ value: freq, label: freqLabel(freq) })));
+
+/** 定时任务名称/描述：优先前端按任务 key 映射，未命中时回落后端原值 */
+const taskDisplayName = (task: any): string => {
+    const key = `settings.scheduled.tasks.${task?.key}.name`;
+    return te(key) ? t(key) : (task?.name ?? task?.key ?? '');
+};
+const taskDisplayDescription = (task: any): string => {
+    const key = `settings.scheduled.tasks.${task?.key}.description`;
+    return te(key) ? t(key) : (task?.description ?? '');
+};
 
 // ===== 评论下载配置（第15项） =====
 const commentConfig = ref({
@@ -950,23 +981,8 @@ const transcodeConfig = ref({
     preset: 'veryfast',
 });
 
-/** 频率枚举的中文标签（与 ScheduleConfigService::FREQUENCIES 对应） */
+/** 频率枚举标签（与 ScheduleConfigService::FREQUENCIES 对应） */
 const freqLabel = (freq: string) => t(`settings.scheduled.freq.${freq}`);
-
-const buildTabs = () => {
-    tabs.value = [
-        { key: 'general', label: t('settings.groups.general') },
-        { key: 'filters', label: t('settings.groups.filters') },
-        { key: 'scheduled', label: t('settings.groups.scheduled') },
-        { key: 'comments', label: t('settings.groups.comments') },
-        { key: 'transcode', label: t('settings.groups.transcode') },
-        { key: 'notify', label: t('settings.groups.notify') },
-    ];
-    // 安全分组（密码登录/接口 API Key）：任一开启时出现，全部未开启整组隐藏
-    if (passwordLoginEnabled.value || ssoEnabled.value) {
-        tabs.value.push({ key: 'security', label: t('settings.groups.security') });
-    }
-};
 
 /** 支持 /settings?tab=xxx 直达指定分组 */
 const applyInitialTab = () => {
@@ -977,8 +993,6 @@ const applyInitialTab = () => {
 };
 
 // ===== 安全设置（密码登录 + 接口 API Key，功能开启才显示） =====
-const passwordLoginEnabled = ref(false);
-const ssoEnabled = ref(false);
 const pwdChanging = ref(false);
 const pwdForm = ref({ current: '', next: '', confirm: '' });
 const apiKey = ref('');
@@ -1005,7 +1019,7 @@ const changePasswordHandler = async () => {
         pwdForm.value = { current: '', next: '', confirm: '' };
         showNotification(t('settings.security.changed'));
     } catch (e: any) {
-        const detail = e?.message ? '：' + e.message : '';
+        const detail = e?.message ? t('common.colon') + e.message : '';
         showNotification(t('settings.security.changeFailed') + detail, true);
     } finally {
         pwdChanging.value = false;
@@ -1126,8 +1140,8 @@ const saveSettingHandler = () => {
         // 422 校验错误：提取字段级错误信息，给出可读提示（而非英文 "Request failed"）
         const errors = err?.errors ?? err?.response?.data?.errors;
         if (errors) {
-            const detail = Object.values(errors).flat().join('；');
-            showNotification(t('settings.settingsSaveFailed') + '：' + detail, true);
+            const detail = Object.values(errors).flat().join(t('common.listSeparator'));
+            showNotification(t('settings.settingsSaveFailed') + t('common.colon') + detail, true);
             return;
         }
         showNotification(t('settings.settingsSaveFailed') + ' ' + (err?.message ?? ''), true);
@@ -1159,14 +1173,12 @@ const testTelegramConnection = async () => {
 };
 
 onMounted(()=>{
-    buildTabs();
     applyInitialTab();
 
     // 安全设置状态（密码登录/SSO）：任一开启时出现"安全"分组，全部未开启整组隐藏
     getSecurityStatus().then((data) => {
         passwordLoginEnabled.value = !!data?.password_login_enabled;
         ssoEnabled.value = !!data?.sso_enabled;
-        buildTabs();
         applyInitialTab();
         if (passwordLoginEnabled.value || ssoEnabled.value) {
             loadApiKey();
@@ -1192,7 +1204,7 @@ onMounted(()=>{
             };
         }
         taskForm.value = form;
-        frequencyLabels.value = (data.frequencies ?? []).map((f: string) => ({ value: f, label: freqLabel(f) }));
+        frequencyValues.value = data.frequencies ?? [];
     });
 
     getSettings().then((data)=>{

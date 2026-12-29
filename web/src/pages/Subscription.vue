@@ -186,7 +186,7 @@
                     v-if="showBackToTop" 
                     @click="scrollToTop"
                     class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800 sm:right-6"
-                    aria-label="Back to Top"
+                    :aria-label="t('common.backToTop')"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />

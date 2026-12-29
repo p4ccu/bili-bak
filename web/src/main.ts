@@ -6,9 +6,7 @@ import { installBasePath } from './lib/url';
 installBasePath();
 
 import { createApp } from "vue";
-import { createI18n } from 'vue-i18n'
-import language from './language'
-const i18n = createI18n(language)
+import i18n from './i18n'
 import router from './router';
 
 import App from "./App.vue";

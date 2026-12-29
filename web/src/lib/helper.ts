@@ -1,4 +1,16 @@
+import { ref } from 'vue';
 import { withBase } from './url';
+
+export type SupportedLocale = 'zh-CN' | 'en-US';
+export const APP_LOCALES: readonly SupportedLocale[] = ['zh-CN', 'en-US'];
+
+/** 将任意浏览器/存储语言值归一化为应用支持的两种 locale */
+export const normalizeLocale = (raw?: string | null): SupportedLocale => {
+    const value = (raw ?? '').trim().toLowerCase();
+    if (value.startsWith('zh')) return 'zh-CN';
+    if (value.startsWith('en')) return 'en-US';
+    return 'zh-CN';
+};
 
 /**
  * 图片地址归一化（子路径感知）：
@@ -29,22 +41,48 @@ export const formatTimestamp = (timestamp: number, format: string) => {
 }
 
 
-export const getLocale = () => {
-    const locale = localStorage.getItem('locale');
-    if (locale && ['zh-CN', 'en-US'].includes(locale)) {
-        return locale;
+export const getLocale = (): SupportedLocale => {
+    const saved = typeof localStorage !== 'undefined' ? localStorage.getItem('locale') : null;
+    if (saved === 'zh-CN' || saved === 'en-US') {
+        return saved;
     }
-    return navigator.language;
+    const browser = typeof navigator !== 'undefined' ? navigator.language : undefined;
+    return normalizeLocale(browser);
 }
 
+/**
+ * 当前生效语言（响应式）：由 App.vue 在 locale 变化时通过 setActiveLocale 同步，
+ * 供本文件中的格式化函数在模板渲染时读取（读取 .value 会建立响应式依赖，切换语言即刷新）。
+ */
+export const activeLocale = ref<SupportedLocale>('zh-CN');
 
-export const formatViewCount = (count: number): string => {
-    if (!count) return '0';
-    if (count >= 10000) {
-        return (count / 10000).toFixed(1).replace(/\.0$/, '') + '万';
-    }
-    return count.toString();
+export const setActiveLocale = (locale?: string | null) => {
+    activeLocale.value = normalizeLocale(locale);
 }
+
+const trimDecimal = (value: number): string => value.toFixed(1).replace(/\.0$/, '');
+
+/**
+ * 数量缩写（语言感知）：
+ *  - zh-CN：万 / 亿
+ *  - en-US：K / M / B
+ */
+export const formatCount = (value: number | string | null | undefined): string => {
+    const n = Number(value ?? 0);
+    if (!Number.isFinite(n) || n <= 0) return '0';
+    const rounded = Math.trunc(n);
+    if (activeLocale.value === 'en-US') {
+        if (rounded >= 1_000_000_000) return trimDecimal(rounded / 1_000_000_000) + 'B';
+        if (rounded >= 1_000_000) return trimDecimal(rounded / 1_000_000) + 'M';
+        if (rounded >= 1_000) return trimDecimal(rounded / 1_000) + 'K';
+        return String(rounded);
+    }
+    if (rounded >= 100_000_000) return trimDecimal(rounded / 100_000_000) + '亿';
+    if (rounded >= 10_000) return trimDecimal(rounded / 10_000) + '万';
+    return String(rounded);
+}
+
+export const formatViewCount = (count: number): string => formatCount(count);
 
 export const formatDuration = (seconds: number): string => {
     if (!seconds) return '00:00';

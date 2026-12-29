@@ -3,7 +3,7 @@
         ? 'bg-white dark:bg-gray-950'
         : 'bg-white/90 backdrop-blur-sm rounded-xl shadow-lg border border-gray-200/50 p-6 mt-6'">
         <h3 v-if="!hideHeader" class="text-xl font-bold mb-6 flex items-center gap-2 text-gray-800">
-            <span>评论</span>
+            <span>{{ t('video.sectionComments') }}</span>
             <span v-if="totalCount > 0" class="text-xs font-normal text-gray-500 bg-gray-100 px-3 py-1 rounded-full border border-gray-200">
                 {{ totalCount }}
             </span>
@@ -11,11 +11,11 @@
         
         <div v-if="loading && comments.length === 0" class="py-12 text-center">
             <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-pink-500"></div>
-            <p class="mt-2 text-gray-400 text-sm">正在加载评论...</p>
+            <p class="mt-2 text-gray-400 text-sm">{{ t('video.comments.loading') }}</p>
         </div>
         
         <div v-else-if="comments.length === 0" class="py-12 text-center flex flex-col items-center">
-            <p class="text-gray-400">暂无评论</p>
+            <p class="text-gray-400">{{ t('video.comments.empty') }}</p>
         </div>
         
         <div v-else class="space-y-6">
@@ -24,9 +24,9 @@
             </div>
             
             <div ref="sentinel" class="py-4 text-center text-xs text-gray-400">
-                <span v-if="loadingMore">正在加载更多...</span>
-                <span v-else-if="nextPageUrl">下拉加载更多</span>
-                <span v-else>- 到底了 (共 {{ totalCount }} 条) -</span>
+                <span v-if="loadingMore">{{ t('common.loadingMore') }}</span>
+                <span v-else-if="nextPageUrl">{{ t('video.comments.loadMore') }}</span>
+                <span v-else>{{ t('video.comments.end', { count: totalCount }) }}</span>
             </div>
         </div>
     </div>
@@ -35,7 +35,10 @@
 <script setup lang="ts">
 import { ref, onMounted, watch, onUnmounted, nextTick } from 'vue';
 import axios from 'axios';
+import { useI18n } from 'vue-i18n';
 import VideoCommentItem from './VideoCommentItem.vue';
+
+const { t } = useI18n();
 
 const props = defineProps<{
     videoId: number;

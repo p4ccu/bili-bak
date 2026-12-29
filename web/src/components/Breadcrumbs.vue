@@ -1,6 +1,6 @@
 <template>
     <div class="my-4 flex flex-wrap items-center justify-between gap-2 md:my-6 md:mt-0">
-        <nav aria-label="Breadcrumb" class="min-w-0 max-w-full">
+        <nav :aria-label="t('common.breadcrumb')" class="min-w-0 max-w-full">
             <ol class="flex items-center space-x-1 overflow-hidden md:space-x-2">
                 <li v-for="(item, index) in items" :key="index" class="flex items-center">
                     <!-- Separator -->
@@ -32,6 +32,10 @@
 </template>
 
 <script lang="ts" setup>
+import { useI18n } from 'vue-i18n';
+
+const { t } = useI18n();
+
 interface BreadcrumbItem {
     to?: string;
     text: string;

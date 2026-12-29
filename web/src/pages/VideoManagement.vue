@@ -19,7 +19,7 @@
                     <circle cx="11" cy="11" r="6.5" stroke-width="1.8"></circle>
                     <path stroke-linecap="round" stroke-width="1.8" d="M16 16l4 4"></path>
                 </svg>
-                <button v-if="searchQuery" @click="clearSearch" aria-label="清空搜索"
+                <button v-if="searchQuery" @click="clearSearch" :aria-label="t('common.clearSearch')"
                     class="absolute right-3 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-600 dark:hover:bg-gray-800 dark:hover:text-gray-200">
                     <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>

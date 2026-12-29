@@ -83,7 +83,7 @@
                 <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                     <div class="min-w-0 flex-1">
                         <div class="flex flex-wrap items-center gap-2">
-                            <h2 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ task.name }}</h2>
+                            <h2 class="text-sm font-medium text-gray-900 dark:text-gray-100">{{ taskDisplayName(task) }}</h2>
                             <span class="font-mono text-[11px] text-gray-400 dark:text-gray-500">{{ task.key }}</span>
                             <span v-if="task.running"
                                 class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
@@ -97,7 +97,7 @@
                                 {{ statusLabel(task.last_status) }}
                             </span>
                         </div>
-                        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ task.description }}</p>
+                        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-gray-400">{{ taskDisplayDescription(task) }}</p>
                         <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                             <span>
                                 <span class="text-gray-400 dark:text-gray-500">{{ t('scheduledProgress.frequency') }}</span>
@@ -151,7 +151,17 @@ import { useI18n } from 'vue-i18n';
 import PageBackButton from '@/components/PageBackButton.vue';
 import { getScheduledTasksProgress, type ScheduledTaskProgressItem, type ScheduledTaskStatus, type ScheduledTasksProgressResponse } from '@/api/system';
 
-const { t } = useI18n();
+const { t, te } = useI18n();
+
+/** 定时任务名称/描述：优先前端按任务 key 映射，未命中时回落后端原值 */
+function taskDisplayName(task: ScheduledTaskProgressItem): string {
+    const key = `settings.scheduled.tasks.${task.key}.name`;
+    return te(key) ? t(key) : (task.name ?? task.key ?? '');
+}
+function taskDisplayDescription(task: ScheduledTaskProgressItem): string {
+    const key = `settings.scheduled.tasks.${task.key}.description`;
+    return te(key) ? t(key) : (task.description ?? '');
+}
 const loading = ref(true);
 const error = ref('');
 const data = ref<ScheduledTasksProgressResponse>({
@@ -212,7 +222,7 @@ const load = async (manual = false) => {
         error.value = '';
     } catch (e) {
         if (manual || tasks.value.length === 0) {
-            error.value = e instanceof Error ? e.message : 'Failed to load scheduled task progress';
+            error.value = e instanceof Error ? e.message : t('scheduledProgress.loadFailed');
         }
     } finally {
         loading.value = false;

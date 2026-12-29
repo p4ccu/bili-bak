@@ -33,13 +33,13 @@
             ref="searchBarRef"
             class="mt-4 mb-7"
             :model-value="searchQuery"
-            :placeholder="'搜索标题 / BV号 / ID（Ctrl+F）'"
+            :placeholder="t('favorites.search.placeholder')"
             :result-count="searchMatchIndexes.length"
             :current-index="currentSearchIndex"
-            :result-found-text="`找到 ${searchMatchIndexes.length} 个结果`"
-            :navigate-hint-text="'按 Enter 或 F3 跳转到下一个结果'"
-            :no-result-text="'未找到匹配结果'"
-            :idle-hint-text="'快捷键：Ctrl+F 打开/关闭，Enter/F3 下一个，Shift+F3 上一个，Esc 关闭'"
+            :result-found-text="t('favorites.search.resultsFound', { count: searchMatchIndexes.length })"
+            :navigate-hint-text="t('favorites.search.navigateHint')"
+            :no-result-text="t('favorites.search.noResult')"
+            :idle-hint-text="t('favorites.search.idleHint')"
             @update:model-value="searchQuery = $event"
             @enter="navigateToNextResult"
             @esc="closeSearchPanel"
@@ -82,7 +82,7 @@
                 </RouterLink>
 
                 <div class="absolute top-2 left-2 z-10 pointer-events-none" v-if="item.frozen == 1">
-                    <span class="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">冻结</span>
+                    <span class="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">{{ t('common.frozen') }}</span>
                 </div>
                 
                 <span 
@@ -104,8 +104,8 @@
         </div>
 
         <div ref="sentinel" class="w-full h-12 mt-6 flex justify-center items-center">
-            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse">正在加载更多...</span>
-            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm">- 到底了 -</span>
+            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse">{{ t('common.loadingMore') }}</span>
+            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm">{{ t('common.reachedEnd') }}</span>
         </div>
 
         <div class="m-4 relative">
@@ -121,7 +121,7 @@
                     v-if="showBackToTop" 
                     @click="scrollToTop"
                     class="fixed bottom-20 right-6 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group"
-                    aria-label="Back to Top"
+                    :aria-label="t('common.backToTop')"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-blue-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />

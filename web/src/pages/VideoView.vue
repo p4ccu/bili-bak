@@ -50,7 +50,7 @@
                             <!-- 标题右侧：UP 主信息 -->
                             <div v-if="videoInfo.upper" class="order-1 flex flex-shrink-0 items-center space-x-2.5 rounded-lg border border-gray-200/50 bg-gray-50 px-2.5 py-1.5 dark:border-gray-700/60 dark:bg-gray-800/60 md:order-none md:space-x-3 md:px-3 md:py-2">
                                 <div class="w-10 h-10 rounded-full overflow-hidden flex-shrink-0 bg-gradient-to-br from-pink-400 to-purple-500">
-                                    <img :src="videoInfo.upper.cover_info?.image_url" alt="UP主头像" class="w-full h-full object-cover">
+                                    <img :src="videoInfo.upper.cover_info?.image_url" :alt="t('video.upperAvatar')" class="w-full h-full object-cover">
                                 </div>
                                 <div class="min-w-0 cursor-pointer" @click="openUpperSpace(videoInfo.upper.mid)">
                                     <h3 class="font-semibold text-gray-800 truncate dark:text-gray-100">{{ videoInfo.upper.name }}</h3>
@@ -100,7 +100,7 @@
                             <!-- 收藏时间（其余元信息保留在描述卡片中） -->
                             <div class="hidden flex-wrap items-center gap-x-4 gap-y-1 text-sm text-gray-500 md:flex">
                                 <span>
-                                    {{ t('video.favoriteTime') }}：
+                                    {{ t('video.favoriteTime') }}{{ t('common.colon') }}
                                     {{ videoInfo.fav_time ? formatTimestamp(videoInfo.fav_time, "yyyy-mm-dd hh:ii:ss") : '-' }}
                                 </span>
                             </div>
@@ -230,7 +230,7 @@
                                     <div class="w-full aspect-video rounded-md overflow-hidden bg-gray-100 dark:bg-gray-800">
                                         <img v-if="item.cover_image_url || item.cover" :src="item.cover_image_url || item.cover"
                                             loading="lazy" class="w-full h-full object-cover" alt="">
-                                        <div v-else class="w-full h-full flex items-center justify-center text-gray-300 text-xs">无封面</div>
+                                        <div v-else class="w-full h-full flex items-center justify-center text-gray-300 text-xs">{{ t('video.noCover') }}</div>
                                     </div>
                                     <span class="absolute bottom-1 right-1 px-1 rounded bg-black/70 text-white text-[10px] leading-4 font-medium">
                                         {{ formatDuration(item.duration) }}
@@ -300,7 +300,7 @@
                     v-if="showBackToTop" 
                     @click="scrollToTop"
                     class="fixed bottom-20 right-4 z-50 p-3 bg-white border border-gray-200 rounded-full shadow-lg hover:shadow-xl hover:bg-gray-50 transition-all group dark:border-gray-700 dark:bg-gray-900 dark:hover:bg-gray-800 sm:right-6"
-                    aria-label="Back to Top"
+                    :aria-label="t('common.backToTop')"
                 >
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gray-500 group-hover:text-pink-500" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 10l7-7m0 0l7 7m-7-7v18" />
@@ -350,7 +350,7 @@ import { computed, onMounted, ref, nextTick, onUnmounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useToast } from '@/composables/toast';
 import { useI18n } from 'vue-i18n';
-import { formatTimestamp } from '../lib/helper';
+import { formatTimestamp, formatCount } from '../lib/helper';
 import Player from '../components/Player.vue';
 import Breadcrumbs from '../components/Breadcrumbs.vue';
 import BaseModal from '@/components/BaseModal.vue';
@@ -502,12 +502,12 @@ const handleUpdateDanmaku = async () => {
     try {
         const res = await triggerUpdateDanmaku(videoInfo.value.id);
         if (res && res.code === 0) {
-            showNotification(res.message || '弹幕更新任务已插队执行，请稍后刷新页面。');
+            showNotification(res.message || t('video.updateDanmakuQueued'));
         } else {
-            showNotification(res?.message || '弹幕更新任务投递失败。');
+            showNotification(res?.message || t('video.updateDanmakuFailed'));
         }
     } catch (e) {
-        showNotification('网络请求异常，请查看日志。');
+        showNotification(t('video.networkError'));
     }
 };
 
@@ -516,12 +516,12 @@ const handleUpdateComments = async () => {
     try {
         const res = await triggerUpdateComments(videoInfo.value.id);
         if (res && res.code === 0) {
-            showNotification(res.message || '评论更新任务已插队执行，请稍后刷新页面。');
+            showNotification(res.message || t('video.updateCommentsQueued'));
         } else {
-            showNotification(res?.message || '评论更新任务投递失败。');
+            showNotification(res?.message || t('video.updateCommentsFailed'));
         }
     } catch (e) {
-        showNotification('网络请求异常，请查看日志。');
+        showNotification(t('video.networkError'));
     }
 };
 
@@ -530,12 +530,12 @@ const handleUpdateStats = async () => {
     try {
         const res = await triggerUpdateStats(videoInfo.value.id);
         if (res && res.code === 0) {
-            showNotification(res.message || '数据更新任务已插队执行，请稍后刷新页面。');
+            showNotification(res.message || t('video.updateStatsQueued'));
         } else {
-            showNotification(res?.message || '数据更新任务投递失败。');
+            showNotification(res?.message || t('video.updateStatsFailed'));
         }
     } catch (e) {
-        showNotification('网络请求异常，请查看日志。');
+        showNotification(t('video.networkError'));
     }
 };
 
@@ -1009,13 +1009,7 @@ watch(mobileTab, () => {
     })
 })
 
-/** 播放量格式化（B站风格：13.5万 / 1.2亿） */
-const formatCount = (value: number | string | null | undefined): string => {
-    const n = Number(value ?? 0)
-    if (n >= 100000000) return (n / 100000000).toFixed(1).replace(/\.0$/, '') + '亿'
-    if (n >= 10000) return (n / 10000).toFixed(1).replace(/\.0$/, '') + '万'
-    return String(n)
-}
+/** 播放量格式化：由 lib/helper 的 formatCount 提供（中文 万/亿，英文 K/M/B） */
 
 /** 时长格式化（封面右下角角标：mm:ss 或 h:mm:ss） */
 const formatDuration = (seconds: number | string | null | undefined): string => {

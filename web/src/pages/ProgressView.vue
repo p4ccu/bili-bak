@@ -32,7 +32,7 @@
                 </RouterLink>
                 <RouterLink to="/download-queue"
                     class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
-                    下载队列
+                    {{ t('download.queue') }}
                 </RouterLink>
                 <RouterLink to="/scheduled-tasks"
                     class="inline-flex h-9 shrink-0 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
@@ -100,7 +100,7 @@
                         data-download-overlay>
                         <template v-if="activeDownloads[video.id].status === 'running'">
                             <span class="rounded-md bg-blue-600 px-2 py-0.5 text-xs font-medium tabular-nums">
-                                下载中<span v-if="activeDownloads[video.id].progress > 0">&nbsp;{{ Math.round(activeDownloads[video.id].progress) }}%</span>
+                                {{ t('progress.overlayDownloading') }}<span v-if="activeDownloads[video.id].progress > 0">&nbsp;{{ Math.round(activeDownloads[video.id].progress) }}%</span>
                             </span>
                             <span v-if="activeDownloads[video.id].speed > 0" class="text-[11px] tabular-nums text-white/90">
                                 {{ formatSpeed(activeDownloads[video.id].speed) }}
@@ -110,7 +110,7 @@
                                     :style="{ width: Math.max(3, Math.min(100, activeDownloads[video.id].progress || 0)) + '%' }"></span>
                             </span>
                         </template>
-                        <span v-else class="rounded-md bg-amber-500 px-2 py-0.5 text-xs font-medium">待下载</span>
+                        <span v-else class="rounded-md bg-amber-500 px-2 py-0.5 text-xs font-medium">{{ t('progress.overlayPending') }}</span>
                     </div>
                     <div class="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between bg-black/55 px-2 py-1 text-[11px] font-medium text-white">
                         <span class="inline-flex items-center gap-1 tabular-nums">
@@ -150,8 +150,8 @@
         </div>
 
         <div ref="sentinel" class="mt-8 flex h-10 items-center justify-center text-xs text-gray-400">
-            <span v-if="displayCount < dataList.length">加载中…</span>
-            <span v-else-if="dataList.length > 0">已显示全部</span>
+            <span v-if="displayCount < dataList.length">{{ t('progress.loadingMore') }}</span>
+            <span v-else-if="dataList.length > 0">{{ t('progress.allShown') }}</span>
         </div>
 
         <transition enter-active-class="transition duration-200 ease-out"
@@ -160,7 +160,7 @@
             leave-from-class="opacity-100" leave-to-class="opacity-0">
             <button v-if="showBackToTop" type="button" @click="scrollToTop"
                 class="fixed bottom-6 right-6 z-40 flex h-10 w-10 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition-colors hover:text-gray-900 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-400 dark:hover:text-white"
-                aria-label="返回顶部">
+                :aria-label="t('common.backToTop')">
                 <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 19V5M5 12l7-7 7 7"></path>
                 </svg>

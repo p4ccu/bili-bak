@@ -11,7 +11,7 @@
                     {{ comment.uname }}
                 </span>
                 <span v-if="isUpper" class="px-1 py-0.5 text-[10px] leading-none text-pink-500 border border-pink-200 bg-pink-50 rounded">UP</span>
-                <span v-if="comment.is_top" class="px-1 py-0.5 text-[10px] leading-none text-white bg-pink-500 rounded">置顶</span>
+                <span v-if="comment.is_top" class="px-1 py-0.5 text-[10px] leading-none text-white bg-pink-500 rounded">{{ t('video.comments.pinned') }}</span>
             </div>
 
             <div class="text-[15px] text-gray-800 leading-7 break-words whitespace-pre-wrap select-text video-comment-content" v-html="parsedContent"></div>
@@ -33,7 +33,7 @@
                             @load="onImageLoad($event, idx)"
                         >
                         <div v-if="isLongImage(idx)" class="absolute bottom-1 right-1 bg-black/50 text-white text-[10px] px-1.5 py-0.5 rounded">
-                            长图
+                            {{ t('video.comments.longImage') }}
                         </div>
                     </a>
                 </div>
@@ -55,7 +55,7 @@
                             <div class="flex items-center gap-2">
                                 <span class="text-sm font-bold" :class="isReplyUpper(reply.mid) ? 'text-pink-500' : 'text-gray-600'">{{ reply.uname }}</span>
                                 <span v-if="isReplyUpper(reply.mid)" class="px-1 text-[10px] leading-none text-pink-500 border border-pink-200 rounded bg-pink-50">UP</span>
-                                <span v-if="reply.parent !== comment.rpid" class="text-xs text-gray-500"> 回复 @{{reply.member?.uname ?? '用户'}} :</span>
+                                <span v-if="reply.parent !== comment.rpid" class="text-xs text-gray-500"> {{ t('video.comments.replyTo', { name: reply.member?.uname ?? t('video.comments.unknownUser') }) }}</span>
                             </div>
                             
                             <div class="text-sm text-gray-800 leading-6 break-words whitespace-pre-wrap mt-0.5 video-comment-content" v-html="parseReplyContent(reply)"></div>
@@ -94,11 +94,11 @@
                 <div v-if="totalReplyCount > 3" class="mt-3 text-xs text-gray-500 select-none">
                     <div v-if="!isExpanded">
                         <span class="cursor-pointer hover:text-blue-500" @click="expandReplies">
-                            共{{ totalReplyCount }}条回复，点击查看
+                            {{ t('video.comments.repliesCount', { count: totalReplyCount }) }}
                         </span>
                     </div>
                     <div v-else class="flex flex-wrap items-center gap-2">
-                        <span>共{{ totalPages }}页</span>
+                        <span>{{ t('video.comments.totalPages', { pages: totalPages }) }}</span>
                         <div class="flex gap-1">
                             <span v-for="(p, index) in paginationDisplay" :key="index" 
                                   class="px-2 py-0.5 rounded transition-colors"
@@ -113,8 +113,8 @@
                                 {{ p }}
                             </span>
                         </div>
-                        <span v-if="currentPage < totalPages" class="cursor-pointer hover:text-blue-500 ml-1" @click="changePage(currentPage + 1)">下一页</span>
-                        <span class="cursor-pointer hover:text-blue-500 ml-2" @click="collapseReplies">收起</span>
+                        <span v-if="currentPage < totalPages" class="cursor-pointer hover:text-blue-500 ml-1" @click="changePage(currentPage + 1)">{{ t('common.nextPage') }}</span>
+                        <span class="cursor-pointer hover:text-blue-500 ml-2" @click="collapseReplies">{{ t('common.collapse') }}</span>
                     </div>
                 </div>
             </div>
@@ -127,6 +127,9 @@ import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue';
 import PhotoSwipeLightbox from 'photoswipe/lightbox';
 import 'photoswipe/style.css';
 import axios from 'axios';
+import { useI18n } from 'vue-i18n';
+
+const { t } = useI18n();
 
 // ---------------- 新增：提取格式化图片的工具函数 ----------------
 // 兼容新结构 {webp: "...", raw: "..."} 与老结构 "..."

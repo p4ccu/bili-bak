@@ -4,24 +4,24 @@
             <div class="flex items-center gap-3">
                 <PageBackButton fallback="/progress" />
                 <div>
-                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">下载队列</h1>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">视频下载与后台任务进度</p>
+                    <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100 sm:text-2xl">{{ t('download.queue') }}</h1>
+                    <p class="mt-1 text-sm text-gray-500 dark:text-gray-400">{{ t('download.subtitle') }}</p>
                 </div>
             </div>
             <div class="flex flex-wrap items-center gap-2">
                 <span v-if="autoRefresh" class="mr-1 inline-flex items-center gap-1.5 text-xs text-gray-500 dark:text-gray-400">
-                    <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>自动刷新
+                    <span class="h-1.5 w-1.5 rounded-full bg-blue-500"></span>{{ t('download.autoRefresh') }}
                 </span>
                 <button type="button" @click="loadData(true)" :disabled="loading"
                     class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
                     <svg class="h-4 w-4" :class="{ 'animate-spin': loading }" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
                     </svg>
-                    刷新
+                    {{ t('common.refresh') }}
                 </button>
                 <button v-if="category === 'video'" type="button" @click="handlePruneInvalidQueue" :disabled="pruningInvalid"
                     class="inline-flex h-9 items-center rounded-lg border border-gray-200 px-3 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
-                    {{ pruningInvalid ? '清理中…' : '清理无效视频队列' }}
+                    {{ pruningInvalid ? t('download.pruningInvalid') : t('download.pruneInvalid') }}
                 </button>
             </div>
         </header>
@@ -50,7 +50,7 @@
                     <span class="ml-1 text-xs tabular-nums text-gray-400 dark:text-gray-500">{{ tab.count }}</span>
                 </button>
             </div>
-            <span class="text-xs tabular-nums text-gray-400">共 {{ total }} 项</span>
+            <span class="text-xs tabular-nums text-gray-400">{{ t('common.totalItems', { count: total }) }}</span>
         </div>
 
         <div v-if="loading && currentItemsEmpty" class="flex justify-center py-20">
@@ -61,7 +61,7 @@
             <svg class="h-8 w-8" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 7l8-4 8 4v10l-8 4-8-4V7zM4 7l8 4m0 0l8-4m-8 4v10"></path>
             </svg>
-            <p class="mt-3 text-sm">暂无任务</p>
+            <p class="mt-3 text-sm">{{ t('download.empty') }}</p>
         </div>
 
         <!-- 视频 / 音频下载 -->
@@ -92,11 +92,11 @@
                     </div>
 
                     <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
-                        <span>{{ item.type === 'audio' ? '音频' : '视频' }}</span>
-                        <span>优先级 {{ item.priority }}</span>
-                        <span v-if="item.scheduled_at">开始于 {{ formatDate(item.scheduled_at) }}</span>
-                        <span v-else>入队 {{ formatDate(item.created_at) }}</span>
-                        <span v-if="item.completed_at">完成于 {{ formatDate(item.completed_at) }}</span>
+                        <span>{{ item.type === 'audio' ? t('download.typeAudio') : t('download.typeVideo') }}</span>
+                        <span>{{ t('download.priority', { n: item.priority }) }}</span>
+                        <span v-if="item.scheduled_at">{{ t('download.startedAt', { time: formatDate(item.scheduled_at) }) }}</span>
+                        <span v-else>{{ t('download.enqueuedAt', { time: formatDate(item.created_at) }) }}</span>
+                        <span v-if="item.completed_at">{{ t('download.completedAt', { time: formatDate(item.completed_at) }) }}</span>
                     </div>
 
                     <div v-if="item.error_msg" class="mt-2 rounded-md bg-red-50 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300" :title="item.error_msg">
@@ -121,26 +121,26 @@
                         <button v-if="item.status === 'pending'" type="button" @click="handleCancel(item)"
                             :disabled="actionLoading.has(item.id)"
                             class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-red-600 transition-colors hover:border-red-200 hover:bg-red-50 disabled:opacity-50 dark:border-gray-700 dark:hover:border-red-500/30 dark:hover:bg-red-500/10">
-                            取消
+                            {{ t('common.cancel') }}
                         </button>
                         <button v-if="item.status === 'failed' || item.status === 'cancelled'" type="button" @click="handleRetry(item)"
                             :disabled="actionLoading.has(item.id)"
                             class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-700 transition-colors hover:border-gray-300 hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-200 dark:hover:border-gray-600 dark:hover:bg-gray-800">
-                            重新排队
+                            {{ t('download.requeue') }}
                         </button>
                         <template v-if="item.status === 'pending'">
                             <button type="button" @click="handlePriority(item, item.priority + 10)" :disabled="actionLoading.has(item.id)"
                                 class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
-                                提升优先级
+                                {{ t('download.priorityUp') }}
                             </button>
                             <button v-if="item.priority > 0" type="button" @click="handlePriority(item, Math.max(0, item.priority - 10))" :disabled="actionLoading.has(item.id)"
                                 class="rounded-md border border-gray-200 px-2.5 py-1 text-xs text-gray-600 transition-colors hover:bg-gray-50 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800">
-                                降低优先级
+                                {{ t('download.priorityDown') }}
                             </button>
                         </template>
                         <a v-if="item.video_bvid" :href="`https://www.bilibili.com/video/${item.video_bvid}`" target="_blank" rel="noopener noreferrer"
                             class="ml-auto inline-flex items-center gap-1 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200">
-                            B站
+                            {{ t('download.openOnBilibili') }}
                             <svg class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 17L17 7M9 7h8v8"></path></svg>
                         </a>
                     </div>
@@ -187,15 +187,15 @@
                     <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-500 dark:text-gray-400">
                         <span>{{ jobTypeLabel(job.job_type) }}</span>
                         <span v-if="job.part_title" class="truncate">{{ job.part_title }}</span>
-                        <span>尝试 {{ job.attempts }}/{{ job.max_attempts }}</span>
-                        <span>更新于 {{ formatDate(job.updated_at || job.created_at) }}</span>
+                        <span>{{ t('download.attempts', { current: job.attempts, max: job.max_attempts }) }}</span>
+                        <span>{{ t('download.updatedAt', { time: formatDate(job.updated_at || job.created_at) }) }}</span>
                     </div>
 
                     <div v-if="job.status === 'running'" class="mt-2 flex items-center gap-2">
                         <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                             <div class="animate-progress h-full rounded-full bg-blue-500"></div>
                         </div>
-                        <span class="text-xs text-gray-500 dark:text-gray-400">进行中</span>
+                        <span class="text-xs text-gray-500 dark:text-gray-400">{{ t('common.inProgress') }}</span>
                     </div>
 
                     <div v-if="job.error_msg" class="mt-2 rounded-md bg-red-50 px-2.5 py-1.5 text-xs text-red-600 dark:bg-red-500/10 dark:text-red-300" :title="job.error_msg">
@@ -208,7 +208,7 @@
         <div v-if="hasMore" class="flex justify-center py-6">
             <button type="button" @click="loadMore" :disabled="loadingMore"
                 class="rounded-lg border border-gray-200 px-4 py-2 text-sm text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:opacity-50 dark:border-gray-700 dark:text-gray-300 dark:hover:border-gray-600 dark:hover:text-white">
-                {{ loadingMore ? '加载中…' : '加载更多' }}
+                {{ loadingMore ? t('common.loading') : t('common.loadMore') }}
             </button>
         </div>
     </div>
@@ -216,6 +216,7 @@
 
 <script lang="ts" setup>
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import PageBackButton from '@/components/PageBackButton.vue'
 import {
     getQueueList, cancelQueueItem, retryQueueItem, setQueuePriority, getJobTaskList,
@@ -225,18 +226,19 @@ import { getActiveDownloads } from '@/api/video'
 import { confirmDialog } from '@/composables/dialog'
 import { useToast } from '@/composables/toast'
 
+const { t } = useI18n()
 const toast = useToast()
 
 type TaskCategory = 'video' | JobTaskCategory
 type StatusTab = 'active' | 'done' | 'failed' | 'all'
 
-const categories: { key: TaskCategory; label: string }[] = [
-    { key: 'video', label: '视频下载' },
-    { key: 'danmaku', label: '弹幕' },
-    { key: 'comments', label: '评论' },
-    { key: 'cover', label: '封面' },
-    { key: 'transcode', label: '转码' },
-]
+const categories = computed<{ key: TaskCategory; label: string }[]>(() => [
+    { key: 'video', label: t('download.categories.video') },
+    { key: 'danmaku', label: t('download.categories.danmaku') },
+    { key: 'comments', label: t('download.categories.comments') },
+    { key: 'cover', label: t('download.categories.cover') },
+    { key: 'transcode', label: t('download.categories.transcode') },
+])
 
 const category = ref<TaskCategory>('video')
 const statusTab = ref<StatusTab>('active')
@@ -276,10 +278,10 @@ const statusTabs = computed(() => {
     const s = category.value === 'video' ? videoStat.value : jobStat.value
     const active = s.pending + s.running
     return [
-        { key: 'active' as StatusTab, label: '进行中', count: active },
-        { key: 'done' as StatusTab, label: '已完成', count: s.done },
-        { key: 'failed' as StatusTab, label: '失败', count: s.failed },
-        { key: 'all' as StatusTab, label: '全部', count: active + s.done + s.failed + s.cancelled },
+        { key: 'active' as StatusTab, label: t('download.tabs.active'), count: active },
+        { key: 'done' as StatusTab, label: t('download.tabs.done'), count: s.done },
+        { key: 'failed' as StatusTab, label: t('download.tabs.failed'), count: s.failed },
+        { key: 'all' as StatusTab, label: t('download.tabs.all'), count: active + s.done + s.failed + s.cancelled },
     ]
 })
 
@@ -299,9 +301,9 @@ function formatDate(dateStr: string | null): string {
     if (Number.isNaN(d.getTime())) return dateStr
     const now = new Date()
     const diff = now.getTime() - d.getTime()
-    if (diff < 60_000) return '刚刚'
-    if (diff < 3600_000) return `${Math.floor(diff / 60_000)} 分钟前`
-    if (diff < 86400_000) return `${Math.floor(diff / 3600_000)} 小时前`
+    if (diff < 60_000) return t('common.justNow')
+    if (diff < 3600_000) return t('common.minutesAgo', { n: Math.floor(diff / 60_000) })
+    if (diff < 86400_000) return t('common.hoursAgo', { n: Math.floor(diff / 3600_000) })
     return `${d.getMonth() + 1}/${d.getDate()} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
 }
 
@@ -318,7 +320,14 @@ function formatSpeed(bytesPerSecond: number): string {
 }
 
 function statusLabel(s: QueueStatus): string {
-    return { pending: '等待中', running: '下载中', done: '已完成', failed: '失败', cancelled: '已取消' }[s] ?? s
+    const map: Record<string, string> = {
+        pending: 'download.status.pending',
+        running: 'download.status.running',
+        done: 'download.status.done',
+        failed: 'download.status.failed',
+        cancelled: 'download.status.cancelled',
+    }
+    return map[s] ? t(map[s]) : s
 }
 
 function statusClass(s: string): string {
@@ -332,12 +341,13 @@ function statusClass(s: string): string {
 }
 
 function jobTypeLabel(jobType: string): string {
-    return {
-        download_danmaku: '弹幕下载',
-        download_comments: '评论下载',
-        download_cover_image: '封面下载',
-        transcode_video: '视频转码',
-    }[jobType] ?? jobType
+    const map: Record<string, string> = {
+        download_danmaku: 'download.job.danmaku',
+        download_comments: 'download.job.comments',
+        download_cover_image: 'download.job.cover',
+        transcode_video: 'download.job.transcode',
+    }
+    return map[jobType] ? t(map[jobType]) : jobType
 }
 
 type ActiveDownloadState = { status: 'pending' | 'running'; progress: number; speed: number }
@@ -438,9 +448,9 @@ async function refreshSilently() {
 
 async function handlePruneInvalidQueue() {
     const ok = await confirmDialog({
-        title: '清理无效视频队列',
-        message: '将失效/已删除视频的待处理、下载中、失败队列项标记为已取消（不会删除视频数据）？',
-        confirmText: '清理',
+        title: t('download.pruneTitle'),
+        message: t('download.pruneMessage'),
+        confirmText: t('download.pruneConfirm'),
         danger: true,
     })
     if (!ok) return
@@ -453,12 +463,12 @@ async function handlePruneInvalidQueue() {
         })
         const data = await response.json().catch(() => ({}))
         if (!response.ok || !data?.success) {
-            throw new Error(data?.message || '清理失败')
+            throw new Error(data?.message || t('download.pruneFailed'))
         }
-        toast.success('已清理失效视频队列项')
+        toast.success(t('download.pruneSuccess'))
         await loadData(true)
     } catch (error) {
-        toast.error(error instanceof Error ? error.message : '清理失败')
+        toast.error(error instanceof Error ? error.message : t('download.pruneFailed'))
     } finally {
         pruningInvalid.value = false
     }

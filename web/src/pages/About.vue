@@ -49,19 +49,19 @@
             <div>
               <h3 class="text-lg font-medium mb-2">{{ t('about.versionInfo') }}</h3>
               <div class="space-y-2 text-gray-600">
-                <p>{{ t('about.appVersion') }}：{{ systemInfo.app_version }}</p>
-                <p>{{ t('about.goVersion') }}：{{ systemInfo.go_version }}</p>
-                <p>{{ t('about.goPlatform') }}：{{ systemInfo.go_os }}/{{ systemInfo.go_arch }}</p>
-                <p>{{ t('about.goCPU') }}：{{ systemInfo.num_cpu }}（GOMAXPROCS={{ systemInfo.gomaxprocs }}）</p>
-                <p>{{ t('about.databaseVersion') }}：{{ systemInfo.database_version }}</p>
+                <p>{{ t('about.appVersion') }}{{ t('common.colon') }}{{ systemInfo.app_version }}</p>
+                <p>{{ t('about.goVersion') }}{{ t('common.colon') }}{{ systemInfo.go_version }}</p>
+                <p>{{ t('about.goPlatform') }}{{ t('common.colon') }}{{ systemInfo.go_os }}/{{ systemInfo.go_arch }}</p>
+                <p>{{ t('about.goCPU') }}{{ t('common.colon') }}{{ systemInfo.num_cpu }}{{ t('about.gomaxprocs', { value: systemInfo.gomaxprocs }) }}</p>
+                <p>{{ t('about.databaseVersion') }}{{ t('common.colon') }}{{ systemInfo.database_version }}</p>
               </div>
             </div>
             
             <div>
               <h3 class="text-lg font-medium mb-2">{{ t('about.timeInfo') }}</h3>
               <div class="space-y-2 text-gray-600">
-                <p>{{ t('about.timezone') }}：{{ systemInfo.timezone }}</p>
-                <p>{{ t('about.currentTime') }}：{{ systemInfo.time_now }}</p>
+                <p>{{ t('about.timezone') }}{{ t('common.colon') }}{{ systemInfo.timezone }}</p>
+                <p>{{ t('about.currentTime') }}{{ t('common.colon') }}{{ systemInfo.time_now }}</p>
               </div>
             </div>
           </div>
@@ -69,15 +69,15 @@
           <div>
             <h3 class="text-lg font-medium mb-2">{{ t('about.databaseUsage') }}</h3>
             <div class="space-y-2 text-gray-600">
-              <p>{{ t('about.favoriteLists') }}：{{ systemInfo.database_usage.favorite_lists }} {{ t('about.units.count') }}</p>
-              <p>{{ t('about.videos') }}：{{ systemInfo.database_usage.videos }} {{ t('about.units.count') }}</p>
-              <p>{{ t('about.videoParts') }}：{{ systemInfo.database_usage.video_parts }} {{ t('about.units.count') }}</p>
-              <p>{{ t('about.emotes') }}：{{ systemInfo.database_usage.emotes?.toLocaleString() }} {{ t('about.units.count') }}</p>
-              <p>{{ t('about.comments') }}：{{ systemInfo.database_usage.comments?.toLocaleString() }} {{ t('about.units.danmaku') }}</p>
-              <p>{{ t('about.danmaku') }}：{{ systemInfo.database_usage.danmaku.toLocaleString() }} {{ t('about.units.danmaku') }}</p>
-              <p>{{ t('about.databaseSize') }}：{{ systemInfo.database_usage.db_size }}</p>
-              <p>{{ t('about.mediaVideosUsage') }}：{{ systemInfo.media_usage.videos_size }}</p>
-              <p>{{ t('about.mediaImagesUsage') }}：{{ systemInfo.media_usage.images_size }}</p>
+              <p>{{ t('about.favoriteLists') }}{{ t('common.colon') }}{{ withUnit(systemInfo.database_usage.favorite_lists, 'about.units.count') }}</p>
+              <p>{{ t('about.videos') }}{{ t('common.colon') }}{{ withUnit(systemInfo.database_usage.videos, 'about.units.count') }}</p>
+              <p>{{ t('about.videoParts') }}{{ t('common.colon') }}{{ withUnit(systemInfo.database_usage.video_parts, 'about.units.count') }}</p>
+              <p>{{ t('about.emotes') }}{{ t('common.colon') }}{{ withUnit(systemInfo.database_usage.emotes?.toLocaleString(), 'about.units.count') }}</p>
+              <p>{{ t('about.comments') }}{{ t('common.colon') }}{{ withUnit(systemInfo.database_usage.comments?.toLocaleString(), 'about.units.comment') }}</p>
+              <p>{{ t('about.danmaku') }}{{ t('common.colon') }}{{ withUnit(systemInfo.database_usage.danmaku.toLocaleString(), 'about.units.danmaku') }}</p>
+              <p>{{ t('about.databaseSize') }}{{ t('common.colon') }}{{ systemInfo.database_usage.db_size }}</p>
+              <p>{{ t('about.mediaVideosUsage') }}{{ t('common.colon') }}{{ systemInfo.media_usage.videos_size }}</p>
+              <p>{{ t('about.mediaImagesUsage') }}{{ t('common.colon') }}{{ systemInfo.media_usage.images_size }}</p>
             </div>
           </div>
         </div>
@@ -93,6 +93,13 @@ import { getSystemInfo } from '@/api/system'
 import { useToast } from '@/composables/toast'
 
 const { t } = useI18n();
+
+/** 拼接「数值 + 单位」：英文等语言单位为空字符串时不留尾随空格 */
+const withUnit = (value: unknown, unitKey: string): string => {
+  const text = `${value ?? ''}`;
+  const unit = t(unitKey);
+  return unit ? `${text} ${unit}` : text;
+};
 
 interface DatabaseUsage {
   favorite_lists: number

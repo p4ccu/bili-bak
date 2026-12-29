@@ -1,3 +1,5 @@
+import { i18n } from '@/i18n';
+
 /** Cookie 内容/格式与登录态校验结果（suspended=因 B 站风控暂停未能发起登录校验） */
 export interface CookieValidationResult {
     logged: boolean;
@@ -39,13 +41,13 @@ async function parseJSON(res: Response, fallback: string): Promise<any> {
 /** 查询 Cookie 文件是否存在 */
 export const getCookieExist = async (): Promise<{ exist: boolean }> => {
     const res = await fetch('/api/cookie/exist', { headers: { Accept: 'application/json' } });
-    return parseJSON(res, '获取 Cookie 文件状态失败');
+    return parseJSON(res, i18n.global.t('cookie.existFail'));
 };
 
 /** 检查 Cookie 格式内容与登录有效性（风控暂停时不发起 B 站请求，返回 suspended=true） */
 export const getCookieStatus = async (): Promise<CookieValidationResult> => {
     const res = await fetch('/api/cookie/status', { headers: { Accept: 'application/json' } });
-    return parseJSON(res, '检查 Cookie 状态失败');
+    return parseJSON(res, i18n.global.t('cookie.checkFailed'));
 };
 
 /** 手动上传 Netscape 格式 Cookie 文件 */
@@ -53,5 +55,5 @@ export const uploadCookieFile = async (file: File): Promise<CookieUploadResult> 
     const form = new FormData();
     form.append('file', file);
     const res = await fetch('/api/cookie/upload', { method: 'POST', body: form });
-    return parseJSON(res, '上传 Cookie 失败');
+    return parseJSON(res, i18n.global.t('cookie.uploadFailed'));
 };

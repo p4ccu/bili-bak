@@ -33,7 +33,7 @@
                         </div>
 
                         <div class="absolute top-2 left-2 z-10" v-if="item.frozen == 1">
-                            <span class="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">冻结</span>
+                            <span class="rounded-md bg-amber-600/90 px-1.5 py-0.5 text-[10px] font-medium text-white">{{ t('common.frozen') }}</span>
                         </div>
                         <span v-if="item.page > 1" class="text-sm text-white bg-gray-600 rounded-lg min-w-10 px-1.5 text-center absolute top-2 right-2 z-10">{{ item.page }}</span>
                     </div>
@@ -47,8 +47,8 @@
         </div>
 
         <div ref="sentinel" class="w-full h-12 mt-6 flex justify-center items-center">
-            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse">正在加载更多...</span>
-            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm">- 到底了 -</span>
+            <span v-if="displayCount < showVideoList.length" class="text-gray-400 text-sm animate-pulse">{{ t('common.loadingMore') }}</span>
+            <span v-else-if="showVideoList.length > 0" class="text-gray-400 text-sm">{{ t('common.reachedEnd') }}</span>
         </div>
     </div>
 </template>

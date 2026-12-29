@@ -32,7 +32,7 @@
                             : 'bg-green-50 border-green-200 text-green-700'
                 ]">
                     <span class="leading-relaxed">{{ notice.text }}</span>
-                    <button @click="notice = null" class="text-current opacity-60 hover:opacity-100 transition" aria-label="关闭">
+                    <button @click="notice = null" class="text-current opacity-60 hover:opacity-100 transition" :aria-label="t('common.close')">
                         <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                             <path stroke-linecap="round" stroke-width="2" d="M6 6l12 12M18 6L6 18"></path>
                         </svg>
@@ -397,7 +397,7 @@ const uploadFile = async (file: File) => {
         } else if (data.format_valid === true && data.has_sessdata === false) {
             showNotice(t('cookie.contentMissingSess'), true);
         } else if (data.reason) {
-            showNotice(`${t('cookie.uploadSuccessInvalid')}：${data.reason}`, true);
+            showNotice(`${t('cookie.uploadSuccessInvalid')}${t('common.colon')}${data.reason}`, true);
         } else {
             showNotice(t('cookie.uploadSuccessInvalid'), true);
         }
@@ -467,8 +467,8 @@ const saveCookiePushKeyHandler = async () => {
         cookiePushKeyInput.value = '';
         showNotice(t('settings.cookieSync.keySaved'));
     } catch (e: any) {
-        const detail = e?.errors ? Object.values(e.errors).flat().join('；') : (e?.message ?? '');
-        showNotice(t('settings.cookieSync.keySaveFailed') + (detail ? '：' + detail : ''), true);
+        const detail = e?.errors ? Object.values(e.errors).flat().join(t('common.listSeparator')) : (e?.message ?? '');
+        showNotice(t('settings.cookieSync.keySaveFailed') + (detail ? t('common.colon') + detail : ''), true);
     } finally {
         cookiePushKeyLoading.value = false;
     }

@@ -93,7 +93,7 @@
               <button 
                 @click="isMobileLanguageDropdownOpen = !isMobileLanguageDropdownOpen"
                 class="text-white p-2 rounded-md hover:bg-white/20 transition-all duration-300"
-                aria-label="Language"
+                :aria-label="t('common.language')"
               >
                 <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                   <circle cx="12" cy="12" r="9" stroke-width="1.8"></circle>
@@ -165,12 +165,16 @@
 <script lang="ts" setup>
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import type { RouteLocationNormalizedLoaded } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { useI18n } from 'vue-i18n';
 import ToastContainer from './components/ToastContainer.vue';
 import AppDialog from './components/AppDialog.vue';
 import { withBase } from './lib/url';
+import { normalizeLocale, setActiveLocale } from './lib/helper';
+import { applyDocumentTitle } from './router';
 
 const { t, locale } = useI18n();
+const route = useRoute();
 // 播放页在同一入口上下文内切换视频时复用组件（不重建、不重拉右侧连播清单）；
 // 仅当入口上下文变化（进度页 / 收藏夹 ID / 订阅 ID）才重建。
 const routeViewKey = (route: RouteLocationNormalizedLoaded): string => {
@@ -193,11 +197,7 @@ const readInitialTheme = (): ThemeMode => {
 };
 const theme = ref<ThemeMode>(readInitialTheme());
 const isDarkTheme = computed(() => theme.value === 'dark');
-const themeToggleLabel = computed(() => {
-  const zh = locale.value.startsWith('zh');
-  if (isDarkTheme.value) return zh ? '切换为浅色主题' : 'Switch to light theme';
-  return zh ? '切换为深色主题' : 'Switch to dark theme';
-});
+const themeToggleLabel = computed(() => (isDarkTheme.value ? t('common.themeLight') : t('common.themeDark')));
 const applyTheme = () => {
   const dark = theme.value === 'dark';
   document.documentElement.classList.toggle('dark', dark);
@@ -227,19 +227,28 @@ const availableLanguages = [
   { code: 'en-US', name: 'English' }
 ];
 
-const currentLocale = computed(() => locale.value);
+const currentLocale = computed(() => normalizeLocale(locale.value));
 
 const currentLanguageName = computed(() => {
   const lang = availableLanguages.find(l => l.code === currentLocale.value);
-  return lang ? lang.name : '中文';
+  return lang ? lang.name : availableLanguages[0].name;
 });
 
 const changeLanguage = (langCode: string) => {
-  locale.value = langCode;
-  localStorage.setItem('locale', langCode);
+  const normalized = normalizeLocale(langCode);
+  locale.value = normalized;
+  localStorage.setItem('locale', normalized);
   isLanguageDropdownOpen.value = false;
   isMobileLanguageDropdownOpen.value = false;
 };
+
+// 语言变化：同步 <html lang>、浏览器标题与格式化函数的当前语言（无需刷新页面）
+watch(locale, (value) => {
+  const normalized = normalizeLocale(value);
+  setActiveLocale(normalized);
+  document.documentElement.lang = normalized;
+  applyDocumentTitle(typeof route.meta.titleKey === 'string' ? route.meta.titleKey : undefined);
+}, { immediate: true });
 
 // 移动端左->右滑动展开侧边菜单
 const SWIPE_MIN_DISTANCE = 70;
@@ -295,11 +304,6 @@ onMounted(() => {
   document.addEventListener('click', handleClickOutside);
   document.addEventListener('touchstart', handleTouchStart, { passive: true });
   document.addEventListener('touchend', handleTouchEnd, { passive: true });
-  // 从localStorage恢复语言设置
-  const savedLocale = localStorage.getItem('locale');
-  if (savedLocale && availableLanguages.some(lang => lang.code === savedLocale)) {
-    locale.value = savedLocale;
-  }
 });
 
 onUnmounted(() => {

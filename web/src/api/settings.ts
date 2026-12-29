@@ -1,3 +1,5 @@
+import { i18n } from '@/i18n';
+
 export const getSettings = () => {
     return fetch('/api/settings').then((res) => res.json());
 };
@@ -20,7 +22,7 @@ export const saveSettings = async (settings: any) => {
         const data = await res.json();
         console.error(data);
         // 422 校验错误：把字段级错误明细挂到 Error 上，便于界面展示可读信息
-        const err: any = new Error(data.message ?? 'Failed to save settings');
+        const err: any = new Error(data.message ?? i18n.global.t('settings.settingsSaveFailed'));
         err.errors = data.errors;
         throw err;
     }
@@ -72,7 +74,7 @@ export const changePasswordLogin = async (currentPassword: string, newPassword: 
     });
     const data = await res.json();
     if (!res.ok) {
-        const err: any = new Error(data.message ?? 'Failed to change password');
+        const err: any = new Error(data.message ?? i18n.global.t('settings.security.changeFailed'));
         err.errors = data.errors;
         throw err;
     }
@@ -95,7 +97,7 @@ export const rotateApiKey = async () => {
     });
     const data = await res.json();
     if (!res.ok) {
-        throw new Error(data.message ?? 'Failed to rotate API key');
+        throw new Error(data.message ?? i18n.global.t('settings.security.apiKeyRotateFailed'));
     }
     return data;
 };
@@ -117,7 +119,7 @@ export const saveCookiePushKey = async (key: string) => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        const err: any = new Error(data.message ?? 'Failed to save cookie push key');
+        const err: any = new Error(data.message ?? i18n.global.t('settings.cookieSync.keySaveFailed'));
         err.errors = data.errors;
         throw err;
     }
@@ -136,7 +138,7 @@ export const rotateCookiePushKey = async () => {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-        throw new Error(data.message ?? 'Failed to rotate cookie push key');
+        throw new Error(data.message ?? i18n.global.t('settings.cookieSync.keyRotateFailed'));
     }
     return data;
 };
