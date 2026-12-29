@@ -305,3 +305,17 @@
 | 空 `web/dist` 构建兜底 | `dist` 仅 `.gitkeep` 时访问前端页面返回 HTTP 503 明文提示，包含 `cd web && pnpm run build`，不白屏/不 500 | `web/embed_test.go`（`TestEmptyDistReturns503WithBuildHint`） |
 | 开源合规与隐私 | 新增 `NOTICE` 声明 Go 后端 MIT+No-Claude 与 `web/` 上游 MIT 归属；`web/package.json` 含 `"license": "SEE LICENSE IN LICENSE"`；仓库只读隐私扫描仅输出清单 | `NOTICE`、`web/package.json`、扫描脚本（未删除任何文档） |
 
+
+## 2026-12-29 追加：Phase 3 下载队列 / 系统运维 / 任务与设置校验覆盖率补全
+
+| 范围 | 测试点 | 用例文件 |
+| --- | --- | --- |
+| 下载队列仓储（storage） | List 全量/状态过滤/优先级+ID 排序/分页/NULL JOIN 字段、Stat 五态忽略未知状态、Cancel 仅 pending、Retry 仅 failed/cancelled 并重置 retry/error/时间字段、SetPriority 存在/缺失、状态分布含未知与空状态归 Unknown | `internal/storage/download_queue_repo_test.go` |
+| 下载队列服务 | 14 键 item + cover/pivot/image_url/basePath + 双时间格式 + 孤儿视频 null 字段 + 分页/Stat；协调器 dedupe、终态复用、running→pending→done、3 次重试转 failed、卡死 3700s 回收（NULL 不回收）、NextBatch/槽位排序；Service 包装 Cancel/Retry/SetPriority；UTC/Null 辅助值 | `internal/service/download_queue_service_test.go` |
+| 系统仓储（storage） | 双库/单库路由切换统计（comments/emotes 分流 vs 主库回落）、软删视频排除、SQLiteVersion/LiveDatabaseSize、收藏夹/订阅下拉 Unknown 回落、go_jobs 分组与 sampled 500 封顶、EnqueueJob 校验/编码、go_cache TTL 过期与非法值 | `internal/storage/system_repo_test.go` |
+| 系统服务 | GetSystemInfo 聚合/缓存/CalcSystemStats 刷新/单项缓存回填、冷缓存异步单次扫盘与防重入、超时/取消、RefreshMediaSizes 错误传播、双库/单库一致性、22 设置预设/局部写入/JSON 编码、cookies_content 二层编码、18 定时任务覆盖与非法值回落、phpTruthy/字节格式化/measureDirSize/构造默认值 | `internal/service/system_service_test.go` |
+| 系统运维服务 | laravel/supervisor/未知日志路径、ReadLogTailFile 尾读/缺失/目录、ClearLogFile 截断+环形缓冲清空+缺失 404；QueueStats/维护元数据/process 入队/Telegram/Mail 测试连接/CookieSuspendUntil；Cookie 格式/SESSDATA/suspend/checker 成功未登录普通错误风控错误/HTTP 兜底四个分支；RunMaintenanceCommand 全部入队命令参数、clear-queue 白名单、非法订阅/扫描/ID/队列路径拦截、nil CLI、真实 download-diagnose | `internal/service/system_ops_service_test.go` |
+| 收藏同步任务（jobs） | `update_fav_videos` 第 2 个收藏夹 412 中断：停止后续请求、熔断开启、suspend 缓存 + 恢复任务、前序落库与已有本地关联不破坏、日志产生；熔断复位/删除 suspend 后重跑补齐 3 个收藏夹且数据一致 | `internal/jobs/sync_jobs_test.go` |
+| 下载任务（jobs） | 执行期 name_exclude 命中→MarkDone 不调用 yt-dlp 不写 downloaded_at；缺失 part/invalid video→failed；有效 mp4+.hash→跳过并回填路径/count；缺 .hash→重新下载并写侧车；416 清理匹配 `.part` 不误删无关分片；普通错误保留 `.part`；重试 1→2→failed(3) 与 completed_at/错误原文；并发槽位 10 上限、缺失 video/audio part 标记 failed、enqueue 异常回滚 pending | `internal/jobs/download_jobs_test.go` |
+| 评论任务（jobs） | adaptiveCommentLimit/infoStat 边界；手动 download_comments 写入拆分库 comments/comment_users，不修改既有 `comments_updated_at`、`updated_at`，NULL 保持 NULL；功能关闭不访问上游/不写评论，缺失视频忽略 | `internal/jobs/comment_jobs_test.go` |
+| 设置校验与限流（api） | 基础合法 payload、未知/路径穿越/控制字符/畸形 JSON key 被丢弃、switch 全量合法/非法值、telegram 开启/关闭字段；6 个排除对象缺失/类型/enum/条件字段；fav_exclude bool 容错与 selected 非空；scheduled_tasks 非法频率/H:i（含 24:00、9:00）与非法值项；comment_download_config 全部字段边界（负数/零值/上限/非整数/跳过）；transcode/mail 枚举、rune 超长（255/256）、端口/邮箱边界；settingInt/bool 类型矩阵；10 MiB+1 body 拒绝；rate limiter 默认窗口、最大/负数/零并发、Retry-After 向上取整、窗口恢复、clear、200 并发突发与窗口恢复 | `internal/api/settings_validation_test.go`、`internal/api/rate_limiter_test.go` |

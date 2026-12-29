@@ -693,3 +693,18 @@
 | 空 dist 兜底 | 仅 `.gitkeep` 的 `fstest.MapFS`：`/`、`/index.html`、`/fav/123`、`/video/42` 均返回 503 + `text/plain` + `cd web && pnpm run build` 提示 | 通过 |
 | 开源合规 | `NOTICE` 已添加；`web/package.json` JSON 合法且含 `"license": "SEE LICENSE IN LICENSE"` | 通过 |
 | 隐私扫描 | 全仓只读正则扫描（383 个文本文件）：内网 IP 0 命中；发现项仅输出清单，未删除任何文档 | 已输出清单待确认 |
+
+## 2026-12-29 追加：Phase 3 下载队列 / 系统运维 / 任务与设置校验覆盖率补全
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 静态与构建 | `gofmt -l internal cmd web`、`go vet ./...`、`go build ./...` | 通过（无输出/退出 0） |
+| 全量测试 | `go test ./... -count=1` | 通过（12 个包全部 ok） |
+| Race（相关包） | `CGO_ENABLED=1 go test -race ./internal/api ./internal/service ./internal/jobs ./internal/queue -count=1` | 通过（4 包全部 ok） |
+| 覆盖率 | `go test ./internal/storage ./internal/service ./internal/jobs ./internal/api -cover -count=1` | storage 67.7%、service 57.6%、jobs 54.4%、api 78.8% |
+| 设置校验/限流目标 | `settings_validation.go` 除 `validateConditionalInt` 未被调用方传入 `rangeCheck` 的 91.7% 外全部 100%；`rate_limiter.go` 构造函数/clear 100%、allow 92.9%（剩余为防御性 `secs<1` 分支） | 通过 |
+| 下载队列目标 | `download_queue_service.go` 辅助函数与 Stat/Cancel/Retry/SetPriority 100%，List 87.1%；storage `download_queue_repo.go` 75%~100% | 通过 |
+| 系统服务/运维目标 | `system_service.go` 定时任务与辅助函数 100%，GetSystemInfo 88.2%、measureDirSize 80%；`system_ops_service.go` 日志路径/尾读/Telegram/Mail/CookieSuspend 100%，ValidateCookieContent 93.4% | 通过 |
+| 任务目标 | `download_jobs.go` handleDownloadVideo 83.2%、部分清理/风控回滚/槽位路径 100%；`sync_jobs.go` 新增 412 中断+恢复用例；`comment_jobs.go` infoStat/头像 100% | 通过 |
+| 覆盖边界说明 | 设置校验层无文件系统路径字段：未知/路径穿越 key 被丢弃；运维命令的 target/id/subId/queue 白名单拦截已覆盖；超长 JSON body（10 MiB+1）与超长配置字段均被拒绝 | 已验证 |
+| 未覆盖/剩余风险 | `handleDownloadAudio` 及部分订阅类型分支（seasons/series/favorite 订阅）仍未有新增用例覆盖；`handleScanVideoLocalFile` 仅覆盖既有集成路径；`DownloadQueueStatusCounts`/`List` 的 SQL 错误分支未注入故障模拟 | 不阻塞本次补测 |
