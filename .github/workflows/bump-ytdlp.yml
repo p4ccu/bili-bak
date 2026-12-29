@@ -1,0 +1,83 @@
+name: Bump yt-dlp
+
+on:
+  schedule:
+    # 每月 1 日 03:17 UTC（避开整点任务高峰）
+    - cron: '17 3 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    name: Check PyPI and open update PR
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Compare Dockerfile yt-dlp with PyPI latest
+        id: check
+        shell: bash
+        run: |
+          set -euo pipefail
+          count="$(grep -c '^ARG YTDLP_VERSION=' Dockerfile || true)"
+          if [ "${count}" -ne 1 ]; then
+            echo "expected exactly one 'ARG YTDLP_VERSION=' line in Dockerfile, found ${count}" >&2
+            exit 1
+          fi
+          current="$(sed -n 's/^ARG YTDLP_VERSION=//p' Dockerfile | head -n1 | tr -d '\r')"
+          latest="$(python3 - <<'PY'
+          import json
+          import urllib.request
+
+          req = urllib.request.Request(
+              "https://pypi.org/pypi/yt-dlp/json",
+              headers={"User-Agent": "bili-bak-bump-ytdlp-workflow"},
+          )
+          with urllib.request.urlopen(req, timeout=30) as resp:
+              data = json.load(resp)
+          print(data["info"]["version"])
+          PY
+          )"
+          if [[ ! "${latest}" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
+            echo "invalid PyPI latest version: ${latest}" >&2
+            exit 1
+          fi
+
+          newest="$(printf '%s\n%s\n' "${current}" "${latest}" | sort -V | tail -n1)"
+          changed=false
+          if [[ "${latest}" != "${current}" && "${newest}" == "${latest}" ]]; then
+            changed=true
+            sed -i -E "s/^ARG YTDLP_VERSION=.*/ARG YTDLP_VERSION=${latest}/" Dockerfile
+          fi
+
+          echo "current=${current}" >> "${GITHUB_OUTPUT}"
+          echo "latest=${latest}" >> "${GITHUB_OUTPUT}"
+          echo "changed=${changed}" >> "${GITHUB_OUTPUT}"
+          echo "yt-dlp current=${current}, latest=${latest}, changed=${changed}"
+
+      - name: Create pull request
+        if: steps.check.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@v8
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          add-paths: Dockerfile
+          branch: chore/bump-ytdlp-${{ steps.check.outputs.latest }}
+          base: main
+          delete-branch: true
+          commit-message: 'build(docker): 升级 yt-dlp 至 ${{ steps.check.outputs.latest }}'
+          title: 'build(docker): 升级 yt-dlp 至 ${{ steps.check.outputs.latest }}'
+          body: |
+            Automated `yt-dlp` update from PyPI.
+
+            - Previous: `${{ steps.check.outputs.current }}`
+            - Latest: `${{ steps.check.outputs.latest }}`
+
+            This PR only updates `ARG YTDLP_VERSION` in `Dockerfile`; CI will verify the build and tests before merge.
