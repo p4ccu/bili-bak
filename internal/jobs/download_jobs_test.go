@@ -450,3 +450,40 @@ func TestProcessDownloadQueueConcurrencySlotsMissingPartAndRollback(t *testing.T
 		t.Fatalf("回滚后不应残留 download_video job: count=%d err=%v", rolledJobs, err)
 	}
 }
+
+// 回归：视频不可访问（UP 主设为仅自己可见等，B 站 62012 → yt-dlp 抛 KeyError('bvid')）
+// 属于永久性失败：直接把 download_queue 标记 failed（不进入重试），给出可读中文原因，
+// 并保留 yt-dlp 原始错误行便于排查。
+func TestDownloadVideoInaccessibleErrorFailsImmediately(t *testing.T) {
+	const output = "ERROR: 17MU2zPEcg: An extractor error has occurred. (caused by KeyError('bvid')); " +
+		"please report this issue on https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the " +
+		"appropriate issue template. Confirm you are on the latest version using yt-dlp -U\n"
+	runner := &dlTestRunner{fn: func(_ context.Context, _ media.CommandSpec) (media.ProcessResult, error) {
+		return media.ProcessResult{ExitCode: 1, Output: output}, nil
+	}}
+	f := newDLJobFixture(t, "【直播回放】仅自己可见", runner)
+	ctx := context.Background()
+	dqID := f.enqueueVideo(t, f.partID)
+	if err := f.d.handleDownloadVideo(ctx, f.videoJob(f.partID, dqID)); err != nil {
+		t.Fatalf("handleDownloadVideo: %v", err)
+	}
+	task, err := f.qc.Get(ctx, dqID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != queue.DownloadQueueFailed {
+		t.Fatalf("status=%q, want failed（不可访问错误不应进入重试）", task.Status)
+	}
+	if task.RetryCount != 0 {
+		t.Errorf("RetryCount=%d, want 0", task.RetryCount)
+	}
+	if !strings.Contains(task.ErrorMsg, "视频不可访问") || !strings.Contains(task.ErrorMsg, "KeyError('bvid')") {
+		t.Errorf("ErrorMsg=%q, want 含可读原因并保留 yt-dlp 原始错误行", task.ErrorMsg)
+	}
+	if task.CompletedAt.IsZero() {
+		t.Error("failed 应写入 completed_at")
+	}
+	if runner.count() != 1 {
+		t.Errorf("runner calls=%d, want 1", runner.count())
+	}
+}

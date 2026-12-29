@@ -245,6 +245,15 @@ func (d *Deps) handleDownloadVideo(ctx context.Context, job *queue.Job) error {
 		if d.requeueLongDownloadOnContextEnd(ctx, dqID, dlErr, appendLogAttrs(attrs, "video_part_id", part.ID)...) {
 			return nil
 		}
+		if errors.As(dlErr, &de) && media.IsVideoInaccessibleError(de.Output) {
+			// 视频不可访问（UP 主设为仅自己可见/已删除/仅特定用户可见等，B 站返回 62012，
+			// yt-dlp 表现为 KeyError('bvid')）：重试无意义，直接标记失败并给出可读原因。
+			cleanupBrokenPartials(abs)
+			d.logWarn("jobs: 视频不可访问，标记下载失败（不重试）",
+				appendLogAttrs(attrs, "video_part_id", part.ID, "ytdlp_error", summarizeDownloadError(dlErr))...)
+			d.markDownloadQueueFailed(ctx, dqID, media.DescribeVideoInaccessibleError(de.Output))
+			return nil
+		}
 		summary := summarizeDownloadError(dlErr)
 		if shouldCleanupBrokenPartials(summary) {
 			cleanupBrokenPartials(abs)
@@ -380,6 +389,13 @@ func (d *Deps) handleDownloadAudio(ctx context.Context, job *queue.Job) error {
 			return d.deferDownloadOnRisk(ctx, dqID, dlErr, reason, "download_audio", audioAttrs...)
 		}
 		if d.requeueLongDownloadOnContextEnd(ctx, dqID, dlErr, audioAttrs...) {
+			return nil
+		}
+		if errors.As(dlErr, &de) && media.IsVideoInaccessibleError(de.Output) {
+			cleanupBrokenPartials(abs)
+			d.logWarn("jobs: 视频不可访问，音频下载标记失败（不重试）",
+				appendLogAttrs(audioAttrs, "ytdlp_error", summarizeDownloadError(dlErr))...)
+			d.markDownloadQueueFailed(ctx, dqID, media.DescribeVideoInaccessibleError(de.Output))
 			return nil
 		}
 		summary := summarizeDownloadError(dlErr)
