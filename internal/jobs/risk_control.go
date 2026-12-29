@@ -244,7 +244,12 @@ func (d *Deps) prepareBilibiliResume(ctx context.Context) {
 		}
 		ids = append(ids, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		d.logWarn("jobs: 风控恢复前遍历积压任务失败", "error", err)
+		return
+	}
+	_ = rows.Close()
 	if len(ids) == 0 {
 		d.logInfo("jobs: 风控恢复前检查积压任务", "deduplicated", deduped, "pending", 0)
 		return

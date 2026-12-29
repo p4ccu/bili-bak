@@ -59,7 +59,21 @@ type SystemToolsHandler struct {
 
 	cookiePushMu     sync.Mutex
 	cookiePushNonces map[string]time.Time
+
+	// /api/system/logs 轮询的格式化结果短缓存：按 Logger 环形缓冲内容版本号判定是否可复用。
+	logCacheMu    sync.Mutex
+	logCacheValid bool
+	logCacheVer   uint64
+	logCacheMax   int
+	logCacheLine  string
 }
+
+const (
+	// sseWriteTimeout 是单次 SSE 写出的上限：避免卡死/半开客户端长期阻塞 handler goroutine。
+	sseWriteTimeout = 10 * time.Second
+	// sseHeartbeatInterval 是 SSE 心跳（注释帧）间隔，避免反向代理因空闲断流。
+	sseHeartbeatInterval = 20 * time.Second
+)
 
 var (
 	systemToolsMu     sync.RWMutex
@@ -493,7 +507,7 @@ func (h *SystemToolsHandler) logs(w http.ResponseWriter, r *http.Request) {
 	// Go 单二进制日志的唯一真实来源是进程内环形缓冲（+ stdout）；legacy 的
 	// storage/logs/laravel.log 仅作为启动初期/迁移期的历史回退，避免空文件挡住新日志。
 	if h.sys.Logger() != nil {
-		if lines := formatLogSnapshot(h.sys.Logger(), 1000); lines != "" {
+		if lines := h.cachedLogSnapshot(h.sys.Logger(), 1000); lines != "" {
 			_ = WriteJSON(w, http.StatusOK, map[string]string{"data": lines})
 			return
 		}
@@ -517,42 +531,89 @@ func formatLogSnapshot(log *logger.Logger, maxLines int) string {
 	return strings.Join(lines, "\n")
 }
 
+// cachedLogSnapshot 按环形缓冲内容版本号缓存格式化结果：
+// 前端 LogView 每 5s 轮询一次，无新日志时避免重复复制 2000 条并重新格式化 1000 行。
+func (h *SystemToolsHandler) cachedLogSnapshot(log *logger.Logger, maxLines int) string {
+	version := log.Version()
+	h.logCacheMu.Lock()
+	defer h.logCacheMu.Unlock()
+	if h.logCacheValid && h.logCacheVer == version && h.logCacheMax == maxLines {
+		return h.logCacheLine
+	}
+	lines := formatLogSnapshot(log, maxLines)
+	h.logCacheValid = true
+	h.logCacheVer = version
+	h.logCacheMax = maxLines
+	h.logCacheLine = lines
+	return lines
+}
+
 func (h *SystemToolsHandler) serveLogSSE(w http.ResponseWriter, r *http.Request, kind, path string) {
 	flusher, _ := w.(http.Flusher)
+	rc := http.NewResponseController(w)
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
+	// 关闭反向代理（nginx 等）响应缓冲，保证日志实时推送。
+	w.Header().Set("X-Accel-Buffering", "no")
 	w.WriteHeader(http.StatusOK)
-	send := func(line string) {
-		_, _ = io.WriteString(w, "data: "+line+"\n\n")
+
+	// write 每次写出前设置写 deadline、写完后清除；写失败（断开/超时）返回 false 立即退出，
+	// 避免卡死客户端让 handler goroutine 永久阻塞（server 未设全局 WriteTimeout）。
+	// SetWriteDeadline 的错误一律忽略：底层不支持写 deadline 时返回 http.ErrNotSupported
+	// （如测试桩 httptest.ResponseRecorder，或中间件包装链缺少 Unwrap），绝不视为连接断开；
+	// 真正断连由随后的 io.WriteString 返回错误判定。
+	write := func(payload string) bool {
+		_ = rc.SetWriteDeadline(time.Now().Add(sseWriteTimeout))
+		if _, err := io.WriteString(w, payload); err != nil {
+			return false
+		}
 		if flusher != nil {
 			flusher.Flush()
 		}
+		_ = rc.SetWriteDeadline(time.Time{})
+		return true
 	}
+	send := func(line string) bool { return write("data: " + line + "\n\n") }
+
 	log := h.sys.Logger()
-	if log != nil {
-		for _, e := range log.Snapshot() {
-			send(service.FormatLogEntry(e))
-		}
-	} else if data, exists := service.ReadLogTailFile(path, 1000); exists && data != "" {
-		for _, line := range strings.Split(data, "\n") {
-			send(line)
-		}
-	}
 	if log == nil {
+		if data, exists := service.ReadLogTailFile(path, 1000); exists && data != "" {
+			for _, line := range strings.Split(data, "\n") {
+				if !send(line) {
+					return
+				}
+			}
+		}
 		return
 	}
+
+	// 先订阅再回放快照：订阅与快照之间的日志不会丢失（该极短窗口内可能重复一条）。
 	ch, unsub := log.Subscribe(r.Context())
 	defer unsub()
+	for _, e := range log.Snapshot() {
+		if !send(service.FormatLogEntry(e)) {
+			return
+		}
+	}
+
+	heartbeat := time.NewTicker(sseHeartbeatInterval)
+	defer heartbeat.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
+		case <-heartbeat.C:
+			if !write(": ping\n\n") {
+				return
+			}
 		case e, ok := <-ch:
 			if !ok {
 				return
 			}
-			send(service.FormatLogEntry(e))
+			if !send(service.FormatLogEntry(e)) {
+				return
+			}
 		}
 	}
 }

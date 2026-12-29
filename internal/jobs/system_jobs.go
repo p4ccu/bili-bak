@@ -124,7 +124,11 @@ func (d *Deps) handleDanmakuMigrateToFiles(ctx context.Context, job *queue.Job) 
 			}
 			cids = append(cids, cid)
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		_ = rows.Close()
 	}
 	if dryRun {
 		d.logInfo("jobs: 弹幕迁移 dry-run", "cids", len(cids))
@@ -163,14 +167,20 @@ func (d *Deps) handleCommentsBackfillUsers(ctx context.Context, job *queue.Job) 
 	if batch < 50 {
 		batch = 500
 	}
-	db, err := d.commentWriteConn()
+	// 读走只读连接池、写走写连接池：避免在唯一写连接上做 9.4M 行的全表读，
+	// 长时间占住写连接（阻塞评论写入并阻断 WAL checkpoint）。
+	readDB, err := d.DB.CommentReadDB()
+	if err != nil {
+		return err
+	}
+	writeDB, err := d.commentWriteConn()
 	if err != nil {
 		return err
 	}
 	now := time.Now().In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
 	cursor := int64(0)
 	for {
-		rows, err := db.QueryContext(ctx,
+		rows, err := readDB.QueryContext(ctx,
 			`SELECT c.mid, MAX(c.uname), MAX(c.avatar) FROM comments c
 			 WHERE c.mid > ? AND NOT EXISTS (SELECT 1 FROM comment_users cu WHERE cu.mid = c.mid)
 			 GROUP BY c.mid ORDER BY c.mid LIMIT ?`, cursor, batch)
@@ -185,17 +195,21 @@ func (d *Deps) handleCommentsBackfillUsers(ctx context.Context, job *queue.Job) 
 		for rows.Next() {
 			var r row
 			if err := rows.Scan(&r.mid, &r.uname, &r.avatar); err != nil {
-				rows.Close()
+				_ = rows.Close()
 				return err
 			}
 			batchRows = append(batchRows, r)
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		_ = rows.Close()
 		if len(batchRows) == 0 {
 			break
 		}
 		for _, r := range batchRows {
-			if _, err := db.ExecContext(ctx,
+			if _, err := writeDB.ExecContext(ctx,
 				`INSERT OR IGNORE INTO comment_users (mid, uname, avatar, updated_at) VALUES (?, ?, ?, ?)`,
 				r.mid, r.uname.String, r.avatar.String, now); err != nil {
 				return err
@@ -212,12 +226,17 @@ func (d *Deps) handleCommentsReclaimSpace(ctx context.Context, job *queue.Job) e
 	}
 	params, _ := decodePayloadMap(job)
 	vacuum := payloadBool(params, "vacuum")
+	// 读走只读连接池、写走写连接池（同 handleCommentsBackfillUsers）。
+	readDB, err := d.DB.CommentReadDB()
+	if err != nil {
+		return err
+	}
 	db, err := d.commentWriteConn()
 	if err != nil {
 		return err
 	}
 	var maxID int64
-	if err := db.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM comments`).Scan(&maxID); err != nil {
+	if err := readDB.QueryRowContext(ctx, `SELECT COALESCE(MAX(id), 0) FROM comments`).Scan(&maxID); err != nil {
 		return err
 	}
 	chunk := payloadInt64(params, "chunk")
@@ -231,7 +250,7 @@ func (d *Deps) handleCommentsReclaimSpace(ctx context.Context, job *queue.Job) e
 			 AND EXISTS (SELECT 1 FROM comment_users cu WHERE cu.mid = comments.mid)`, start, end); err != nil {
 			return err
 		}
-		rows, err := db.QueryContext(ctx, `SELECT id, emotes FROM comments WHERE id BETWEEN ? AND ? AND emotes LIKE '{%'`, start, end)
+		rows, err := readDB.QueryContext(ctx, `SELECT id, emotes FROM comments WHERE id BETWEEN ? AND ? AND emotes LIKE '{%'`, start, end)
 		if err != nil {
 			return err
 		}
@@ -282,7 +301,7 @@ func (d *Deps) handleCommentsReclaimSpace(ctx context.Context, job *queue.Job) e
 			}
 			for _, k := range keys {
 				var cnt int
-				if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM emotes WHERE text = ?`, k).Scan(&cnt); err != nil || cnt == 0 {
+				if err := readDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM emotes WHERE text = ?`, k).Scan(&cnt); err != nil || cnt == 0 {
 					allWebP = false
 					break
 				}
@@ -320,8 +339,15 @@ func (d *Deps) analyzeDatabase(ctx context.Context) error {
 }
 
 func (d *Deps) vacuumDatabase(ctx context.Context) error {
-	if _, err := d.DB.MainWrite().ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-		return err
+	// PRAGMA wal_checkpoint(TRUNCATE) 在存在活跃读事务时不会报错，而是返回 busy=1；
+	// 若 busy 立即 VACUUM 会以 SQLITE_BUSY 失败/长时间等待，这里显式阻断并上报。
+	var busy, logFrames, checkpointed int64
+	if err := d.DB.MainWrite().QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).
+		Scan(&busy, &logFrames, &checkpointed); err != nil {
+		return fmt.Errorf("jobs: WAL checkpoint 失败: %w", err)
+	}
+	if busy != 0 {
+		return fmt.Errorf("jobs: WAL checkpoint 未完成（busy=%d, log=%d, checkpointed=%d），跳过 VACUUM", busy, logFrames, checkpointed)
 	}
 	if _, err := d.DB.MainWrite().ExecContext(ctx, `VACUUM`); err != nil {
 		return err
@@ -355,7 +381,11 @@ func (d *Deps) handleCleanupOrphanData(ctx context.Context, job *queue.Job) erro
 		}
 		videoIDs[id] = struct{}{}
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
 	commentDB, err := d.commentWriteConn()
 	if err != nil {
 		return err
@@ -375,7 +405,11 @@ func (d *Deps) handleCleanupOrphanData(ctx context.Context, job *queue.Job) erro
 			orphanVideoIDs = append(orphanVideoIDs, vid)
 		}
 	}
-	crows.Close()
+	if err := crows.Err(); err != nil {
+		_ = crows.Close()
+		return err
+	}
+	_ = crows.Close()
 	d.logInfo("jobs: 孤儿数据扫描", "comment_orphan_videos", len(orphanVideoIDs))
 	if !force {
 		return nil
@@ -414,7 +448,11 @@ func (d *Deps) fixFreezeStatus(ctx context.Context) error {
 		}
 		targets = append(targets, t)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
 	now := time.Now().In(storage.DefaultLocation()).Format("2006-01-02 15:04:05")
 	changed := false
 	for _, t := range targets {
@@ -473,7 +511,11 @@ func (d *Deps) updateNoPartsValidVideo(ctx context.Context, id int64, force bool
 		}
 		items = append(items, v)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
 	engine, err := d.loadFilterEngine(ctx)
 	if err != nil {
 		return err
@@ -539,7 +581,11 @@ func (d *Deps) updateNoPartsValidVideo(ctx context.Context, id int64, force bool
 		}
 		backfillIDs = append(backfillIDs, vid)
 	}
-	brows.Close()
+	if err := brows.Err(); err != nil {
+		_ = brows.Close()
+		return err
+	}
+	_ = brows.Close()
 	for _, vid := range backfillIDs {
 		if !force && d.Cache != nil {
 			key := queue.CachePrefixUpdateNoPartsValid + strconv.FormatInt(vid, 10)
@@ -564,47 +610,51 @@ func (d *Deps) handleSystemStats(ctx context.Context, _ *queue.Job) error {
 }
 
 func (d *Deps) calculateSystemStats(ctx context.Context) error {
-	count := func(q string) int64 {
-		var n int64
-		_ = d.DB.MainRead().QueryRowContext(ctx, q).Scan(&n)
-		return n
+	repo := storage.NewSystemRepo(d.DB)
+	counts, err := repo.Counts(ctx)
+	if err != nil {
+		return err
 	}
-	favs := count(`SELECT COUNT(*) FROM favorite_lists`)
-	videos := count(`SELECT COUNT(*) FROM videos WHERE deleted_at IS NULL`)
-	parts := count(`SELECT COUNT(*) FROM video_parts`)
-	danmakuCount := count(`SELECT COUNT(*) FROM danmaku`)
-	var fileCount int64
-	_ = d.DB.MainRead().QueryRowContext(ctx, `SELECT COALESCE(SUM(count), 0) FROM danmaku_files`).Scan(&fileCount)
-	danmakuCount += fileCount
-	var commentsCount, emotesCount int64
-	if commentDB, err := d.DB.CommentReadDB(); err == nil {
-		_ = commentDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM comments`).Scan(&commentsCount)
-		_ = commentDB.QueryRowContext(ctx, `SELECT COUNT(*) FROM emotes`).Scan(&emotesCount)
-	}
-	var dbSize int64
-	if mainPath, commentsPath, _ := d.DB.Paths(); mainPath != "" {
-		if fi, err := os.Stat(mainPath); err == nil {
-			dbSize += fi.Size()
-		}
-		if fi, err := os.Stat(commentsPath); err == nil {
-			dbSize += fi.Size()
-		}
-	}
+	dbSize, _ := repo.LiveDatabaseSize(ctx)
 	videosSize := dirSize(filepath.Join(d.publicRoot, media.VideosDirName))
 	imagesSize := dirSize(filepath.Join(d.publicRoot, media.ImagesDirName))
-	if d.Cache != nil {
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatFavoriteLists, favs, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatVideos, videos, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatVideoParts, parts, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatDanmaku, danmakuCount, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatComments, commentsCount, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatEmotes, emotesCount, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatDBSize, dbSize, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatVideosSize, videosSize, 0)
-		_ = d.Cache.SetInt64(ctx, queue.CacheKeyStatImagesSize, imagesSize, 0)
+	// 计数 + DB 大小单事务批量写入（300s TTL）：在线内存缓存可据此判断「刚刷新」而免于重算。
+	countValues := map[string]int64{
+		queue.CacheKeyStatFavoriteLists: counts.FavoriteLists,
+		queue.CacheKeyStatVideos:        counts.Videos,
+		queue.CacheKeyStatVideoParts:    counts.VideoParts,
+		queue.CacheKeyStatDanmaku:       counts.Danmaku,
+		queue.CacheKeyStatComments:      counts.Comments,
+		queue.CacheKeyStatEmotes:        counts.Emotes,
+		queue.CacheKeyStatDBSize:        dbSize,
 	}
+	if err := repo.WriteCacheInt64BatchWithTTL(ctx, countValues, 300*time.Second); err != nil {
+		return err
+	}
+	if err := repo.WriteCacheInt64WithTTL(ctx, queue.CacheKeyStatVideosSize, videosSize, time.Hour); err != nil {
+		return err
+	}
+	if err := repo.WriteCacheInt64WithTTL(ctx, queue.CacheKeyStatImagesSize, imagesSize, time.Hour); err != nil {
+		return err
+	}
+	// go_jobs 保留期清理：删除超过保留期的已结束任务（done/cancelled），
+	// 避免长跑时 go_jobs 无限增长拖慢 /api/download-queue/tasks 轮询。
+	nowFn := d.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	if purged, purgeErr := repo.PurgeFinishedGoJobs(ctx, nowFn().Add(-goJobsRetention), 1000); purgeErr != nil {
+		d.logWarn("jobs: 清理过期 go_jobs 失败", "error", purgeErr)
+	} else if purged > 0 {
+		d.logInfo("jobs: 清理过期 go_jobs 完成", "purged", purged)
+	}
+	// 通知进程内统计内存缓存采用刚写入的新值（全量重算发布，免于读取方重复 COUNT(*)）。
+	queue.MarkSystemStatsPublished()
 	return nil
 }
+
+// goJobsRetention 是 go_jobs 已结束任务（done/cancelled）的保留期。
+const goJobsRetention = 7 * 24 * time.Hour
 
 func dirSize(root string) int64 {
 	var total int64

@@ -69,7 +69,11 @@ func (d *Deps) handleUpdateFavVideos(ctx context.Context, job *queue.Job) error 
 			}
 			ids = append(ids, id)
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		_ = rows.Close()
 		for _, id := range ids {
 			if err := d.syncFavoriteVideos(ctx, id, page); err != nil {
 				return err
@@ -135,7 +139,10 @@ func (d *Deps) detachFavoriteRemoved(ctx context.Context, favID int64, remoteIDs
 			localIDs = append(localIDs, id)
 		}
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		d.logWarn("jobs: 读取收藏夹视频失败", "error", err)
+	}
+	_ = rows.Close()
 	for _, id := range localIDs {
 		if _, ok := remoteIDs[id]; ok {
 			continue
@@ -392,7 +399,11 @@ func (d *Deps) handleFixInvalidFavVideos(ctx context.Context, job *queue.Job) er
 		}
 		ids = append(ids, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
 	for _, id := range ids {
 		if err := process(id); err != nil {
 			return err

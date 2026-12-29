@@ -110,6 +110,7 @@ type pragmaValues struct {
 	busyTimeout int
 	synchronous int
 	cacheSize   int
+	queryOnly   int
 }
 
 type queryer interface {
@@ -129,6 +130,7 @@ func readPragmas(t *testing.T, q queryer) pragmaValues {
 		{"PRAGMA busy_timeout", &p.busyTimeout},
 		{"PRAGMA synchronous", &p.synchronous},
 		{"PRAGMA cache_size", &p.cacheSize},
+		{"PRAGMA query_only", &p.queryOnly},
 	}
 	for _, c := range checks {
 		if err := q.QueryRowContext(ctx, c.sql).Scan(c.dest); err != nil {
@@ -138,6 +140,7 @@ func readPragmas(t *testing.T, q queryer) pragmaValues {
 	return p
 }
 
+// assertPragmas 校验写连接池：WAL + NORMAL + busy_timeout + foreign_keys + cache_size，且非只读。
 func assertPragmas(t *testing.T, label string, q queryer, wantFK, wantCache int) {
 	t.Helper()
 	p := readPragmas(t, q)
@@ -155,5 +158,30 @@ func assertPragmas(t *testing.T, label string, q queryer, wantFK, wantCache int)
 	}
 	if p.cacheSize != wantCache {
 		t.Errorf("%s: PRAGMA cache_size = %d, want %d", label, p.cacheSize, wantCache)
+	}
+	if p.queryOnly != 0 {
+		t.Errorf("%s: PRAGMA query_only = %d, want 0", label, p.queryOnly)
+	}
+}
+
+// assertReadPragmas 校验只读连接池：query_only=1、busy_timeout/foreign_keys/cache_size 生效，
+// journal_mode 仍为库级 WAL（由写连接设置，读连接不重复下发写语义 PRAGMA）。
+func assertReadPragmas(t *testing.T, label string, q queryer, wantFK, wantCache int) {
+	t.Helper()
+	p := readPragmas(t, q)
+	if p.foreignKeys != wantFK {
+		t.Errorf("%s: PRAGMA foreign_keys = %d, want %d", label, p.foreignKeys, wantFK)
+	}
+	if strings.ToLower(p.journalMode) != "wal" {
+		t.Errorf("%s: PRAGMA journal_mode = %q, want wal（库级属性）", label, p.journalMode)
+	}
+	if p.busyTimeout != 5000 {
+		t.Errorf("%s: PRAGMA busy_timeout = %d, want 5000", label, p.busyTimeout)
+	}
+	if p.cacheSize != wantCache {
+		t.Errorf("%s: PRAGMA cache_size = %d, want %d", label, p.cacheSize, wantCache)
+	}
+	if p.queryOnly != 1 {
+		t.Errorf("%s: PRAGMA query_only = %d, want 1（只读连接池兜底）", label, p.queryOnly)
 	}
 }

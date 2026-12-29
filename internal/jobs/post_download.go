@@ -68,7 +68,10 @@ func (d *Deps) schedulePostDownloadFollowUps(ctx context.Context, videoID, partI
 					partIDs = append(partIDs, id)
 				}
 			}
-			rows.Close()
+			if err := rows.Err(); err != nil {
+				d.logWarn("jobs: 读取视频分P失败", "error", err)
+			}
+			_ = rows.Close()
 		}
 	}
 	for _, pid := range partIDs {

@@ -445,7 +445,16 @@ func (s *SystemService) RunMaintenanceCommand(ctx context.Context, params map[st
 		}
 		return enqueue(queue.QueueDefault, queue.JobHorizonClear, map[string]any{"queue": queueName}, 1)
 	case "calc-stats":
-		return runSync("app:calculate-system-stats")
+		if err := runSync("app:calculate-system-stats"); err != nil {
+			return err
+		}
+		// CLI 已把最新统计写入 go_cache：同步回填内存缓存，下一次 /api/system/info 立即读到新值。
+		if s.repo != nil {
+			if counts, dbSize, ok := s.loadFreshSystemStatsFromGoCache(ctx); ok {
+				s.markSystemStatsRefreshed(counts, dbSize)
+			}
+		}
+		return nil
 	case "danmaku-migrate":
 		limit := maintenanceIntParam(params, "limit", 200)
 		if limit < 0 {

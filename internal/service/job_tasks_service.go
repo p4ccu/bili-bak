@@ -243,18 +243,28 @@ func (s *DownloadQueueService) ListJobTasks(ctx context.Context, category string
 		}
 	}
 
+	// 状态统计与 total 由同一条 GROUP BY 查询推导（原实现额外执行一次 COUNT(*) 全表/索引扫描）。
 	stat := JobTaskStat{}
 	statRows, err := s.db.MainRead().QueryContext(ctx,
 		`SELECT status, COUNT(*) FROM go_jobs WHERE `+baseWhere+` GROUP BY status`, typeArgs...)
 	if err != nil {
 		return nil, err
 	}
+	statusFilter := make(map[string]struct{}, len(statuses))
+	for _, st := range statuses {
+		statusFilter[st] = struct{}{}
+	}
+	var allTotal, filteredTotal int64
 	for statRows.Next() {
 		var status string
 		var count int64
 		if err := statRows.Scan(&status, &count); err != nil {
-			statRows.Close()
+			_ = statRows.Close()
 			return nil, err
+		}
+		allTotal += count
+		if _, ok := statusFilter[status]; ok {
+			filteredTotal += count
 		}
 		switch status {
 		case queue.JobStatusPending:
@@ -269,12 +279,15 @@ func (s *DownloadQueueService) ListJobTasks(ctx context.Context, category string
 			stat.Cancelled = count
 		}
 	}
-	statRows.Close()
-
-	var total int64
-	if err := s.db.MainRead().QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM go_jobs WHERE `+where, args...).Scan(&total); err != nil {
+	if err := statRows.Err(); err != nil {
+		_ = statRows.Close()
 		return nil, err
+	}
+	_ = statRows.Close()
+
+	total := allTotal
+	if len(statusFilter) > 0 {
+		total = filteredTotal
 	}
 
 	offset := (page - 1) * perPage
@@ -390,7 +403,11 @@ func (s *DownloadQueueService) hydrateJobTaskItems(ctx context.Context, category
 			parts[id] = jobTaskPartInfo{videoID: vid, title: title}
 			addVideo(vid)
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
 	}
 
 	type jobTaskVideoInfo struct {
@@ -417,7 +434,11 @@ func (s *DownloadQueueService) hydrateJobTaskItems(ctx context.Context, category
 			}
 			videos[id] = jobTaskVideoInfo{title: title, bvid: bvid}
 		}
-		rows.Close()
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
 	}
 
 	covers := map[int64]storage.CoverRecord{}

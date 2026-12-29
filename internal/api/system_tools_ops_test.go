@@ -1,8 +1,10 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -553,6 +555,134 @@ func TestSystemInfoColdCacheNonBlockingAndSingleBackgroundScan(t *testing.T) {
 	}
 }
 
+// deadlineCaptureWriter 是支持 SetWriteDeadline 的测试响应写入器：用于验证
+// http.NewResponseController 能穿过 Router 中间件包装（chi WrapResponseWriter 的 Unwrap）
+// 抵达底层，而不是退化为 http.ErrNotSupported。
+type deadlineCaptureWriter struct {
+	mu        sync.Mutex
+	header    http.Header
+	body      bytes.Buffer
+	code      int
+	deadlines []time.Time
+}
+
+func newDeadlineCaptureWriter() *deadlineCaptureWriter {
+	return &deadlineCaptureWriter{header: make(http.Header)}
+}
+
+func (w *deadlineCaptureWriter) Header() http.Header { return w.header }
+
+func (w *deadlineCaptureWriter) WriteHeader(code int) {
+	w.mu.Lock()
+	w.code = code
+	w.mu.Unlock()
+}
+
+func (w *deadlineCaptureWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.body.Write(p)
+}
+
+func (w *deadlineCaptureWriter) Flush() {}
+
+func (w *deadlineCaptureWriter) SetWriteDeadline(t time.Time) error {
+	w.mu.Lock()
+	w.deadlines = append(w.deadlines, t)
+	w.mu.Unlock()
+	return nil
+}
+
+func (w *deadlineCaptureWriter) snapshot() (code int, body string, deadlines []time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.code, w.body.String(), append([]time.Time(nil), w.deadlines...)
+}
+
+// 复核（SSE 中间件穿透）：经过完整 Router 链（Recoverer → RealIP → requestLogMiddleware 的
+// chi WrapResponseWriter）后，SSE 的 SetWriteDeadline 必须能通过 Unwrap 抵达底层 writer。
+func TestLogSSEThroughRouterChainAppliesWriteDeadline(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	env.logger.Info("sse-deadline-message")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // 预取消：handler 回放快照后立即返回，测试不会阻塞在订阅循环
+	req := httptest.NewRequest(http.MethodGet, "/api/system/logs?stream=1", nil).WithContext(ctx)
+	w := newDeadlineCaptureWriter()
+	env.router.ServeHTTP(w, req)
+
+	code, body, deadlines := w.snapshot()
+	if code != http.StatusOK {
+		t.Fatalf("SSE status = %d, want 200", code)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.Contains(ct, "text/event-stream") {
+		t.Errorf("SSE Content-Type = %q, want text/event-stream", ct)
+	}
+	if !strings.Contains(body, "sse-deadline-message") {
+		t.Fatalf("SSE body 未包含环形缓冲日志: %q", body)
+	}
+	if len(deadlines) < 2 {
+		t.Fatalf("SetWriteDeadline 调用次数 = %d, want >= 2（每次写出前后各一次，说明已穿过中间件 Unwrap）", len(deadlines))
+	}
+	var sawDeadline, sawClear bool
+	now := time.Now()
+	for _, d := range deadlines {
+		if d.IsZero() {
+			sawClear = true
+			continue
+		}
+		if d.After(now) && !d.After(now.Add(sseWriteTimeout+time.Minute)) {
+			sawDeadline = true
+		}
+	}
+	if !sawDeadline {
+		t.Errorf("未观察到写入 deadline（应约为 now+%v）: %v", sseWriteTimeout, deadlines)
+	}
+	if !sawClear {
+		t.Errorf("未观察到写完清除 deadline（零值 time.Time）: %v", deadlines)
+	}
+}
+
+// deadlineNotSupportedWriter 模拟不支持写 deadline 的底层（如 httptest.ResponseRecorder 包装）：
+// SetWriteDeadline 返回包装后的 http.ErrNotSupported。
+type deadlineNotSupportedWriter struct {
+	*httptest.ResponseRecorder
+	calls atomic.Int32
+}
+
+func (w *deadlineNotSupportedWriter) SetWriteDeadline(time.Time) error {
+	w.calls.Add(1)
+	return fmt.Errorf("%w", http.ErrNotSupported)
+}
+
+// 复核（ErrNotSupported 安全忽略）：底层返回 http.ErrNotSupported 时 SSE 必须继续输出完整快照，
+// 不能把它误判为连接断开而提前退出。
+func TestLogSSEDeadlineNotSupportedIsIgnoredNotDisconnect(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	env.logger.Info("sse-not-supported-1")
+	env.logger.Info("sse-not-supported-2")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/system/logs?stream=1", nil).WithContext(ctx)
+	rec := &deadlineNotSupportedWriter{ResponseRecorder: httptest.NewRecorder()}
+	env.router.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("SSE status = %d, want 200", rec.Code)
+	}
+	if rec.calls.Load() == 0 {
+		t.Fatal("SetWriteDeadline 未被调用（预期可穿过中间件 Unwrap 抵达底层）")
+	}
+	body := rec.Body.String()
+	if !strings.Contains(body, "sse-not-supported-1") || !strings.Contains(body, "sse-not-supported-2") {
+		t.Fatalf("ErrNotSupported 下 SSE 应输出完整快照: %q", body)
+	}
+	if n := strings.Count(body, "data: "); n < 2 {
+		t.Errorf("SSE data 帧数 = %d, want >= 2（不得因 ErrNotSupported 提前中断）", n)
+	}
+}
+
 // TestClearLogsWithoutLegacyFileClearsRingBuffer 回归：Go 不写 legacy laravel.log，
 // 生产环境点「清空日志」曾返回 404「日志文件不存在」；清空后空文件也不应挡住环形缓冲新日志。
 func TestClearLogsWithoutLegacyFileClearsRingBuffer(t *testing.T) {
@@ -579,5 +709,45 @@ func TestClearLogsWithoutLegacyFileClearsRingBuffer(t *testing.T) {
 	rec = env.request(http.MethodPost, "/api/system/logs/clear", "application/json", `{"type":"supervisor"}`)
 	if rec.Code != http.StatusNotFound {
 		t.Fatalf("supervisor 清空 = %d, want 404", rec.Code)
+	}
+}
+
+// 回归：/api/system/logs 按环形缓冲版本缓存格式化结果——无新日志复用缓存，
+// 有新日志/清空后必须立即反映；SSE 响应补齐反代理缓冲头（X-Accel-Buffering: no）。
+func TestLogsSnapshotCacheVersionedAndSSEHeaders(t *testing.T) {
+	env := newSysTestEnv(t, nil)
+	env.logger.Info("cache-log-1")
+	rec := env.request(http.MethodGet, "/api/system/logs", "", "")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.JSON(t)["data"].(string), "cache-log-1") {
+		t.Fatalf("logs = %d %s", rec.Code, rec.Body)
+	}
+	// 命中缓存路径（版本不变）。
+	rec = env.request(http.MethodGet, "/api/system/logs", "", "")
+	if !strings.Contains(rec.JSON(t)["data"].(string), "cache-log-1") {
+		t.Fatalf("缓存命中返回内容错误: %s", rec.Body)
+	}
+	// 新日志必须立即可见（版本递增使缓存失效）。
+	env.logger.Info("cache-log-2")
+	rec = env.request(http.MethodGet, "/api/system/logs", "", "")
+	if got := rec.JSON(t)["data"].(string); !strings.Contains(got, "cache-log-2") || !strings.Contains(got, "cache-log-1") {
+		t.Errorf("新日志应立即可见: %q", got)
+	}
+	// 清空后旧内容立即消失（Clear 亦递增版本）。
+	rec = env.request(http.MethodPost, "/api/system/logs/clear", "application/json", `{"type":"laravel"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("clear = %d %s", rec.Code, rec.Body)
+	}
+	rec = env.request(http.MethodGet, "/api/system/logs", "", "")
+	if got, _ := rec.JSON(t)["data"].(string); strings.Contains(got, "cache-log-1") {
+		t.Errorf("清空后旧日志不应残留: %q", got)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	sseReq := httptest.NewRequest(http.MethodGet, "/api/system/logs?stream=1", nil).WithContext(ctx)
+	sseRec := httptest.NewRecorder()
+	env.router.ServeHTTP(sseRec, sseReq)
+	if got := sseRec.Header().Get("X-Accel-Buffering"); got != "no" {
+		t.Errorf("SSE X-Accel-Buffering = %q, want no", got)
 	}
 }

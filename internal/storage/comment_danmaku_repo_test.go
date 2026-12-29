@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -340,5 +341,72 @@ func TestFormatJobTimeUsesDefaultLocation(t *testing.T) {
 	want := "2026-12-26 12:00:00" // Asia/Shanghai = UTC+8
 	if got := FormatJobTime(utc); got != want {
 		t.Errorf("FormatJobTime(UTC 04:00) = %q, want %q", got, want)
+	}
+}
+
+// 回归：TopRepliesByRoots 改为逐 root 索引区间 + LIMIT 后，同 like 下的稳定次序
+// 必须与原窗口函数 ROW_NUMBER() OVER (PARTITION BY root ORDER BY "like" DESC) 完全一致。
+func TestTopRepliesByRootsMatchesWindowOrderOnTies(t *testing.T) {
+	ctx := context.Background()
+	env := prepareSample(t, true)
+	m := openTestManager(t, env)
+	repo := NewCommentDanmakuRepo(m)
+	writeDB, err := m.CommentWriteDB()
+	if err != nil {
+		t.Fatalf("CommentWriteDB: %v", err)
+	}
+
+	const root int64 = 990000123
+	likes := []int64{0, 0, 1, 1, 1, 2, 2, 2, 3}
+	for i, like := range likes {
+		if _, err := writeDB.ExecContext(ctx,
+			`INSERT INTO comments (video_id, rpid, oid, mid, uname, avatar, content, "like", root, parent,
+				ctime, created_at, updated_at, pictures, emotes, is_top)
+			 VALUES (1, ?, 1, 1, 'tie-user', 'a.png', ?, ?, ?, 0,
+				'2024-01-01 00:00:00', '2024-01-01 00:00:00', '2024-01-01 00:00:00', NULL, NULL, 0)`,
+			900000000+i, fmt.Sprintf("tie-%d", i), like, root); err != nil {
+			t.Fatalf("插入回复 %d 失败: %v", i, err)
+		}
+	}
+
+	const perRoot = 5
+	preview, err := repo.TopRepliesByRoots(ctx, []int64{root}, perRoot)
+	if err != nil {
+		t.Fatalf("TopRepliesByRoots: %v", err)
+	}
+	got := preview[root]
+	if len(got) != perRoot {
+		t.Fatalf("预览条数 = %d, want %d", len(got), perRoot)
+	}
+
+	readDB, err := m.CommentReadDB()
+	if err != nil {
+		t.Fatalf("CommentReadDB: %v", err)
+	}
+	rows, err := readDB.QueryContext(ctx,
+		`SELECT id FROM (SELECT id, ROW_NUMBER() OVER (PARTITION BY root ORDER BY "like" DESC) AS rn
+		   FROM comments WHERE root IN (?)) WHERE rn <= ? ORDER BY rn`, root, perRoot)
+	if err != nil {
+		t.Fatalf("窗口函数参考查询失败: %v", err)
+	}
+	defer rows.Close()
+	var wantIDs []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			t.Fatalf("扫描窗口参考结果失败: %v", err)
+		}
+		wantIDs = append(wantIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("遍历窗口参考结果失败: %v", err)
+	}
+	if len(wantIDs) != len(got) {
+		t.Fatalf("参考条数 = %d, want %d", len(wantIDs), len(got))
+	}
+	for i := range wantIDs {
+		if got[i].ID != wantIDs[i] {
+			t.Errorf("第 %d 条 id = %d, want %d（同 like 稳定次序应与窗口函数一致）", i, got[i].ID, wantIDs[i])
+		}
 	}
 }

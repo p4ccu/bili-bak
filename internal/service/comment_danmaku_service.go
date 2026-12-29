@@ -47,6 +47,8 @@ type CommentDanmakuService struct {
 	danmakuPath string
 	log         *logger.Logger
 	now         func() time.Time
+	// emotes 是进程级表情解析缓存（带 TTL）：跨请求复用，避免每次评论列表都回查 emotes 表。
+	emotes *emoteResolver
 }
 
 // NewCommentDanmakuService 构造服务。
@@ -59,13 +61,23 @@ func NewCommentDanmakuService(opts CommentDanmakuOptions) *CommentDanmakuService
 	if now == nil {
 		now = time.Now
 	}
+	repo := storage.NewCommentDanmakuRepo(opts.DB)
 	return &CommentDanmakuService{
-		repo:        storage.NewCommentDanmakuRepo(opts.DB),
+		repo:        repo,
 		db:          opts.DB,
 		danmakuPath: danmakuPath,
 		log:         opts.Logger,
 		now:         now,
+		emotes:      newEmoteResolver(repo),
 	}
+}
+
+// emoteResolverFor 返回进程级表情解析缓存（服务以字面量构造时的兜底）。
+func (s *CommentDanmakuService) emoteResolverFor() *emoteResolver {
+	if s.emotes != nil {
+		return s.emotes
+	}
+	return newEmoteResolver(s.repo)
 }
 
 // appendLogArgs 返回 base 追加 extra 后的新切片（供日志附加视频身份字段）。
@@ -205,15 +217,45 @@ func toEmoteDualPaths(filename string) EmotePaths {
 	return EmotePaths{Webp: raw, Raw: raw}
 }
 
+// emoteCacheTTL 是进程级表情解析缓存的存活时间（emotes 表约 2.6 万行，常驻内存开销极小）。
+const emoteCacheTTL = 5 * time.Minute
+
 // emoteResolver 复刻 EmoteResolver（进程缓存 + 批量预热）：命中缓存与未命中（null）均缓存。
+// 缓存带 TTL，跨请求共享（挂在 CommentDanmakuService 上），并发安全。
 type emoteResolver struct {
-	repo  *storage.CommentDanmakuRepo
-	mu    sync.Mutex
-	cache map[string]*EmotePaths
+	repo      *storage.CommentDanmakuRepo
+	mu        sync.Mutex
+	cache     map[string]*EmotePaths
+	ttl       time.Duration
+	now       func() time.Time
+	expiresAt time.Time
 }
 
 func newEmoteResolver(repo *storage.CommentDanmakuRepo) *emoteResolver {
-	return &emoteResolver{repo: repo, cache: make(map[string]*EmotePaths)}
+	return &emoteResolver{
+		repo:  repo,
+		cache: make(map[string]*EmotePaths),
+		ttl:   emoteCacheTTL,
+		now:   time.Now,
+	}
+}
+
+// resetIfExpiredLocked 在缓存过期时清空（调用方已持有 r.mu）。
+func (r *emoteResolver) resetIfExpiredLocked() {
+	if r.cache == nil {
+		r.cache = make(map[string]*EmotePaths)
+	}
+	if r.ttl <= 0 {
+		r.ttl = emoteCacheTTL
+	}
+	if r.now == nil {
+		r.now = time.Now
+	}
+	now := r.now()
+	if r.expiresAt.IsZero() || !now.Before(r.expiresAt) {
+		r.cache = make(map[string]*EmotePaths)
+		r.expiresAt = now.Add(r.ttl)
+	}
 }
 
 // prime 批量预热缺失的 text（先全部置 null，再写入命中行；同 text 多行时后出现覆盖先出现）。
@@ -222,6 +264,7 @@ func (r *emoteResolver) prime(ctx context.Context, texts []string) error {
 	seen := make(map[string]struct{}, len(texts))
 
 	r.mu.Lock()
+	r.resetIfExpiredLocked()
 	for _, t := range texts {
 		if t == "" {
 			continue
@@ -247,8 +290,14 @@ func (r *emoteResolver) prime(ctx context.Context, texts []string) error {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	// 查询期间缓存可能已过期重置：仅在仍处于同一有效期内写入。
+	if r.cache == nil {
+		r.cache = make(map[string]*EmotePaths)
+	}
 	for _, t := range missing {
-		r.cache[t] = nil
+		if _, exists := r.cache[t]; !exists {
+			r.cache[t] = nil
+		}
 	}
 	for _, row := range rows {
 		paths := toEmoteDualPaths(row.Filename)
@@ -526,7 +575,7 @@ func (s *CommentDanmakuService) ListVideoComments(
 	if err != nil {
 		return CommentPage{}, err
 	}
-	resolver := newEmoteResolver(s.repo)
+	resolver := s.emoteResolverFor()
 	if len(emoteKeys) > 0 {
 		if err := resolver.prime(ctx, emoteKeys); err != nil {
 			return CommentPage{}, err
@@ -595,7 +644,7 @@ func (s *CommentDanmakuService) ListCommentReplies(
 	if err != nil {
 		return ReplyPage{}, err
 	}
-	resolver := newEmoteResolver(s.repo)
+	resolver := s.emoteResolverFor()
 	if len(emoteKeys) > 0 {
 		if err := resolver.prime(ctx, emoteKeys); err != nil {
 			return ReplyPage{}, err

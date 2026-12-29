@@ -585,3 +585,112 @@ func TestVideoRepoDeleteCommentsFallsBackToMainDBWithoutMarker(t *testing.T) {
 		t.Errorf("未拆分时主库 comments 未清空: %d", n)
 	}
 }
+
+// 回归：multi_part=no 必须是「存在 page>1 分 P」的反集（而非旧的 page=1 判定）；
+// 空 query 与旧的 `title LIKE '%%'` 等价；sort=danmaku 聚合排序与原相关子查询口径一致。
+func TestVideoRepoMultiPartNoEmptyQueryAndDanmakuSort(t *testing.T) {
+	env := prepareSample(t, true)
+	m := openTestManager(t, env)
+	repo := NewVideoRepo(m)
+	ctx := context.Background()
+
+	total := mustCount(t, m.MainRead(), `SELECT COUNT(*) FROM videos WHERE deleted_at IS NULL`)
+	yesRows, err := repo.ListVideos(ctx, VideoListFilter{MultiPart: "yes"}, 500, 0)
+	if err != nil {
+		t.Fatalf("multi_part=yes: %v", err)
+	}
+	noRows, err := repo.ListVideos(ctx, VideoListFilter{MultiPart: "no"}, 500, 0)
+	if err != nil {
+		t.Fatalf("multi_part=no: %v", err)
+	}
+	if int64(len(yesRows)+len(noRows)) != total {
+		t.Errorf("multi_part yes(%d)+no(%d) 应穷尽全部 %d 条", len(yesRows), len(noRows), total)
+	}
+	wantNo := mustCount(t, m.MainRead(),
+		`SELECT COUNT(*) FROM videos WHERE deleted_at IS NULL
+		   AND NOT EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = videos.id AND vp.page > 1)`)
+	if int64(len(noRows)) != wantNo {
+		t.Errorf("multi_part=no 条数 = %d, want %d（page>1 的反集）", len(noRows), wantNo)
+	}
+	for _, r := range noRows {
+		if n := mustCount(t, m.MainRead(),
+			`SELECT COUNT(*) FROM video_parts WHERE video_id = ? AND page > 1`, r.ID); n != 0 {
+			t.Errorf("multi_part=no 返回了含 page>1 分 P 的视频 %d（page>1 行数=%d）", r.ID, n)
+		}
+	}
+
+	// stat 与 list 共享同一过滤条件。
+	noStat, err := repo.VideoStats(ctx, VideoListFilter{MultiPart: "no"})
+	if err != nil {
+		t.Fatalf("VideoStats multi_part=no: %v", err)
+	}
+	if noStat.Count != int64(len(noRows)) {
+		t.Errorf("multi_part=no stat=%d, list=%d", noStat.Count, len(noRows))
+	}
+
+	// 空 query 省略 LIKE 后仍返回全部记录（与 old `LIKE '%%'` 等价）。
+	allDefault, err := repo.ListVideos(ctx, VideoListFilter{}, 500, 0)
+	if err != nil {
+		t.Fatalf("ListVideos 空 query: %v", err)
+	}
+	if int64(len(allDefault)) != total {
+		t.Errorf("空 query 返回 %d 条, want %d", len(allDefault), total)
+	}
+
+	// sort=danmaku DESC 聚合值非增；ASC 时首条聚合值最小。
+	desc, err := repo.ListVideos(ctx, VideoListFilter{Sort: "danmaku", Order: "desc"}, 10, 0)
+	if err != nil {
+		t.Fatalf("sort=danmaku desc: %v", err)
+	}
+	asc, err := repo.ListVideos(ctx, VideoListFilter{Sort: "danmaku", Order: "asc"}, 10, 0)
+	if err != nil {
+		t.Fatalf("sort=danmaku asc: %v", err)
+	}
+	sumFor := func(id int64) int64 {
+		return mustCount(t, m.MainRead(), `SELECT COALESCE(SUM(count),0) FROM danmaku_files WHERE video_id = ?`, id)
+	}
+	if len(desc) == 0 || len(asc) == 0 {
+		t.Fatal("sort=danmaku 返回空")
+	}
+	prev := int64(-1)
+	for i, r := range desc {
+		cnt := sumFor(r.ID)
+		if prev >= 0 && cnt > prev {
+			t.Errorf("sort=danmaku desc 顺序错误: %d > %d", cnt, prev)
+		}
+		prev = cnt
+		_ = i
+	}
+	prev = int64(-1)
+	for _, r := range asc {
+		cnt := sumFor(r.ID)
+		if prev >= 0 && cnt < prev {
+			t.Errorf("sort=danmaku asc 顺序错误: %d < %d", cnt, prev)
+		}
+		prev = cnt
+	}
+}
+
+// 回归：ListProgressPlaylist 的弹幕总数改用 danmaku_files 聚合 LEFT JOIN 后，
+// 结果必须与逐 video_id 求和的旧口径一致。
+func TestVideoRepoProgressPlaylistAggregatedDanmakuCount(t *testing.T) {
+	env := prepareSample(t, true)
+	m := openTestManager(t, env)
+	repo := NewVideoRepo(m)
+	rows, err := repo.ListProgressPlaylist(context.Background())
+	if err != nil {
+		t.Fatalf("ListProgressPlaylist: %v", err)
+	}
+	if len(rows) == 0 {
+		t.Fatal("ListProgressPlaylist 返回空")
+	}
+	for i, r := range rows {
+		if i >= 20 {
+			break
+		}
+		want := mustCount(t, m.MainRead(), `SELECT COALESCE(SUM(count),0) FROM danmaku_files WHERE video_id = ?`, r.ID)
+		if int64(r.DanmakuCount) != want {
+			t.Errorf("video %d danmaku_count = %d, want %d", r.ID, r.DanmakuCount, want)
+		}
+	}
+}

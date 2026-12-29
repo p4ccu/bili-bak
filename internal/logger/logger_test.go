@@ -265,3 +265,22 @@ func TestSubscribeCancelAndSlowConsumer(t *testing.T) {
 		}
 	}
 }
+
+// 回归：环形缓冲内容版本号在写入日志与 Clear 时递增（供 /api/system/logs 短缓存判断内容未变）。
+func TestLoggerVersionIncrementsOnPushAndClear(t *testing.T) {
+	l := New(io.Discard, slog.LevelInfo)
+	v0 := l.Version()
+	l.Info("first")
+	v1 := l.Version()
+	if v1 <= v0 {
+		t.Fatalf("写入日志后版本应递增: %d -> %d", v0, v1)
+	}
+	l.Clear()
+	v2 := l.Version()
+	if v2 <= v1 {
+		t.Fatalf("Clear 后版本应递增: %d -> %d", v1, v2)
+	}
+	if got := (&Logger{}).Version(); got != 0 {
+		t.Errorf("零值 Logger.Version() = %d, want 0", got)
+	}
+}

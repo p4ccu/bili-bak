@@ -238,3 +238,14 @@ func TestCacheJSONAndDelete(t *testing.T) {
 		t.Error("Has 空 key 应报错")
 	}
 }
+
+// 回归：系统统计缓存失效世代单调递增（写操作通知读取方，仅原子计数不再触发大表 COUNT）。
+func TestInvalidateSystemStatsBumpsGeneration(t *testing.T) {
+	before := SystemStatsGeneration()
+	InvalidateSystemStats()
+	InvalidateSystemStats()
+	after := SystemStatsGeneration()
+	if after < before+2 {
+		t.Fatalf("SystemStatsGeneration = %d, want >= %d", after, before+2)
+	}
+}

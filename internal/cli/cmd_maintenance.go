@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"time"
 
 	"github.com/p4ccu/bili-bak/internal/jobs"
 	"github.com/p4ccu/bili-bak/internal/media"
@@ -107,14 +108,28 @@ func (r *Registry) cmdCalculateSystemStats(ctx context.Context, args []string, o
 		"stat_videos_size":    videosSize,
 		"stat_images_size":    imagesSize,
 	}
-	for _, key := range []string{
-		"stat_favorite_lists", "stat_videos", "stat_video_parts", "stat_danmaku",
-		"stat_comments", "stat_emotes", "stat_db_size", "stat_videos_size", "stat_images_size",
-	} {
-		if err := repo.WriteCacheInt64(ctx, key, values[key]); err != nil {
-			return err
-		}
+	// 计数 + DB 大小单事务批量写入（300s TTL，供在线内存缓存判断「刚刷新」）；
+	// 媒体目录大小按 1h TTL 单写，与 RefreshMediaSizes 保持一致。
+	countValues := map[string]int64{
+		queue.CacheKeyStatFavoriteLists: values["stat_favorite_lists"],
+		queue.CacheKeyStatVideos:        values["stat_videos"],
+		queue.CacheKeyStatVideoParts:    values["stat_video_parts"],
+		queue.CacheKeyStatDanmaku:       values["stat_danmaku"],
+		queue.CacheKeyStatComments:      values["stat_comments"],
+		queue.CacheKeyStatEmotes:        values["stat_emotes"],
+		queue.CacheKeyStatDBSize:        values["stat_db_size"],
 	}
+	if err := repo.WriteCacheInt64BatchWithTTL(ctx, countValues, 300*time.Second); err != nil {
+		return err
+	}
+	if err := repo.WriteCacheInt64WithTTL(ctx, queue.CacheKeyStatVideosSize, videosSize, time.Hour); err != nil {
+		return err
+	}
+	if err := repo.WriteCacheInt64WithTTL(ctx, queue.CacheKeyStatImagesSize, imagesSize, time.Hour); err != nil {
+		return err
+	}
+	// 通知进程内统计内存缓存：统计已重算并发布，下一次读取立即采用新值。
+	queue.MarkSystemStatsPublished()
 	fmt.Fprintf(out, "系统统计缓存已刷新：收藏夹 %d，视频 %d，分 P %d，弹幕 %d，评论 %d，表情 %d，DB %d B，视频目录 %d B，图片目录 %d B\n",
 		values["stat_favorite_lists"], values["stat_videos"], values["stat_video_parts"],
 		values["stat_danmaku"], values["stat_comments"], values["stat_emotes"],

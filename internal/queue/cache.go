@@ -8,10 +8,38 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
+
+// systemStatsGen 是系统统计缓存（stat_* 键）的失效世代：
+// 写操作（永久删除视频、评论下载完成）递增该值，读取方（service.SystemService 内存缓存）
+// 据此判断需要重算统计；systemStatsPublishGen 仅在「全量重算并写回 go_cache」后递增，
+// 读取方据此直接采用 go_cache 新值而不必再执行一次大表 COUNT(*)。
+// 采用进程级原子计数，避免 queue/jobs/service 之间为通知而生出反向依赖。
+var (
+	systemStatsGen        atomic.Uint64
+	systemStatsPublishGen atomic.Uint64
+)
+
+// InvalidateSystemStats 通知所有持有系统统计内存缓存的读取方：统计已发生变化。
+// 仅递增世代，不直接触发大表 COUNT(*)；刷新时机由读取方按冷却窗口决定。
+func InvalidateSystemStats() { systemStatsGen.Add(1) }
+
+// MarkSystemStatsPublished 在定时任务/CLI 全量重算并写回 go_cache 后调用：
+// 读取方据此采用 go_cache 中的新值（免于重复 COUNT(*)）。
+func MarkSystemStatsPublished() {
+	systemStatsPublishGen.Add(1)
+	systemStatsGen.Add(1)
+}
+
+// SystemStatsGeneration 返回当前系统统计缓存失效世代。
+func SystemStatsGeneration() uint64 { return systemStatsGen.Load() }
+
+// SystemStatsPublishGeneration 返回最近一次「全量重算并发布」的世代。
+func SystemStatsPublishGeneration() uint64 { return systemStatsPublishGen.Load() }
 
 // go_cache 缓存 key 常量（沿用 Phase 2 与旧版 Redis key 命名，规则 04 §1.4）。
 const (

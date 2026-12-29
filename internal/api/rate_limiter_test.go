@@ -1,6 +1,7 @@
 package api
 
 import (
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -157,5 +158,34 @@ func TestMemoryRateLimiterConcurrentBurstAndRecovery(t *testing.T) {
 	wg2.Wait()
 	if allowedCount.Load() != max || deniedCount.Load() != 5 {
 		t.Fatalf("窗口恢复后突发 allowed=%d denied=%d, want %d/5", allowedCount.Load(), deniedCount.Load(), max)
+	}
+}
+
+// 回归：限流器在窗口数量达到阈值后清理过期窗口，避免长跑内存无限增长。
+func TestMemoryRateLimiterPrunesExpiredWindows(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	l := newMemoryRateLimiter(time.Minute)
+	l.now = func() time.Time { return now }
+
+	for i := 0; i < rateLimiterPruneThreshold+10; i++ {
+		key := "client-" + strconv.Itoa(i)
+		if allowed, _ := l.allow(key, 5); !allowed {
+			t.Fatalf("首次请求 %s 应放行", key)
+		}
+	}
+	if got := len(l.windows); got < rateLimiterPruneThreshold {
+		t.Fatalf("窗口数 = %d, want >= %d", got, rateLimiterPruneThreshold)
+	}
+
+	// 窗口全部过期后，再来一次请求触发清理：旧窗口被移除，仅保留新窗口。
+	now = now.Add(2 * time.Minute)
+	if allowed, _ := l.allow("fresh-client", 5); !allowed {
+		t.Fatal("过期后新客户端应放行")
+	}
+	if got := len(l.windows); got != 1 {
+		t.Fatalf("清理后窗口数 = %d, want 1", got)
+	}
+	if _, ok := l.windows["fresh-client"]; !ok {
+		t.Error("新窗口应保留")
 	}
 }

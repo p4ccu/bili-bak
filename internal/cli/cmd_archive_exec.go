@@ -63,8 +63,13 @@ func (r *Registry) archiveExecute(ctx context.Context, mainPath, archiveOpt stri
 			return fmt.Errorf("删除主库旧表 %s 失败: %w", t, err)
 		}
 	}
-	if _, err := mainWrite.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+	var busy, logFrames, checkpointed int64
+	if err := mainWrite.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).
+		Scan(&busy, &logFrames, &checkpointed); err != nil {
 		return fmt.Errorf("WAL checkpoint 失败: %w", err)
+	}
+	if busy != 0 {
+		return fmt.Errorf("WAL checkpoint 未完成（busy=%d, log=%d, checkpointed=%d），跳过 VACUUM 以免 SQLITE_BUSY", busy, logFrames, checkpointed)
 	}
 	if _, err := mainWrite.ExecContext(ctx, `VACUUM`); err != nil {
 		return fmt.Errorf("VACUUM 失败: %w", err)

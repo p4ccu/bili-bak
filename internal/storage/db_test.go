@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestMainAndCommentPragmasOnEveryConnection(t *testing.T) {
@@ -18,7 +19,7 @@ func TestMainAndCommentPragmasOnEveryConnection(t *testing.T) {
 	ctx := context.Background()
 
 	assertPragmas(t, "main-write", m.MainWrite(), 1, -8000)
-	assertPragmas(t, "main-read", m.MainRead(), 1, -8000)
+	assertReadPragmas(t, "main-read", m.MainRead(), 1, -8000)
 
 	// 持满读池连接（MaxOpenConns=6），验证每个新建连接都带 PRAGMA。
 	const conns = readPoolMaxOpenConns
@@ -40,7 +41,7 @@ func TestMainAndCommentPragmasOnEveryConnection(t *testing.T) {
 	wg.Wait()
 	close(got)
 	for p := range got {
-		if p.foreignKeys != 1 || strings.ToLower(p.journalMode) != "wal" || p.busyTimeout != 5000 || p.synchronous != 1 {
+		if p.foreignKeys != 1 || strings.ToLower(p.journalMode) != "wal" || p.busyTimeout != 5000 || p.queryOnly != 1 {
 			t.Errorf("主库读池某连接 PRAGMA 不一致: %+v", p)
 		}
 	}
@@ -57,7 +58,7 @@ func TestMainAndCommentPragmasOnEveryConnection(t *testing.T) {
 		t.Fatalf("CommentReadDB 失败: %v", err)
 	}
 	assertPragmas(t, "comment-write", cw, 0, -4000)
-	assertPragmas(t, "comment-read", cr, 0, -4000)
+	assertReadPragmas(t, "comment-read", cr, 0, -4000)
 
 	commentConns := make([]*sql.Conn, conns)
 	for i := 0; i < conns; i++ {
@@ -73,7 +74,7 @@ func TestMainAndCommentPragmasOnEveryConnection(t *testing.T) {
 			if p.foreignKeys != 0 {
 				t.Errorf("评论库连接 foreign_keys = %d, want 0", p.foreignKeys)
 			}
-			if strings.ToLower(p.journalMode) != "wal" || p.busyTimeout != 5000 || p.synchronous != 1 {
+			if strings.ToLower(p.journalMode) != "wal" || p.busyTimeout != 5000 || p.queryOnly != 1 {
 				t.Errorf("评论库连接 PRAGMA 不一致: %+v", p)
 			}
 		}(conn)
@@ -81,6 +82,24 @@ func TestMainAndCommentPragmasOnEveryConnection(t *testing.T) {
 	wg.Wait()
 	for _, c := range commentConns {
 		_ = c.Close()
+	}
+}
+
+// 回归：只读连接池（query_only=1）必须拒绝写入，避免任何误用静默改库。
+func TestReadPoolsRejectWrites(t *testing.T) {
+	env := prepareSample(t, true)
+	m := openTestManager(t, env)
+	ctx := context.Background()
+	if _, err := m.MainRead().ExecContext(ctx,
+		`UPDATE settings SET value = '"x"' WHERE name = 'site_name'`); err == nil {
+		t.Error("主库读连接池执行写语句应失败（query_only）")
+	}
+	cr, err := m.CommentReadDB()
+	if err != nil {
+		t.Fatalf("CommentReadDB: %v", err)
+	}
+	if _, err := cr.ExecContext(ctx, `DELETE FROM comments WHERE id = -1`); err == nil {
+		t.Error("评论库读连接池执行写语句应失败（query_only）")
 	}
 }
 
@@ -221,10 +240,19 @@ func TestDBManagerDoesNotCreateMissingDatabases(t *testing.T) {
 	}
 }
 
+// legacyAdditiveIndexNames 是经专项豁免的 additive 索引名（见 operational.go legacyAdditiveIndexes）。
+var legacyAdditiveIndexNames = []string{
+	"idx_video_parts_video_id_page",
+	"idx_favorite_list_videos_video_id",
+	"idx_subscription_videos_video_id",
+}
+
 func schemaSnapshotWithoutGoTables(t *testing.T, db *sql.DB) []string {
 	t.Helper()
 	rows, err := db.Query(`SELECT type || ':' || name || ':' || COALESCE(sql,'') FROM sqlite_master
-		WHERE name NOT LIKE '%go\_%' ESCAPE '\' ORDER BY type, name`)
+		WHERE name NOT LIKE '%go\_%' ESCAPE '\'
+		  AND name NOT IN ('idx_video_parts_video_id_page','idx_favorite_list_videos_video_id','idx_subscription_videos_video_id')
+		ORDER BY type, name`)
 	if err != nil {
 		t.Fatalf("读取 sqlite_master 失败: %v", err)
 	}
@@ -257,7 +285,23 @@ func TestEnsureOperationalTablesIsIdempotentAndTouchesNoLegacyTables(t *testing.
 	}
 	after := schemaSnapshotWithoutGoTables(t, m.MainWrite())
 	if !reflect.DeepEqual(before, after) {
-		t.Fatalf("既有业务表 schema 被改动（红线 7）:\nbefore=%v\nafter=%v", before, after)
+		t.Fatalf("既有业务表结构被改动（红线 7：除 3 条豁免 additive 索引外不得有任何差异）:\nbefore=%v\nafter=%v", before, after)
+	}
+	// 3 条豁免 additive 索引必须已创建（仅索引，不改表/列定义）。
+	for _, name := range legacyAdditiveIndexNames {
+		var got string
+		err := m.MainWrite().QueryRowContext(ctx,
+			`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, name).Scan(&got)
+		if err != nil || got != name {
+			t.Errorf("豁免索引 %s 未创建: %v", name, err)
+		}
+	}
+	// 索引创建不得改动既有数据行数。
+	if n := mustCount(t, m.MainRead(), `SELECT COUNT(*) FROM videos`); n != 200 {
+		t.Errorf("videos 行数 = %d, want 200", n)
+	}
+	if n := mustCount(t, m.MainRead(), `SELECT COUNT(*) FROM video_parts`); n != 255 {
+		t.Errorf("video_parts 行数 = %d, want 255", n)
 	}
 
 	for _, name := range []string{"go_jobs", "go_cache", "go_locks"} {
@@ -268,7 +312,7 @@ func TestEnsureOperationalTablesIsIdempotentAndTouchesNoLegacyTables(t *testing.
 			t.Errorf("运维表 %s 未创建: %v", name, err)
 		}
 	}
-	for _, name := range []string{"idx_go_jobs_pick", "idx_go_jobs_unique_active", "idx_go_cache_expires_at", "idx_go_locks_expires_at"} {
+	for _, name := range []string{"idx_go_jobs_pick", "idx_go_jobs_unique_active", "idx_go_jobs_type_status", "idx_go_cache_expires_at", "idx_go_locks_expires_at"} {
 		var got string
 		err := m.MainWrite().QueryRowContext(ctx,
 			`SELECT name FROM sqlite_master WHERE type='index' AND name=?`, name).Scan(&got)
@@ -291,5 +335,135 @@ func TestEnsureOperationalTablesIsIdempotentAndTouchesNoLegacyTables(t *testing.
 	}
 	if _, err := m.MainWrite().ExecContext(ctx, insert, "pending"); err != nil {
 		t.Errorf("done 状态后 unique_key 应可复用: %v", err)
+	}
+}
+
+// 回归：3 条豁免 additive 索引必须真的被查询计划使用（含 DDL 之前已建立的读连接——
+// SQLite 连接会缓存 schema，EnsureOperationalTables 提交后需丢弃读池空闲连接）。
+func TestLegacyAdditiveIndexesUsedByPlanner(t *testing.T) {
+	env := prepareSample(t, true)
+	m := openTestManager(t, env)
+	ctx := context.Background()
+	// 模拟构造阶段读连接已建立（ping 会创建 1 条读连接）。
+	var n int
+	if err := m.MainRead().QueryRowContext(ctx, `SELECT COUNT(*) FROM video_parts`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.EnsureOperationalTables(ctx); err != nil {
+		t.Fatalf("EnsureOperationalTables: %v", err)
+	}
+	cases := []struct {
+		name string
+		q    string
+		args []any
+		want string
+	}{
+		{"ListVideoParts", `SELECT id, cid, page FROM video_parts WHERE video_id = ?`, []any{int64(200)}, "idx_video_parts_video_id_page"},
+		{"multi_part yes", `SELECT id FROM videos WHERE videos.deleted_at IS NULL AND EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = videos.id AND vp.page > 1) LIMIT 30`, nil, "idx_video_parts_video_id_page"},
+		{"multi_part no", `SELECT id FROM videos WHERE videos.deleted_at IS NULL AND NOT EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = videos.id AND vp.page > 1) LIMIT 30`, nil, "idx_video_parts_video_id_page"},
+		{"fav lists by video", `SELECT f.id FROM favorite_lists f JOIN favorite_list_videos flv ON flv.favorite_list_id = f.id WHERE flv.video_id = ?`, []any{int64(116164537687686)}, "idx_favorite_list_videos_video_id"},
+		{"subs by video", `SELECT s.id FROM subscriptions s JOIN subscription_videos sv ON sv.subscription_id = s.id WHERE sv.video_id = ?`, []any{int64(116164537687686)}, "idx_subscription_videos_video_id"},
+	}
+	for _, tc := range cases {
+		rows, err := m.MainRead().QueryContext(ctx, "EXPLAIN QUERY PLAN "+tc.q, tc.args...)
+		if err != nil {
+			t.Fatalf("%s: EXPLAIN 失败: %v", tc.name, err)
+		}
+		var details []string
+		for rows.Next() {
+			var a, b, c int
+			var detail string
+			if err := rows.Scan(&a, &b, &c, &detail); err != nil {
+				_ = rows.Close()
+				t.Fatal(err)
+			}
+			details = append(details, detail)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			t.Fatal(err)
+		}
+		_ = rows.Close()
+		found := false
+		for _, d := range details {
+			if strings.Contains(d, tc.want) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("%s 未使用索引 %s，计划=%v", tc.name, tc.want, details)
+		}
+	}
+}
+
+// 复核：refreshMainReadPoolSchema 只能回收空闲连接（SetMaxIdleConns），
+// 绝不能关闭正在执行中的活跃读连接（防止高并发下出现 "sql: database is closed"）。
+func TestRefreshMainReadPoolSchemaDoesNotCloseInFlightReaders(t *testing.T) {
+	env := prepareSample(t, true)
+	m := openTestManager(t, env)
+	ctx := context.Background()
+	poolBefore := m.MainRead()
+	if err := m.EnsureOperationalTables(ctx); err != nil {
+		t.Fatalf("EnsureOperationalTables: %v", err)
+	}
+	if m.MainRead() != poolBefore {
+		t.Fatal("refreshMainReadPoolSchema 不应替换 *sql.DB 连接池实例")
+	}
+
+	// 1) 钉住一条活跃读连接（等价于正在执行的长查询/大结果集读取）。
+	pinned, err := m.MainRead().Conn(ctx)
+	if err != nil {
+		t.Fatalf("获取活跃读连接失败: %v", err)
+	}
+	defer func() { _ = pinned.Close() }()
+
+	// 2) 并发读者持续查询，同时反复触发空闲连接回收。
+	stop := make(chan struct{})
+	var wg sync.WaitGroup
+	errCh := make(chan error, 16)
+	for i := 0; i < 8; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				var n int
+				if err := m.MainRead().QueryRowContext(ctx, `SELECT COUNT(*) FROM videos`).Scan(&n); err != nil {
+					select {
+					case errCh <- err:
+					default:
+					}
+					return
+				}
+			}
+		}()
+	}
+	for i := 0; i < 20; i++ {
+		m.refreshMainReadPoolSchema()
+		time.Sleep(time.Millisecond)
+	}
+
+	// 3) 活跃连接必须仍然可用（未被回收关闭）。
+	var one int
+	if err := pinned.QueryRowContext(ctx, `SELECT 1`).Scan(&one); err != nil {
+		t.Errorf("活跃读连接在刷新 schema 期间被关闭: %v", err)
+	}
+	close(stop)
+	wg.Wait()
+	select {
+	case err := <-errCh:
+		t.Fatalf("并发读在刷新期间失败: %v", err)
+	default:
+	}
+	if st := m.MainRead().Stats(); st.MaxIdleClosed == 0 {
+		t.Errorf("预期空闲连接被回收（MaxIdleClosed > 0），stats=%+v", st)
+	}
+	if st := m.MainRead().Stats(); st.MaxLifetimeClosed != 0 {
+		t.Errorf("不应关闭长生命周期连接，stats=%+v", st)
 	}
 }

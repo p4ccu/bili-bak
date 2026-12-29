@@ -474,6 +474,9 @@ func (d *Deps) scanCoverImagesWithID(ctx context.Context, target string, onlyID 
 			}
 			enqueueCover(url, "favorite", "favorite", id)
 		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
 	case "subscription":
 		rows, err := d.DB.MainRead().QueryContext(ctx,
 			`SELECT s.id, s.cover FROM subscriptions s WHERE s.cover IS NOT NULL AND s.cover != ''
@@ -490,6 +493,9 @@ func (d *Deps) scanCoverImagesWithID(ctx context.Context, target string, onlyID 
 				return err
 			}
 			enqueueCover(url, "subscription", "subscription", id)
+		}
+		if err := rows.Err(); err != nil {
+			return err
 		}
 	case "upper":
 		rows, err := d.DB.MainRead().QueryContext(ctx,
@@ -508,6 +514,9 @@ func (d *Deps) scanCoverImagesWithID(ctx context.Context, target string, onlyID 
 			}
 			enqueueCover(url, "avatar", "upper", id)
 		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
 	default:
 		rows, err := d.DB.MainRead().QueryContext(ctx,
 			`SELECT v.id, v.cover FROM videos v WHERE v.deleted_at IS NULL AND v.invalid = 0 AND v.cover IS NOT NULL AND v.cover != ''
@@ -524,6 +533,9 @@ func (d *Deps) scanCoverImagesWithID(ctx context.Context, target string, onlyID 
 				return err
 			}
 			enqueueCover(url, "video", "video", id)
+		}
+		if err := rows.Err(); err != nil {
+			return err
 		}
 	}
 	return nil

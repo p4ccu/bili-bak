@@ -66,6 +66,8 @@ type SystemServiceDeps struct {
 	MediaCacheTTL  time.Duration                                        // 媒体目录大小缓存 TTL，默认 1h
 	DirSizeFunc    func(ctx context.Context, dir string) (int64, error) // 可注入测试
 	CLIRegistry    *cli.Registry
+	StatsCacheTTL  time.Duration // /api/system/info 统计内存缓存 TTL，默认 60s
+	StatsCooldown  time.Duration // 写操作失效后的最短刷新冷却（防抖），默认 30s
 }
 
 // SystemService 提供设置、定时任务、系统信息、Cookie、日志与维护工具箱业务。
@@ -88,7 +90,21 @@ type SystemService struct {
 	scanMu        sync.Mutex
 	scanRunning   atomic.Bool
 	scanWG        sync.WaitGroup
-	statsWarmMu   sync.Mutex
+
+	// 系统统计（/api/system/info）内存缓存：60s 软过期 + stale-while-revalidate，
+	// 写操作经 queue.InvalidateSystemStats() 标记失效后按冷却窗口异步刷新。
+	statsTTL         time.Duration
+	statsCooldown    time.Duration
+	statsMu          sync.Mutex
+	statsHave        bool
+	statsCounts      storage.SystemCounts
+	statsDBSize      int64
+	statsLoadedAt    time.Time
+	statsLastRefresh time.Time
+	statsRefreshing  bool
+	statsGen         uint64
+	statsPubGen      uint64
+	statsLoadMu      sync.Mutex // 真正冷启动（无内存、无 go_cache）时的同步兜底单飞
 
 	cookieChecker  CookieChecker
 	telegramTester TelegramTester
@@ -148,6 +164,14 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 	ttl := deps.MediaCacheTTL
 	if ttl <= 0 {
 		ttl = time.Hour
+	}
+	statsTTL := deps.StatsCacheTTL
+	if statsTTL <= 0 {
+		statsTTL = systemStatsMemoryTTL
+	}
+	statsCooldown := deps.StatsCooldown
+	if statsCooldown <= 0 {
+		statsCooldown = systemStatsRefreshCooldown
 	}
 	cookieChecker := deps.CookieChecker
 	bili := deps.Bilibili
@@ -216,6 +240,8 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 		basePath:       cfg.BasePath(),
 		lifecycleCtx:   lifecycle,
 		mediaCacheTTL:  ttl,
+		statsTTL:       statsTTL,
+		statsCooldown:  statsCooldown,
 		dirSizeFn:      dirSizeFn,
 		cookieChecker:  cookieChecker,
 		telegramTester: telegramTester,
@@ -426,35 +452,20 @@ func formatSystemBytes(bytes int64) string {
 	return strconv.FormatFloat(rounded, 'f', -1, 64) + " " + units[idx]
 }
 
-// GetSystemInfo 返回系统信息与用量指标：计数/DB 大小优先读 go_cache（启动时预热 + 定时刷新），
-// 媒体大小读 go_cache（缺失时后台异步扫描）；只有冷缓存（如单测首请求）才同步回填一次。
+// GetSystemInfo 返回系统信息与用量指标：
+//   - 数据库计数 / DB 大小读内存缓存（60s TTL，stale-while-revalidate，命中即亚毫秒返回）；
+//   - 冷启动先采用 go_cache 已有值（即使过期），真正无缓存才同步计算一次；
+//   - 过期或被写操作标记失效时按冷却窗口（默认 30s）异步刷新，避免 9.4M 行 COUNT(*) 阻塞请求；
+//   - 媒体大小读 go_cache（缺失时后台异步扫描）。
 func (s *SystemService) GetSystemInfo(ctx context.Context) (*SystemInfoResponse, error) {
 	if s.repo == nil {
 		return nil, errors.New("service: system repo 未初始化")
 	}
-	counts, cached := s.readCachedSystemCounts(ctx)
-	if !cached {
-		s.statsWarmMu.Lock()
-		counts, cached = s.readCachedSystemCounts(ctx)
-		if !cached {
-			live, err := s.repo.Counts(ctx)
-			if err != nil {
-				s.statsWarmMu.Unlock()
-				return nil, err
-			}
-			counts = live
-			_ = s.writeCachedSystemCounts(ctx, live)
-		}
-		s.statsWarmMu.Unlock()
+	counts, dbSize, err := s.systemStats(ctx)
+	if err != nil {
+		return nil, err
 	}
 	dbVersion, _ := s.repo.SQLiteVersion(ctx)
-	dbSize, ok, _ := s.repo.ReadCacheInt64(ctx, "stat_db_size")
-	if !ok {
-		dbSize, ok = s.repo.LiveDatabaseSize(ctx)
-		if ok {
-			_ = s.repo.WriteCacheInt64(ctx, "stat_db_size", dbSize)
-		}
-	}
 	videosSize, videosCached := s.readCachedMediaSize(ctx, "stat_videos_size")
 	imagesSize, imagesCached := s.readCachedMediaSize(ctx, "stat_images_size")
 	if !videosCached || !imagesCached {
@@ -542,37 +553,201 @@ func measureDirSize(ctx context.Context, dir string) (int64, error) {
 	return total, nil
 }
 
-// 系统统计缓存键（与 CalcSystemStats / Legacy 统计缓存保持一致）。
+// 系统统计缓存参数：/api/system/info 的冷路径（SELECT COUNT(*) FROM comments，9.4M 行）
+// 只允许在内存与 go_cache 都缺失时才同步执行，其余情况一律 stale-while-revalidate。
+const (
+	systemStatsMemoryTTL       = 60 * time.Second  // 内存缓存软过期
+	systemStatsGoCacheTTL      = 300 * time.Second // go_cache 持久化 TTL
+	systemStatsRefreshCooldown = 30 * time.Second  // 写操作失效后的最短刷新间隔（防抖）
+	systemStatsRefreshTimeout  = 2 * time.Minute   // 单次异步刷新超时
+)
+
+// 系统统计缓存键（与 CalcSystemStats / 定时任务 / CLI 保持一致）。
 var systemCountCacheKeys = []struct {
 	key string
 	dst func(*storage.SystemCounts) *int64
 }{
-	{"stat_favorite_lists", func(c *storage.SystemCounts) *int64 { return &c.FavoriteLists }},
-	{"stat_videos", func(c *storage.SystemCounts) *int64 { return &c.Videos }},
-	{"stat_video_parts", func(c *storage.SystemCounts) *int64 { return &c.VideoParts }},
-	{"stat_danmaku", func(c *storage.SystemCounts) *int64 { return &c.Danmaku }},
-	{"stat_comments", func(c *storage.SystemCounts) *int64 { return &c.Comments }},
-	{"stat_emotes", func(c *storage.SystemCounts) *int64 { return &c.Emotes }},
+	{queue.CacheKeyStatFavoriteLists, func(c *storage.SystemCounts) *int64 { return &c.FavoriteLists }},
+	{queue.CacheKeyStatVideos, func(c *storage.SystemCounts) *int64 { return &c.Videos }},
+	{queue.CacheKeyStatVideoParts, func(c *storage.SystemCounts) *int64 { return &c.VideoParts }},
+	{queue.CacheKeyStatDanmaku, func(c *storage.SystemCounts) *int64 { return &c.Danmaku }},
+	{queue.CacheKeyStatComments, func(c *storage.SystemCounts) *int64 { return &c.Comments }},
+	{queue.CacheKeyStatEmotes, func(c *storage.SystemCounts) *int64 { return &c.Emotes }},
 }
 
-func (s *SystemService) readCachedSystemCounts(ctx context.Context) (storage.SystemCounts, bool) {
-	var c storage.SystemCounts
+func systemStatsCacheKeyList() []string {
+	keys := make([]string, 0, len(systemCountCacheKeys)+1)
 	for _, item := range systemCountCacheKeys {
-		v, ok, err := s.repo.ReadCacheInt64(ctx, item.key)
-		if err != nil || !ok {
-			return storage.SystemCounts{}, false
-		}
-		*item.dst(&c) = v
+		keys = append(keys, item.key)
 	}
-	return c, true
+	return append(keys, queue.CacheKeyStatDBSize)
 }
 
-func (s *SystemService) writeCachedSystemCounts(ctx context.Context, c storage.SystemCounts) error {
+// systemStats 返回（计数, DB 大小）：内存命中即返回并按需触发异步刷新；
+// 冷启动先采用 go_cache 旧值；真正无缓存才同步计算一次（statsLoadMu 单飞）。
+func (s *SystemService) systemStats(ctx context.Context) (storage.SystemCounts, int64, error) {
+	if counts, dbSize, have, needRefresh := s.peekSystemStats(); have {
+		if needRefresh {
+			s.tryStartSystemStatsRefresh()
+		}
+		return counts, dbSize, nil
+	}
+	if counts, dbSize, ok := s.loadSystemStatsFromGoCache(ctx); ok {
+		s.storeSystemStatsMemory(counts, dbSize)
+		return counts, dbSize, nil
+	}
+	s.statsLoadMu.Lock()
+	defer s.statsLoadMu.Unlock()
+	if counts, dbSize, have, _ := s.peekSystemStats(); have {
+		return counts, dbSize, nil
+	}
+	live, err := s.repo.Counts(ctx)
+	if err != nil {
+		return storage.SystemCounts{}, 0, err
+	}
+	dbSize, _ := s.repo.LiveDatabaseSize(ctx)
+	s.persistSystemStats(ctx, live, dbSize)
+	return live, dbSize, nil
+}
+
+func (s *SystemService) publishedSinceLastLoad() bool {
+	s.statsMu.Lock()
+	pubGen := s.statsPubGen
+	s.statsMu.Unlock()
+	return pubGen != queue.SystemStatsPublishGeneration()
+}
+
+// peekSystemStats 返回内存缓存快照与是否需要刷新（过期或被写操作标记失效）。
+func (s *SystemService) peekSystemStats() (storage.SystemCounts, int64, bool, bool) {
+	s.statsMu.Lock()
+	defer s.statsMu.Unlock()
+	if !s.statsHave {
+		return storage.SystemCounts{}, 0, false, true
+	}
+	stale := s.statsGen != queue.SystemStatsGeneration() || s.now().Sub(s.statsLoadedAt) >= s.statsTTL
+	return s.statsCounts, s.statsDBSize, true, stale
+}
+
+func (s *SystemService) storeSystemStatsMemory(counts storage.SystemCounts, dbSize int64) {
+	s.statsMu.Lock()
+	s.statsHave = true
+	s.statsCounts = counts
+	s.statsDBSize = dbSize
+	s.statsLoadedAt = s.now()
+	s.statsGen = queue.SystemStatsGeneration()
+	s.statsPubGen = queue.SystemStatsPublishGeneration()
+	s.statsMu.Unlock()
+}
+
+// loadSystemStatsFromGoCache 读取 go_cache 中的统计（忽略 TTL：陈旧值优于阻塞请求）。
+func (s *SystemService) loadSystemStatsFromGoCache(ctx context.Context) (storage.SystemCounts, int64, bool) {
+	return s.readSystemStatsFromGoCache(ctx, s.repo.ReadCacheInt64AnyBatch)
+}
+
+// loadFreshSystemStatsFromGoCache 仅在 6 项计数均未过期时采用（用于定时任务/CLI 刚写入的统计）。
+func (s *SystemService) loadFreshSystemStatsFromGoCache(ctx context.Context) (storage.SystemCounts, int64, bool) {
+	return s.readSystemStatsFromGoCache(ctx, s.repo.ReadCacheInt64Batch)
+}
+
+func (s *SystemService) readSystemStatsFromGoCache(
+	ctx context.Context,
+	read func(context.Context, []string) (map[string]int64, error),
+) (storage.SystemCounts, int64, bool) {
+	values, err := read(ctx, systemStatsCacheKeyList())
+	if err != nil || len(values) == 0 {
+		return storage.SystemCounts{}, 0, false
+	}
+	var counts storage.SystemCounts
 	for _, item := range systemCountCacheKeys {
-		if err := s.repo.WriteCacheInt64(ctx, item.key, *item.dst(&c)); err != nil {
-			return err
+		v, ok := values[item.key]
+		if !ok {
+			return storage.SystemCounts{}, 0, false
+		}
+		*item.dst(&counts) = v
+	}
+	dbSize, ok := values[queue.CacheKeyStatDBSize]
+	if !ok {
+		dbSize, _ = s.repo.LiveDatabaseSize(ctx)
+	}
+	return counts, dbSize, true
+}
+
+// persistSystemStats 写入内存缓存 + go_cache（单事务批量 + 300s TTL）并记录刷新时间。
+func (s *SystemService) persistSystemStats(ctx context.Context, counts storage.SystemCounts, dbSize int64) {
+	values := make(map[string]int64, len(systemCountCacheKeys)+1)
+	for _, item := range systemCountCacheKeys {
+		values[item.key] = *item.dst(&counts)
+	}
+	values[queue.CacheKeyStatDBSize] = dbSize
+	_ = s.repo.WriteCacheInt64BatchWithTTL(ctx, values, systemStatsGoCacheTTL)
+	s.markSystemStatsRefreshed(counts, dbSize)
+}
+
+func (s *SystemService) markSystemStatsRefreshed(counts storage.SystemCounts, dbSize int64) {
+	s.statsMu.Lock()
+	s.statsLastRefresh = s.now()
+	s.statsHave = true
+	s.statsCounts = counts
+	s.statsDBSize = dbSize
+	s.statsLoadedAt = s.now()
+	s.statsGen = queue.SystemStatsGeneration()
+	s.statsPubGen = queue.SystemStatsPublishGeneration()
+	s.statsMu.Unlock()
+}
+
+// tryStartSystemStatsRefresh 以 single-flight + 冷却防抖启动异步统计刷新（绝不阻塞调用方）。
+func (s *SystemService) tryStartSystemStatsRefresh() {
+	if s.repo == nil {
+		return
+	}
+	s.statsMu.Lock()
+	if s.statsRefreshing {
+		s.statsMu.Unlock()
+		return
+	}
+	if !s.statsLastRefresh.IsZero() && s.now().Sub(s.statsLastRefresh) < s.statsCooldown {
+		s.statsMu.Unlock()
+		return
+	}
+	s.statsRefreshing = true
+	s.statsMu.Unlock()
+
+	go func() {
+		defer func() {
+			s.statsMu.Lock()
+			s.statsRefreshing = false
+			s.statsMu.Unlock()
+		}()
+		base := s.lifecycleCtx
+		if base == nil {
+			base = context.Background()
+		}
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(base), systemStatsRefreshTimeout)
+		defer cancel()
+		if err := s.refreshSystemStats(ctx, false); err != nil && s.log != nil {
+			s.log.Warn("刷新系统统计缓存失败", "error", err)
+		}
+	}()
+}
+
+// refreshSystemStats 重新计算并写入统计缓存；force=false 时若检测到「定时任务/CLI 刚刚
+// 全量重算并发布（MarkSystemStatsPublished）」，则直接采用 go_cache 中的新值，避免重复 COUNT(*)。
+func (s *SystemService) refreshSystemStats(ctx context.Context, force bool) error {
+	if s.repo == nil {
+		return errors.New("service: system repo 未初始化")
+	}
+	if !force && s.publishedSinceLastLoad() {
+		if counts, dbSize, ok := s.loadFreshSystemStatsFromGoCache(ctx); ok {
+			s.markSystemStatsRefreshed(counts, dbSize)
+			return nil
 		}
 	}
+	counts, err := s.repo.Counts(ctx)
+	if err != nil {
+		return err
+	}
+	dbSize, _ := s.repo.LiveDatabaseSize(ctx)
+	s.persistSystemStats(ctx, counts, dbSize)
 	return nil
 }
 
@@ -662,22 +837,14 @@ func (s *SystemService) RefreshMediaSizes(ctx context.Context) error {
 	return s.repo.WriteCacheInt64WithTTL(ctx, "stat_images_size", images, s.mediaCacheTTL)
 }
 
-// CalcSystemStats 同步重算数据库计数缓存，并触发后台媒体目录大小刷新（不阻塞 HTTP 线程）。
+// CalcSystemStats 同步重算数据库计数缓存（强制重算，跳过 go_cache 复用），
+// 并触发后台媒体目录大小刷新（不阻塞 HTTP 线程）。
 func (s *SystemService) CalcSystemStats(ctx context.Context) error {
 	if s.repo == nil {
 		return errors.New("service: system repo 未初始化")
 	}
-	counts, err := s.repo.Counts(ctx)
-	if err != nil {
+	if err := s.refreshSystemStats(ctx, true); err != nil {
 		return err
-	}
-	if err := s.writeCachedSystemCounts(ctx, counts); err != nil {
-		return err
-	}
-	if dbSize, ok := s.repo.LiveDatabaseSize(ctx); ok {
-		if err := s.repo.WriteCacheInt64(ctx, "stat_db_size", dbSize); err != nil {
-			return err
-		}
 	}
 	s.triggerMediaScan()
 	return nil

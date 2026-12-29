@@ -224,7 +224,11 @@ func (d *Deps) enqueueAllSubscriptions(ctx context.Context) error {
 		}
 		ids = append(ids, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
 	base := d.now()
 	for i, id := range ids {
 		runAt := time.Time{}
@@ -281,7 +285,11 @@ func (d *Deps) enqueueAutoVideoStats(ctx context.Context, percent int, stagger t
 		}
 		list = append(list, v)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
 	now := d.now()
 	for i, v := range list {
 		if v.bvid == "" {
@@ -341,7 +349,11 @@ func (d *Deps) enqueueDownloadAllComments(ctx context.Context) error {
 		}
 		ids = append(ids, id)
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return err
+	}
+	_ = rows.Close()
 	if len(ids) == 0 {
 		return nil
 	}

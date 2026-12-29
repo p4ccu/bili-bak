@@ -106,16 +106,19 @@ func buildVideoWhere(f VideoListFilter) (string, []any) {
 	args := make([]any, 0, 4)
 
 	// query：strtolower 后以 bv 开头 → bvid 精确；纯数字 → id；否则 title LIKE %query%。
-	// 注意默认空串也会追加 title LIKE '%%'（与旧版一致，等价全量）。
-	if strings.HasPrefix(strings.ToLower(f.Query), "bv") {
-		clauses = append(clauses, "videos.bvid = ?")
-		args = append(args, f.Query)
-	} else if isDigits(f.Query) {
-		clauses = append(clauses, "videos.id = ?")
-		args = append(args, f.Query)
-	} else {
-		clauses = append(clauses, "videos.title LIKE ?")
-		args = append(args, "%"+f.Query+"%")
+	// 空串不再追加 `title LIKE '%%'`：videos.title 为 NOT NULL，`LIKE '%%'` 恒真，省略后语义等价
+	// 且避免无谓的 LIKE 逐行求值（前导通配符无法走索引）。
+	if f.Query != "" {
+		if strings.HasPrefix(strings.ToLower(f.Query), "bv") {
+			clauses = append(clauses, "videos.bvid = ?")
+			args = append(args, f.Query)
+		} else if isDigits(f.Query) {
+			clauses = append(clauses, "videos.id = ?")
+			args = append(args, f.Query)
+		} else {
+			clauses = append(clauses, "videos.title LIKE ?")
+			args = append(args, "%"+f.Query+"%")
+		}
 	}
 
 	switch f.Status {
@@ -134,11 +137,13 @@ func buildVideoWhere(f VideoListFilter) (string, []any) {
 		clauses = append(clauses, "videos.video_downloaded_num = 0")
 	}
 
+	// multi_part：yes = 存在 page>1 的分 P；no = 其反集（不存在 page>1 的分 P）。
+	// 两条都走 idx_video_parts_video_id_page(video_id, page) 索引查找，不再全表扫 video_parts。
 	switch f.MultiPart {
 	case "yes":
 		clauses = append(clauses, "EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = videos.id AND vp.page > 1)")
 	case "no":
-		clauses = append(clauses, "NOT EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = videos.id AND vp.page = 1)")
+		clauses = append(clauses, "NOT EXISTS (SELECT 1 FROM video_parts vp WHERE vp.video_id = videos.id AND vp.page > 1)")
 	}
 
 	if f.FavID > 0 {
@@ -152,38 +157,45 @@ func buildVideoWhere(f VideoListFilter) (string, []any) {
 	return strings.Join(clauses, " AND "), args
 }
 
-func videoSortExpression(sort string) string {
+// videoSortPlan 返回排序所需的可选 JOIN 与 ORDER BY 表达式。
+// danmaku 排序把逐行相关子查询改为「一次聚合 + LEFT JOIN」：先按 video_id 聚合一次
+// danmaku_files，再按聚合值排序（COALESCE(...,0) 与原 COALESCE(SUM(...),0) 语义一致）。
+func videoSortPlan(sort string) (join, expr string) {
 	switch sort {
 	case "view":
-		return "videos.view"
+		return "", "videos.view"
 	case "duration":
-		return "videos.duration"
+		return "", "videos.duration"
 	case "pubtime":
-		return "videos.pubtime"
+		return "", "videos.pubtime"
 	case "favtime":
-		return "videos.fav_time"
+		return "", "videos.fav_time"
 	case "danmaku":
-		return "(SELECT COALESCE(SUM(df.count),0) FROM danmaku_files df WHERE df.video_id = videos.id)"
+		return " LEFT JOIN (SELECT video_id, SUM(count) AS danmaku_total FROM danmaku_files GROUP BY video_id) df" +
+			" ON df.video_id = videos.id", "COALESCE(df.danmaku_total, 0)"
 	default:
-		return ""
+		return "", ""
 	}
 }
 
 // ListVideos 按筛选/排序/分页读取 videos（不传 sort → 无 ORDER BY，保持 SQLite 自然顺序）。
 func (r *VideoRepo) ListVideos(ctx context.Context, f VideoListFilter, limit, offset int) ([]VideoRecord, error) {
 	where, args := buildVideoWhere(f)
+	join, orderExpr := videoSortPlan(f.Sort)
 	var b strings.Builder
 	b.WriteString("SELECT ")
 	b.WriteString(videoSelectColumns)
-	b.WriteString(" FROM videos WHERE ")
+	b.WriteString(" FROM videos")
+	b.WriteString(join)
+	b.WriteString(" WHERE ")
 	b.WriteString(where)
-	if expr := videoSortExpression(f.Sort); expr != "" {
+	if orderExpr != "" {
 		dir := "DESC"
 		if strings.EqualFold(f.Order, "asc") {
 			dir = "ASC"
 		}
 		b.WriteString(" ORDER BY ")
-		b.WriteString(expr)
+		b.WriteString(orderExpr)
 		b.WriteString(" ")
 		b.WriteString(dir)
 	}
@@ -705,7 +717,7 @@ func (r *VideoRepo) ListProgress(ctx context.Context, chunk bool, limit, offset 
 //   - 仅包含至少已下载视频/音频的视频（进度页自动连播不夹带未下载项）；
 //   - 按最近下载时间倒序（video_downloaded_at DESC），同时间回退 updated_at/id。
 func (r *VideoRepo) ListProgressPlaylist(ctx context.Context) ([]LightweightVideoRow, error) {
-	query := lightweightVideoSelect + lightweightVideoJoins + `
+	query := lightweightVideoSelectAggregated + lightweightVideoJoins + `
 		WHERE v.deleted_at IS NULL
 		  AND (v.video_downloaded_num > 0 OR v.audio_downloaded_num > 0)
 		ORDER BY CASE WHEN v.video_downloaded_at IS NULL OR v.video_downloaded_at = '' THEN 1 ELSE 0 END,

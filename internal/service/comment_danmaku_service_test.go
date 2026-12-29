@@ -547,3 +547,50 @@ func TestListVideoCommentsSampleSerialization(t *testing.T) {
 		t.Errorf("全部表情不可解析时应输出 []: %s", raw)
 	}
 }
+
+// 回归：表情解析缓存挂在服务实例上跨请求复用（带 TTL）：缓存期内不再回查 emotes 表，
+// TTL 过期后重新查库并反映数据库变化。
+func TestEmoteResolverProcessCacheAndTTL(t *testing.T) {
+	env := prepareServiceSample(t, true)
+	svc, db := openService(t, env, time.Now())
+	ctx := context.Background()
+
+	resolver := svc.emoteResolverFor()
+	if resolver != svc.emotes {
+		t.Fatal("emoteResolverFor 应返回服务实例上的进程级缓存")
+	}
+	const text = "[doge]"
+	if err := resolver.prime(ctx, []string{text}); err != nil {
+		t.Fatalf("prime: %v", err)
+	}
+	got := resolver.expandPrimed([]string{text})
+	if got[text].Raw != "/storage/emotes/4e1b92b575a6457c000d44ed9c6dfdad.png" {
+		t.Fatalf("首次解析 = %+v", got)
+	}
+
+	// 删除 emotes 行：缓存有效期内仍返回旧值（证明没有再回查 DB）。
+	writeDB, err := db.CommentWriteDB()
+	if err != nil {
+		t.Fatalf("CommentWriteDB: %v", err)
+	}
+	if _, err := writeDB.ExecContext(ctx, `DELETE FROM emotes WHERE text = ?`, text); err != nil {
+		t.Fatalf("delete emote: %v", err)
+	}
+	if err := resolver.prime(ctx, []string{text}); err != nil {
+		t.Fatalf("prime(cached): %v", err)
+	}
+	if got := resolver.expandPrimed([]string{text}); got[text].Raw == "" {
+		t.Fatal("缓存有效期内应命中旧值（不应回查 DB）")
+	}
+
+	// 强制过期：应重新查库并反映 emotes 已删除（负缓存为 nil）。
+	resolver.mu.Lock()
+	resolver.expiresAt = time.Now().Add(-time.Second)
+	resolver.mu.Unlock()
+	if err := resolver.prime(ctx, []string{text}); err != nil {
+		t.Fatalf("prime(expired): %v", err)
+	}
+	if _, ok := resolver.expandPrimed([]string{text})[text]; ok {
+		t.Error("TTL 过期后应重新查库并反映 emotes 已删除")
+	}
+}

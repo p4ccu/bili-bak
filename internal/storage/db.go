@@ -117,7 +117,7 @@ func normalizePath(p string) (string, error) {
 
 // openPool 构造单读写用途的 *sql.DB：
 //   - write 池 MaxOpenConns(1) + `_txlock=immediate`（避免写事务升级锁冲突）；
-//   - read 池 MaxOpenConns(6)；
+//   - read 池 MaxOpenConns(6) + `query_only=1`（只读兜底，绝不执行写语义 PRAGMA）；
 //   - 所有 PRAGMA 通过 DSN `_pragma=` 在每个新连接上执行（只读/多连接均生效）。
 func openPool(path string, foreignKeys, write bool) (*sql.DB, error) {
 	db, err := sql.Open("sqlite", buildDSN(path, foreignKeys, write))
@@ -143,15 +143,23 @@ func openPool(path string, foreignKeys, write bool) (*sql.DB, error) {
 }
 
 // buildDSN 生成 modernc.org/sqlite 的 file: URI DSN。
-// 期望的每连接 PRAGMA：busy_timeout=5000、journal_mode=WAL、synchronous=NORMAL、
-// foreign_keys(主库 1 / 评论库 0)、wal_autocheckpoint=2000、journal_size_limit=64MiB、
-// temp_store=1、cache_size(主库 -8000 / 评论库 -4000)、mmap_size=32MiB（对齐 PragmaConnector）。
+// 写连接（write=true）每连接 PRAGMA：busy_timeout=5000、journal_mode=WAL、synchronous=NORMAL、
+// wal_autocheckpoint=2000、journal_size_limit=64MiB、foreign_keys(主库 1 / 评论库 0)、
+// cache_size(主库 -8000 / 评论库 -4000)、temp_store=1、mmap_size=32MiB + `_txlock=immediate`。
+// 读连接（write=false）只设读路径相关项：busy_timeout、foreign_keys、cache_size、
+// temp_store、mmap_size 与 query_only(1)；不再重复下发 journal_mode/synchronous 等写语义 PRAGMA
+// （journal_mode=WAL 是库级持久属性，由写连接建立时设置）。
 func buildDSN(path string, foreignKeys, write bool) string {
 	q := url.Values{}
 	add := func(pragma string) { q.Add("_pragma", pragma) }
 	add("busy_timeout(5000)")
-	add("journal_mode(WAL)")
-	add("synchronous(NORMAL)")
+	if write {
+		add("journal_mode(WAL)")
+		add("synchronous(NORMAL)")
+	} else {
+		// 只读连接池兜底：任何误写都会立刻报错，而不是静默写入。
+		add("query_only(1)")
+	}
 	if foreignKeys {
 		add("foreign_keys(1)")
 		add("cache_size(-8000)")
@@ -159,8 +167,10 @@ func buildDSN(path string, foreignKeys, write bool) string {
 		add("foreign_keys(0)")
 		add("cache_size(-4000)")
 	}
-	add("wal_autocheckpoint(2000)")
-	add("journal_size_limit(67108864)")
+	if write {
+		add("wal_autocheckpoint(2000)")
+		add("journal_size_limit(67108864)")
+	}
 	add("temp_store(1)")
 	add("mmap_size(33554432)")
 	if write {

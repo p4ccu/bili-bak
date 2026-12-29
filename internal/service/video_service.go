@@ -20,6 +20,7 @@ import (
 
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/media"
+	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -103,7 +104,9 @@ func NewVideoService(deps VideoServiceDeps) *VideoService {
 		svc.progressCacheEnabled = true
 		svc.progressRefreshInterval = deps.ProgressRefreshInterval
 		if svc.progressRefreshInterval <= 0 {
-			svc.progressRefreshInterval = 30 * time.Second
+			// 进度页快照每次重建需全量扫 videos（2.5 万行 + 排序 + danmaku 聚合），
+			// 60s 刷新一次既保证进度可视性，又减少长读快照对 WAL checkpoint 的阻断。
+			svc.progressRefreshInterval = 60 * time.Second
 		}
 		svc.progressLifecycleCtx = deps.Context
 		warmCtx := deps.Context
@@ -1389,6 +1392,8 @@ func (s *VideoService) DeleteVideos(ctx context.Context, ids []int64, permanent,
 			if err := s.repo.PurgeVideoMainData(ctx, vID, cids); err != nil {
 				return deleted, err
 			}
+			// 永久删除会改变 videos/video_parts/danmaku/comments 计数：标记系统统计缓存失效（仅置 stale，不触发同步 COUNT(*)）。
+			queue.InvalidateSystemStats()
 		} else {
 			if err := s.repo.ResetVideoDownloadState(ctx, vID); err != nil {
 				return deleted, err

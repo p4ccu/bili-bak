@@ -421,6 +421,10 @@ func (d *Deps) writeComments(ctx context.Context, videoID int64, comments []bili
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	if len(rows) > 0 {
+		// 评论写入成功：标记系统统计缓存失效（刷新由读取方按 30s 冷却防抖，避免批任务期间高频 COUNT(*)）。
+		queue.InvalidateSystemStats()
+	}
 	return nil
 }
 

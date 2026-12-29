@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -65,7 +66,17 @@ func (l *Logger) Clear() {
 	l.hub.mu.Lock()
 	l.hub.size = 0
 	l.hub.next = 0
+	l.hub.version.Add(1)
 	l.hub.mu.Unlock()
+}
+
+// Version 返回环形缓冲的内容版本号：每次写入日志或 Clear 都会递增。
+// 供 /api/system/logs 之类的轮询接口做短缓存（版本未变即内容未变）。
+func (l *Logger) Version() uint64 {
+	if l == nil || l.hub == nil {
+		return 0
+	}
+	return l.hub.version.Load()
 }
 
 // Subscribe 订阅后续日志。ctx 取消或调用返回的取消函数都会退订并关闭通道。
@@ -101,6 +112,7 @@ type hub struct {
 	next    int
 	size    int
 	subs    map[*subscription]struct{}
+	version atomic.Uint64 // 环形缓冲内容版本：写入/清空时递增
 }
 
 type subscription struct {
@@ -127,6 +139,7 @@ func (h *hub) push(e Entry) {
 	if h.size < len(h.entries) {
 		h.size++
 	}
+	h.version.Add(1)
 	for s := range h.subs {
 		// 慢消费者直接丢事件，绝不阻塞日志写入。
 		select {

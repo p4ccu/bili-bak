@@ -292,8 +292,10 @@ func (r *CommentDanmakuRepo) ReplyCountsByRoot(ctx context.Context, rootRPIDs []
 }
 
 // TopRepliesByRoots 批量取每个主评论 rpid 的前 perRoot 条回复（按 like DESC）。
-// 使用 SQLite 窗口函数 ROW_NUMBER() PARTITION BY root，结果有界（≤ perRoot × len(roots)），
-// 避免把超大热评（数万楼）整批读入内存；每个 root 内保持 like DESC 顺序。
+// 逐 root 走 idx_root_like(root, "like") 反向索引区间 + LIMIT：只读取各自 root 靠前的少量索引项，
+// 避免旧窗口函数实现把万楼热评的全部回复读入并排序；同 like 下的次序与旧
+// ROW_NUMBER() OVER (PARTITION BY root ORDER BY "like" DESC) 实现一致（同为索引反向扫描）。
+// 单页主评论数 ≤ 20（perPage 上限），顺序查询即可，不引入并发 goroutine。
 func (r *CommentDanmakuRepo) TopRepliesByRoots(ctx context.Context, rootRPIDs []int64, perRoot int) (map[int64][]CommentRow, error) {
 	out := make(map[int64][]CommentRow, len(rootRPIDs))
 	roots := dedupeInt64(rootRPIDs)
@@ -304,49 +306,30 @@ func (r *CommentDanmakuRepo) TopRepliesByRoots(ctx context.Context, rootRPIDs []
 	if err != nil {
 		return nil, fmt.Errorf("storage: 获取评论库读连接失败: %w", err)
 	}
-	for start := 0; start < len(roots); start += inClauseChunk {
-		end := start + inClauseChunk
-		if end > len(roots) {
-			end = len(roots)
-		}
-		chunk := roots[start:end]
-		args := make([]any, 0, len(chunk)+1)
-		for _, v := range chunk {
-			args = append(args, v)
-		}
-		args = append(args, perRoot)
-
-		q := `SELECT root, ` + commentSelectColumns + ` FROM (` +
-			`SELECT ` + commentSelectColumns + `, ` +
-			`ROW_NUMBER() OVER (PARTITION BY root ORDER BY "like" DESC) AS rn ` +
-			`FROM comments WHERE root IN (` + placeholders(len(chunk)) + `)` +
-			`) WHERE rn <= ? ORDER BY root, rn`
-
-		rows, err := db.QueryContext(ctx, q, args...)
+	const q = `SELECT ` + commentSelectColumns +
+		` FROM comments WHERE root = ? ORDER BY "like" DESC LIMIT ?`
+	for _, root := range roots {
+		rows, err := db.QueryContext(ctx, q, root, perRoot)
 		if err != nil {
 			return nil, fmt.Errorf("storage: 查询楼中楼预览失败: %w", err)
 		}
+		list := make([]CommentRow, 0, perRoot)
 		for rows.Next() {
-			var root int64
-			var row CommentRow
-			var uname, avatar, content sql.NullString
-			if err := rows.Scan(
-				&root,
-				&row.ID, &row.VideoID, &row.RPID, &row.OID, &row.Mid, &uname, &avatar, &content,
-				&row.Like, &row.Root, &row.Parent, &row.Ctime, &row.CreatedAt, &row.UpdatedAt,
-				&row.Pictures, &row.Emotes, &row.IsTop,
-			); err != nil {
+			row, scanErr := scanCommentRow(rows)
+			if scanErr != nil {
 				_ = rows.Close()
-				return nil, fmt.Errorf("storage: 扫描楼中楼预览失败: %w", err)
+				return nil, fmt.Errorf("storage: 扫描楼中楼预览失败: %w", scanErr)
 			}
-			row.Uname, row.Avatar, row.Content = uname.String, avatar.String, content.String
-			out[root] = append(out[root], row)
+			list = append(list, row)
 		}
 		if err := rows.Err(); err != nil {
 			_ = rows.Close()
 			return nil, fmt.Errorf("storage: 遍历楼中楼预览失败: %w", err)
 		}
 		_ = rows.Close()
+		if len(list) > 0 {
+			out[root] = list
+		}
 	}
 	return out, nil
 }

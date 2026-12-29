@@ -380,6 +380,18 @@ const lightweightVideoSelect = `SELECT v.id, v.title, v.bvid, v.pubtime, v.fav_t
 		c.path AS cover_path
 	FROM videos v`
 
+// lightweightVideoSelectAggregated 与 lightweightVideoSelect 列完全一致，但弹幕总数改为
+// 对 danmaku_files 一次性聚合后 LEFT JOIN：适用于结果集覆盖全站/数万行的查询
+// （如进度页连播清单），避免逐行相关子查询的 N 次索引查找。
+const lightweightVideoSelectAggregated = `SELECT v.id, v.title, v.bvid, v.pubtime, v.fav_time, v.page,
+		v.video_downloaded_num, v.audio_downloaded_num, v.frozen, v.invalid, v.cover, v.created_at,
+		v.duration, v.view, v.upper_id, u.name AS upper_name,
+		COALESCE(df.danmaku_total, 0) AS danmaku_count,
+		c.path AS cover_path
+	FROM videos v
+	LEFT JOIN (SELECT video_id, SUM(count) AS danmaku_total FROM danmaku_files GROUP BY video_id) df
+		ON df.video_id = v.id`
+
 const lightweightVideoJoins = `
 	LEFT JOIN coverables cb ON cb.coverable_id = v.id AND cb.coverable_type = ?
 	LEFT JOIN covers c ON c.id = cb.cover_id
@@ -669,21 +681,38 @@ func (r *FavSubRepo) DeleteSubscriptionRecord(ctx context.Context, subID int64) 
 	return nil
 }
 
+// purgeVideosBatchSize 限制单次永久删除事务涵盖的视频数：避免超大事务长时间占用唯一写连接、
+// 集中制造 WAL，并阻断其他写入。
+const purgeVideosBatchSize = 200
+
 // PurgeVideosPermanently 复刻 VideoService::deleteVideos($ids, permanent=true, requeue=false)：
 // 删除视频/音频文件（保留 _mobile.mp4）、弹幕文件、评论（评论库路由）、分P/音频/关联/封面绑定与 videos 行。
+// 按 purgeVideosBatchSize 分批提交，缩短单事务持锁时间。
 func (r *FavSubRepo) PurgeVideosPermanently(ctx context.Context, videoIDs []int64, publicRoot string) error {
 	if len(videoIDs) == 0 {
 		return nil
 	}
+	commentDB, err := r.db.CommentWriteDB()
+	if err != nil {
+		return fmt.Errorf("storage: 打开评论库写连接失败: %w", err)
+	}
+	for start := 0; start < len(videoIDs); start += purgeVideosBatchSize {
+		end := start + purgeVideosBatchSize
+		if end > len(videoIDs) {
+			end = len(videoIDs)
+		}
+		if err := r.purgeVideoBatch(ctx, commentDB, videoIDs[start:end], publicRoot); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *FavSubRepo) purgeVideoBatch(ctx context.Context, commentDB *sql.DB, videoIDs []int64, publicRoot string) error {
 	for _, vid := range videoIDs {
 		if err := r.removeVideoFilesAndResetState(ctx, vid, publicRoot); err != nil {
 			return err
 		}
-	}
-
-	commentDB, err := r.db.CommentWriteDB()
-	if err != nil {
-		return fmt.Errorf("storage: 打开评论库写连接失败: %w", err)
 	}
 	for _, vid := range videoIDs {
 		if _, err := commentDB.ExecContext(ctx, `DELETE FROM comments WHERE video_id = ?`, vid); err != nil {

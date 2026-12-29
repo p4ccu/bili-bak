@@ -64,7 +64,12 @@ func (d *Deps) enqueuePartFollowUps(ctx context.Context, videoID int64, parts []
 		}
 		byCID[cid] = st
 	}
-	rows.Close()
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		d.logWarn("jobs: 读取视频分P状态失败", "error", err)
+		return
+	}
+	_ = rows.Close()
 
 	now := nowTime
 	if now.IsZero() {
@@ -123,6 +128,9 @@ func (d *Deps) enqueuePartFollowUpsByVideo(ctx context.Context, videoID int64, n
 		if cid > 0 {
 			parts = append(parts, bilibili.VideoPart{Cid: cid})
 		}
+	}
+	if err := rows.Err(); err != nil {
+		return false
 	}
 	if len(parts) == 0 {
 		return false

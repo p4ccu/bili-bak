@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 )
@@ -92,9 +93,103 @@ func TestSystemRepoSqliteVersionAndLiveDatabaseSize(t *testing.T) {
 	if err != nil || version == "" {
 		t.Fatalf("SQLiteVersion = (%q,%v), want 非空", version, err)
 	}
+	// 进程级一次性缓存：已缓存后即使 ctx 取消也不再查库（仍返回同一版本）。
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	cachedVersion, err := repo.SQLiteVersion(canceled)
+	if err != nil || cachedVersion != version {
+		t.Fatalf("SQLiteVersion(cached) = (%q,%v), want (%q,nil)", cachedVersion, err, version)
+	}
 	size, ok := repo.LiveDatabaseSize(ctx)
 	if !ok || size <= 0 {
 		t.Fatalf("LiveDatabaseSize = (%d,%v), want >0/true", size, ok)
+	}
+}
+
+// 回归：stat_db_size 必须按 main + comments 实际文件大小之和计算（与定时任务 calculateSystemStats 口径一致）。
+func TestSystemRepoLiveDatabaseSizeSumsMainAndComments(t *testing.T) {
+	env := prepareSample(t, true)
+	db := openTestManager(t, env)
+	repo := NewSystemRepo(db)
+
+	mainInfo, err := os.Stat(env.mainPath)
+	if err != nil {
+		t.Fatalf("stat main: %v", err)
+	}
+	commentsInfo, err := os.Stat(env.commentsPath)
+	if err != nil {
+		t.Fatalf("stat comments: %v", err)
+	}
+	size, ok := repo.LiveDatabaseSize(context.Background())
+	if !ok {
+		t.Fatal("LiveDatabaseSize ok=false")
+	}
+	if want := mainInfo.Size() + commentsInfo.Size(); size != want {
+		t.Fatalf("LiveDatabaseSize = %d, want %d（main+comments 文件大小之和）", size, want)
+	}
+}
+
+// 回归：go_cache 批量读写（单事务 + 统一 TTL），并区分「尊重过期」与「忽略过期」两种读取语义。
+func TestSystemRepoBatchCacheReadWriteAndTTL(t *testing.T) {
+	repo, db := systemTestRepo(t, false)
+	ctx := context.Background()
+	now := time.Date(2026, 1, 2, 3, 4, 5, 0, DefaultLocation())
+	repo.SetClock(func() time.Time { return now })
+
+	if err := repo.WriteCacheInt64BatchWithTTL(ctx, nil, time.Minute); err != nil {
+		t.Fatalf("空 map 批量写应无操作: %v", err)
+	}
+	if err := repo.WriteCacheInt64BatchWithTTL(ctx, map[string]int64{"a": 1, "b": 2, "c": 3}, 10*time.Second); err != nil {
+		t.Fatalf("WriteCacheInt64BatchWithTTL: %v", err)
+	}
+	var expiresAt int64
+	if err := db.MainRead().QueryRowContext(ctx, `SELECT expires_at FROM go_cache WHERE key='a'`).Scan(&expiresAt); err != nil {
+		t.Fatalf("读取 expires_at 失败: %v", err)
+	}
+	if want := now.Add(10 * time.Second).Unix(); expiresAt != want {
+		t.Fatalf("批量写 expires_at = %d, want %d", expiresAt, want)
+	}
+
+	got, err := repo.ReadCacheInt64Batch(ctx, []string{"a", "b", "c", "missing", "a"})
+	if err != nil {
+		t.Fatalf("ReadCacheInt64Batch: %v", err)
+	}
+	if len(got) != 3 || got["a"] != 1 || got["b"] != 2 || got["c"] != 3 {
+		t.Fatalf("批量读结果 = %+v, want a=1 b=2 c=3", got)
+	}
+	if _, ok := got["missing"]; ok {
+		t.Error("不存在的 key 不应出现在结果中")
+	}
+
+	// 过期后：ReadCacheInt64Batch 视为缺失；ReadCacheInt64AnyBatch 仍返回旧值（冷启动展示用）。
+	now = now.Add(11 * time.Second)
+	fresh, err := repo.ReadCacheInt64Batch(ctx, []string{"a", "b"})
+	if err != nil {
+		t.Fatalf("ReadCacheInt64Batch(expired): %v", err)
+	}
+	if len(fresh) != 0 {
+		t.Fatalf("过期后批量读应返回空, got %+v", fresh)
+	}
+	anyValues, err := repo.ReadCacheInt64AnyBatch(ctx, []string{"a", "b"})
+	if err != nil {
+		t.Fatalf("ReadCacheInt64AnyBatch: %v", err)
+	}
+	if anyValues["a"] != 1 || anyValues["b"] != 2 {
+		t.Fatalf("忽略过期的批量读 = %+v, want a=1 b=2", anyValues)
+	}
+
+	// ttl<=0 → expires_at=0（永不过期），且能覆盖已有值。
+	if err := repo.WriteCacheInt64BatchWithTTL(ctx, map[string]int64{"a": 42}, 0); err != nil {
+		t.Fatalf("WriteCacheInt64BatchWithTTL(ttl=0): %v", err)
+	}
+	if err := db.MainRead().QueryRowContext(ctx, `SELECT expires_at FROM go_cache WHERE key='a'`).Scan(&expiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if expiresAt != 0 {
+		t.Fatalf("ttl<=0 时 expires_at = %d, want 0", expiresAt)
+	}
+	if v, ok, err := repo.ReadCacheInt64(ctx, "a"); err != nil || !ok || v != 42 {
+		t.Fatalf("覆盖后 ReadCacheInt64(a) = (%d,%v,%v), want 42", v, ok, err)
 	}
 }
 
@@ -256,5 +351,52 @@ func TestSystemRepoCacheInt64TTLAndInvalid(t *testing.T) {
 	}
 	if v, ok, err := repo.ReadCacheInt64(ctx, "bad"); err != nil || ok || v != 0 {
 		t.Fatalf("非法 cache 值应返回 ok=false: (%d,%v,%v)", v, ok, err)
+	}
+}
+
+// 回归：go_jobs 保留期清理只删除「已结束(done/cancelled) 且 updated_at 早于截止点」的任务，
+// 保留 pending/running/failed 与近期结束的行；小 batch 走完分批循环。
+func TestSystemRepoPurgeFinishedGoJobs(t *testing.T) {
+	repo, db := systemTestRepo(t, false)
+	ctx := context.Background()
+	now := time.Date(2026, 2, 1, 0, 0, 0, 0, DefaultLocation())
+	repo.SetClock(func() time.Time { return now })
+	if _, err := db.MainWrite().ExecContext(ctx, `DELETE FROM go_jobs`); err != nil {
+		t.Fatal(err)
+	}
+	insert := func(status, updated string) {
+		t.Helper()
+		if _, err := db.MainWrite().ExecContext(ctx,
+			`INSERT INTO go_jobs (queue, job_type, payload, unique_key, status, attempts, max_attempts, run_at, created_at, updated_at)
+			 VALUES ('default','demo','{}',NULL,?,0,1,?,?,?)`, status, updated, updated, updated); err != nil {
+			t.Fatalf("insert go_jobs(%s,%s): %v", status, updated, err)
+		}
+	}
+	insert("done", "2026-01-01 00:00:00")      // 过期 → 删除
+	insert("cancelled", "2026-01-10 00:00:00") // 过期 → 删除
+	insert("done", "2026-01-31 00:00:00")      // 近期 → 保留
+	insert("pending", "2026-01-01 00:00:00")   // 未结束 → 保留
+	insert("running", "2026-01-01 00:00:00")   // 未结束 → 保留
+	insert("failed", "2026-01-01 00:00:00")    // failed 由 queue_flush 处理 → 保留
+
+	n, err := repo.PurgeFinishedGoJobs(ctx, now.Add(-7*24*time.Hour), 1)
+	if err != nil {
+		t.Fatalf("PurgeFinishedGoJobs: %v", err)
+	}
+	if n != 2 {
+		t.Fatalf("删除行数 = %d, want 2", n)
+	}
+	remaining := mustCount(t, db.MainRead(), `SELECT COUNT(*) FROM go_jobs`)
+	if remaining != 4 {
+		t.Fatalf("剩余行数 = %d, want 4", remaining)
+	}
+	if got := mustCount(t, db.MainRead(), `SELECT COUNT(*) FROM go_jobs WHERE status='done'`); got != 1 {
+		t.Errorf("近期 done 应保留 1 行, got %d", got)
+	}
+
+	// 再次清理应为幂等（无更多可删）。
+	n, err = repo.PurgeFinishedGoJobs(ctx, now.Add(-7*24*time.Hour), 100)
+	if err != nil || n != 0 {
+		t.Fatalf("重复清理 = (%d,%v), want (0,nil)", n, err)
 	}
 }

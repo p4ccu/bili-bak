@@ -7,8 +7,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -32,6 +34,10 @@ type OptionItem struct {
 type SystemRepo struct {
 	db  *DBManager
 	now func() time.Time
+
+	// version 是 SQLite 版本的进程级一次性缓存（成功读取后永久复用）。
+	versionMu sync.RWMutex
+	version   string
 }
 
 // NewSystemRepo 构造系统仓库。
@@ -84,26 +90,51 @@ func (r *SystemRepo) Counts(ctx context.Context) (SystemCounts, error) {
 	return c, nil
 }
 
-// SQLiteVersion 返回主库 SQLite 版本。
+// SQLiteVersion 返回主库 SQLite 版本；成功读取后进程级缓存，后续调用不再查库。
 func (r *SystemRepo) SQLiteVersion(ctx context.Context) (string, error) {
+	r.versionMu.RLock()
+	if cached := r.version; cached != "" {
+		r.versionMu.RUnlock()
+		return cached, nil
+	}
+	r.versionMu.RUnlock()
+
 	var v string
 	if err := r.db.mainRead.QueryRowContext(ctx, `SELECT sqlite_version()`).Scan(&v); err != nil {
 		return "", fmt.Errorf("storage: 读取 SQLite 版本失败: %w", err)
 	}
+	if v != "" {
+		r.versionMu.Lock()
+		r.version = v
+		r.versionMu.Unlock()
+	}
 	return v, nil
 }
 
-// LiveDatabaseSize 实时计算主库大小（PRAGMA page_count * page_size），失败回退文件字节数。
+// LiveDatabaseSize 返回数据库实际占用字节数：主库 + 评论库文件大小之和
+// （与定时任务 calculateSystemStats 的口径一致）；两个文件都不可访问时
+// 回退为主库页数统计（PRAGMA page_count * page_size）。
 func (r *SystemRepo) LiveDatabaseSize(ctx context.Context) (int64, bool) {
+	mainPath, commentsPath, _ := r.db.Paths()
+	var total int64
+	found := false
+	for _, p := range []string{mainPath, commentsPath} {
+		if strings.TrimSpace(p) == "" {
+			continue
+		}
+		if info, err := os.Stat(p); err == nil && !info.IsDir() {
+			total += info.Size()
+			found = true
+		}
+	}
+	if found {
+		return total, true
+	}
 	var pages, pageSize int64
 	if err := r.db.mainRead.QueryRowContext(ctx, `PRAGMA page_count`).Scan(&pages); err == nil {
 		if err := r.db.mainRead.QueryRowContext(ctx, `PRAGMA page_size`).Scan(&pageSize); err == nil {
 			return pages * pageSize, true
 		}
-	}
-	mainPath, _, _ := r.db.Paths()
-	if info, err := os.Stat(mainPath); err == nil {
-		return info.Size(), true
 	}
 	return 0, false
 }
@@ -239,6 +270,149 @@ func (r *SystemRepo) WriteCacheInt64WithTTL(ctx context.Context, key string, val
 		return fmt.Errorf("storage: 写入 go_cache %s 失败: %w", key, err)
 	}
 	return nil
+}
+
+// ReadCacheInt64Batch 批量读取 go_cache 整数项（单条 IN 查询；已过期条目按缺失处理）。
+func (r *SystemRepo) ReadCacheInt64Batch(ctx context.Context, keys []string) (map[string]int64, error) {
+	return r.readCacheIntEntries(ctx, keys, false)
+}
+
+// ReadCacheInt64AnyBatch 批量读取 go_cache 整数项（忽略过期时间，供冷启动先展示旧值，
+// 避免为了取一个陈旧统计而同步执行大表 COUNT(*)）。
+func (r *SystemRepo) ReadCacheInt64AnyBatch(ctx context.Context, keys []string) (map[string]int64, error) {
+	return r.readCacheIntEntries(ctx, keys, true)
+}
+
+func (r *SystemRepo) readCacheIntEntries(ctx context.Context, keys []string, ignoreExpiry bool) (map[string]int64, error) {
+	out := make(map[string]int64, len(keys))
+	uniq := dedupeStrings(keys)
+	if len(uniq) == 0 {
+		return out, nil
+	}
+	args := make([]any, len(uniq))
+	for i, k := range uniq {
+		args[i] = k
+	}
+	rows, err := r.db.mainRead.QueryContext(ctx,
+		`SELECT key, value, expires_at FROM go_cache WHERE key IN (`+sqlPlaceholders(len(uniq))+`)`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("storage: 批量读取 go_cache 失败: %w", err)
+	}
+	defer rows.Close()
+	now := r.nowUnix()
+	for rows.Next() {
+		var key string
+		var value []byte
+		var expiresAt int64
+		if err := rows.Scan(&key, &value, &expiresAt); err != nil {
+			return nil, fmt.Errorf("storage: 扫描 go_cache 行失败: %w", err)
+		}
+		if !ignoreExpiry && expiresAt > 0 && expiresAt <= now {
+			continue
+		}
+		n, parseErr := strconv.ParseInt(strings.TrimSpace(string(value)), 10, 64)
+		if parseErr != nil {
+			continue
+		}
+		out[key] = n
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("storage: 遍历 go_cache 失败: %w", err)
+	}
+	return out, nil
+}
+
+// WriteCacheInt64BatchWithTTL 在单个写事务内批量 upsert go_cache 整数项（统一 TTL）。
+func (r *SystemRepo) WriteCacheInt64BatchWithTTL(ctx context.Context, values map[string]int64, ttl time.Duration) error {
+	if len(values) == 0 {
+		return nil
+	}
+	keys := make([]string, 0, len(values))
+	for k := range values {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	now := r.now()
+	var expiresAt int64
+	if ttl > 0 {
+		expiresAt = now.Add(ttl).Unix()
+	}
+	ts := now.In(DefaultLocation()).Format("2006-01-02 15:04:05")
+
+	tx, err := r.db.mainWrite.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("storage: 开启 go_cache 批量写事务失败: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, key := range keys {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO go_cache (key, value, expires_at, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?)
+			 ON CONFLICT(key) DO UPDATE SET value = excluded.value, expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
+			key, []byte(strconv.FormatInt(values[key], 10)), expiresAt, ts, ts); err != nil {
+			return fmt.Errorf("storage: 批量写入 go_cache %s 失败: %w", key, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("storage: 提交 go_cache 批量写事务失败: %w", err)
+	}
+	return nil
+}
+
+// PurgeFinishedGoJobs 分批删除已结束（done/cancelled）且 updated_at 早于 before 的 go_jobs 行，
+// 返回删除总数。用于长跑场景避免 go_jobs 无限增长（/api/download-queue/tasks 4s 轮询）。
+// 每批先读 id 再在单个写事务内按 id 删除（SQLite 未开启 DELETE..LIMIT 编译项）。
+func (r *SystemRepo) PurgeFinishedGoJobs(ctx context.Context, before time.Time, batch int) (int64, error) {
+	if batch <= 0 {
+		batch = 1000
+	}
+	cutoff := before.In(DefaultLocation()).Format(JobTimeFormat)
+	var total int64
+	for {
+		rows, err := r.db.mainRead.QueryContext(ctx,
+			`SELECT id FROM go_jobs WHERE status IN ('done','cancelled') AND updated_at < ? ORDER BY id ASC LIMIT ?`,
+			cutoff, batch)
+		if err != nil {
+			return total, fmt.Errorf("storage: 查询待清理 go_jobs 失败: %w", err)
+		}
+		ids := make([]int64, 0, batch)
+		for rows.Next() {
+			var id int64
+			if err := rows.Scan(&id); err != nil {
+				_ = rows.Close()
+				return total, fmt.Errorf("storage: 扫描待清理 go_jobs 失败: %w", err)
+			}
+			ids = append(ids, id)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return total, fmt.Errorf("storage: 遍历待清理 go_jobs 失败: %w", err)
+		}
+		_ = rows.Close()
+		if len(ids) == 0 {
+			return total, nil
+		}
+		args := make([]any, len(ids))
+		for i, id := range ids {
+			args[i] = id
+		}
+		tx, err := r.db.mainWrite.BeginTx(ctx, nil)
+		if err != nil {
+			return total, fmt.Errorf("storage: 开启 go_jobs 清理事务失败: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM go_jobs WHERE id IN (`+sqlPlaceholders(len(ids))+`)`, args...); err != nil {
+			_ = tx.Rollback()
+			return total, fmt.Errorf("storage: 清理 go_jobs 失败: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return total, fmt.Errorf("storage: 提交 go_jobs 清理事务失败: %w", err)
+		}
+		total += int64(len(ids))
+		if len(ids) < batch {
+			return total, nil
+		}
+	}
 }
 
 // EnqueueJob 写入一条 go_jobs pending 任务。

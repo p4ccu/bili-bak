@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/config"
+	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -1179,6 +1180,8 @@ func (s *FavSubService) DeleteSubscription(ctx context.Context, rawID string) (b
 		if err := s.repo.PurgeVideosPermanently(ctx, removeIDs, s.storagePublicRoot); err != nil {
 			return false, err
 		}
+		// 永久删除订阅下视频会改变 videos/video_parts/danmaku/comments 计数：标记统计缓存失效。
+		queue.InvalidateSystemStats()
 	}
 	if err := s.repo.DeleteSubscriptionRecord(ctx, sub.ID); err != nil {
 		return false, err

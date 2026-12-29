@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/p4ccu/bili-bak/internal/config"
+	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
 
@@ -77,6 +78,100 @@ func (f *sysSvcFixture) service(alter func(*SystemServiceDeps)) *SystemService {
 		alter(&deps)
 	}
 	return NewSystemService(deps)
+}
+
+// 回归：/api/system/info 统计缓存 —— 内存 TTL + stale-while-revalidate + 写操作失效（冷却防抖）
+// + 冷启动优先采用 go_cache 旧值（不阻塞请求、不同步重算）。
+func TestSystemServiceStatsCacheTTLInvalidationAndCooldown(t *testing.T) {
+	f := newSysSvcFixture(t, true)
+	ctx := context.Background()
+
+	var clockMu sync.Mutex
+	clock := f.now
+	nowFn := func() time.Time {
+		clockMu.Lock()
+		defer clockMu.Unlock()
+		return clock
+	}
+	advance := func(d time.Duration) {
+		clockMu.Lock()
+		clock = clock.Add(d)
+		clockMu.Unlock()
+	}
+	newSvc := func() *SystemService {
+		return f.service(func(d *SystemServiceDeps) {
+			d.Now = nowFn
+			d.StatsCacheTTL = 2 * time.Second
+			d.StatsCooldown = 1 * time.Second
+		})
+	}
+	svc := newSvc()
+
+	insertFav := func(id int64) {
+		if _, err := f.db.MainWrite().ExecContext(ctx,
+			`INSERT INTO favorite_lists (id, title, cover, ctime, mtime, media_count, cache_image, created_at, updated_at, sort_order)
+			 VALUES (?, 'cache-test', '', '2024-01-01 00:00:00', '2024-01-01 00:00:00', 0, '', '2024-01-01 00:00:00', '2024-01-01 00:00:00', 0)`,
+			id); err != nil {
+			t.Fatalf("insert favorite_list %d: %v", id, err)
+		}
+	}
+	favoritesOf := func(s *SystemService) int64 {
+		t.Helper()
+		info, err := s.GetSystemInfo(ctx)
+		if err != nil {
+			t.Fatalf("GetSystemInfo: %v", err)
+		}
+		return info.DatabaseUsage.FavoriteLists
+	}
+	waitFavorites := func(s *SystemService, want int64, what string) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			got := favoritesOf(s)
+			if got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("%s: favorites=%d, want %d（异步刷新未生效）", what, got, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	// 1) 冷启动：内存与 go_cache 均为空 → 同步计算一次 → 43。
+	if got := favoritesOf(svc); got != 43 {
+		t.Fatalf("冷启动 favorite_lists = %d, want 43", got)
+	}
+	// 2) 内存 TTL 内新增数据：命中缓存，不触发刷新 → 仍为 43。
+	insertFav(990201)
+	if got := favoritesOf(svc); got != 43 {
+		t.Fatalf("TTL 内应命中内存缓存（43），got %d", got)
+	}
+	// 3) 超过内存 TTL：stale-while-revalidate —— 本次仍返回旧值 43，后台异步刷新到 44。
+	advance(2*time.Second + time.Millisecond)
+	if got := favoritesOf(svc); got != 43 {
+		t.Fatalf("过期瞬间应返回旧值（stale-while-revalidate），got %d want 43", got)
+	}
+	waitFavorites(svc, 44, "内存 TTL 过期后的异步刷新")
+	// 4) 写操作失效 + 冷却：刚刷新过（< 冷却窗口），失效后读取不得立即触发重算。
+	insertFav(990202)
+	queue.InvalidateSystemStats()
+	if got := favoritesOf(svc); got != 44 {
+		t.Fatalf("冷却期内不应重算，got %d want 44", got)
+	}
+	if got := favoritesOf(svc); got != 44 {
+		t.Fatalf("冷却期内重复读取不应重算，got %d want 44", got)
+	}
+	// 5) 冷却窗口结束后：再次读取触发异步刷新 → 45。
+	advance(1*time.Second + time.Millisecond)
+	waitFavorites(svc, 45, "冷却结束后的异步刷新")
+	// 6) 冷启动优先采用 go_cache（即使其 TTL 已过期）：新实例先返回旧值 45，而不是同步重算成 46。
+	insertFav(990203)
+	advance(400 * time.Second)
+	svc2 := newSvc()
+	if got := favoritesOf(svc2); got != 45 {
+		t.Fatalf("冷启动应采用 go_cache 旧值 45（避免同步 COUNT(*)），got %d", got)
+	}
 }
 
 func TestSystemServiceGetSystemInfoAggregatesCachesAndRefreshes(t *testing.T) {
