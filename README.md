@@ -1,110 +1,165 @@
+<p align="center">
+  <img src="docs/images/icon.png" alt="bili-bak" width="96">
+</p>
+
 # bili-bak
 
-> 基于 Go 单二进制（内嵌 Vue 3 SPA）的 Bilibili 收藏夹 / 订阅归档服务：直接复用旧版 mybili 的双 SQLite 库与 TB 级媒体目录，零迁移接管收藏夹同步、视频/音频下载、转码、评论与弹幕抓取、Emby 硬链接整理。
+> 基于 Go 单二进制（内嵌 Vue 3 SPA）的 Bilibili 收藏夹 / 订阅归档服务：直接接管旧版 mybili 的双 SQLite 库与 TB 级媒体目录，**零迁移**完成收藏夹同步、视频/音频下载、转码、评论/弹幕抓取与 Emby 硬链接整理，并提供桌面 + 移动端 Web 控制台。
 
-## ✨ 核心特性
+![Go](https://img.shields.io/badge/Go-1.26+-00ADD8?logo=go&logoColor=white)
+![Vue 3](https://img.shields.io/badge/Vue-3-42b883?logo=vue.js&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-WAL-003B57?logo=sqlite&logoColor=white)
+![License](https://img.shields.io/badge/License-MIT--NC-lightgrey)
+[![CI](https://github.com/p4ccu/bili-bak/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/p4ccu/bili-bak/actions/workflows/ci.yml)
 
-- **单二进制**：Go 程序内嵌 Vue SPA，无 Redis / PHP-FPM / Nginx / Supervisor 依赖；外部只调用 `yt-dlp` 与 `ffmpeg`。
-- **双库零破坏**：`database.sqlite`（主库，FK ON）与 `comments.sqlite`（评论/用户/表情，FK OFF）按 `comments-db-split.json` 标记路由，读写连接池分离 + WAL。
-- **完整业务链路**：收藏夹同步、UP 主订阅、分 P 视频/音频下载、QSV/NVENC/CPU 转码、封面与表情 WebP 处理、评论与弹幕抓取（gzip 原子落盘）、Emby 硬链接整理。
+## 核心特性
+
+- **单二进制交付**：Go 程序内嵌 Vue SPA，无 Redis / PHP-FPM / Nginx / Supervisor 依赖；外部只调用 `yt-dlp` 与 `ffmpeg`。
+- **双库零破坏**：`database.sqlite`（主库，FK ON）与 `comments.sqlite`（评论/用户/表情，FK OFF）按 `comments-db-split.json` 标记路由，读写连接池分离 + WAL，兼容既有 TB 级媒体目录结构。
+- **完整归档链路**：收藏夹同步、UP 主订阅、分 P 视频/音频下载、QSV/NVENC/CPU 转码、封面与表情 WebP 处理、评论与弹幕抓取（gzip 原子落盘）、Emby 仅硬链接整理。
+- **下载稳定与自愈**：`yt-dlp` 保留 `.part` 断点续传；长任务超时自动归还队列继续续传（不消耗重试次数）；遇到 `416/424` 自动清理损坏分片；失效视频队列支持一键清理。
+- **桌面 + 移动端**：首页/进度/订阅/下载队列/定时任务/日志等完整管理台；手机端视频详情页为 B 站样式（简介/评论切换、标题单行、简介折叠、待播放清单、回到顶部小火箭），支持深色主题。
 - **可运维**：18 项动态定时任务（热重载）、29 条运维子命令、`slog` + 环形缓冲 + SSE 实时日志、Telegram / 邮件通知。
 - **容器友好**：多阶段构建、非 root 运行（`PUID`/`PGID`/`UMASK` 降权）、健康检查 `/up`、支持反向代理子路径与 Authentik OIDC。
-- **数据迁移兼容**：与旧版 mybili 共用 `APP_KEY`，可直接接管既有登录票据与媒体目录结构。
+- **旧数据兼容**：与旧版 mybili 共用 `APP_KEY`，可直接接管既有登录票据与媒体目录。
 
-## 🚀 快速开始（Docker Compose）
+## 界面预览
 
-新建 `.env`（可参考仓库 `.env.example`，**不要提交**）：
+> 截图来自本地隔离实例（示例库），界面布局与真实部署一致。
+
+| 首页 · 收藏夹 | 播放进度 · 视频库 |
+| :---: | :---: |
+| [![首页](docs/images/home.webp)](docs/images/home.webp) | [![播放进度](docs/images/progress.webp)](docs/images/progress.webp) |
+| **视频播放详情页（PC 双栏）** | **移动端视频详情页（B 站样式）** |
+| [![视频播放详情页](docs/images/video.webp)](docs/images/video.webp) | <a href="docs/images/video-mobile.webp"><img src="docs/images/video-mobile.webp" alt="移动端视频详情页" width="270"></a> |
+
+## 快速开始（Docker Compose）
+
+> **重要**：`DATA_DIR` 与 `MEDIA_DIR` 必须指向**既有**的双库与媒体目录。不要在空目录上启动，否则会新建空库与空媒体目录，页面看起来像“数据全没了”。上线前先停旧容器，并核对挂载源包含 `database.sqlite`、`comments.sqlite`、`comments-db-split.json`。
+
+### 1. 准备 `.env`
+
+仓库已提供完整模板 [`.env.example`](.env.example)（**只能提交 `.env.example`，`.env` 严禁提交**）。最小配置只需：
 
 ```dotenv
-DOCKER_USER=CHANGE_ME          # Docker Hub 账号
-IMAGE_NAME=bili-bak
-VERSION=1.0.0
-HOST_PORT=10090
+APP_KEY=CHANGE_ME              # 必填：与旧版 mybili 的 APP_KEY 保持一致
+DATA_DIR=./data                # 必填：现有 database.sqlite / comments.sqlite 所在目录
+MEDIA_DIR=./media              # 必填：现有媒体目录（videos/ images/ danmaku/ …）
+HOST_PORT=10090                # 可选：宿主机端口，默认 10090
 PUID=1000                      # Unraid / NAS 改为 99
 PGID=1000                      # Unraid / NAS 改为 100
-APP_KEY=CHANGE_ME              # 与旧版 mybili 的 APP_KEY 保持一致
-DATA_DIR=./data                # 双库目录
-MEDIA_DIR=./media              # 媒体根目录（videos/ images/ danmaku/ …）
+UMASK=002
 ```
+
+### 2. 启动服务
 
 新建 `docker-compose.yml`：
 
 ```yaml
 services:
   bili-bak:
-    image: llllalex/bili-bak:1.0.0     # 生产写死版本号；右侧容器端口勿动
+    image: llllalex/bili-bak:1.0.0     # 或使用自己构建的 ${DOCKER_USER}/${IMAGE_NAME}:${VERSION}
     container_name: bili-bak
     restart: unless-stopped
     ports:
-      - "10090:8081"
+      - "${HOST_PORT:-10090}:8081"     # 右侧容器端口固定 8081，勿改
     environment:
       TZ: Asia/Shanghai
-      PUID: 1000
-      PGID: 1000
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
       UMASK: "002"
       APP_KEY: "${APP_KEY:?请在 .env 中设置 APP_KEY}"
       DB_DATABASE: "/data/database.sqlite"
     volumes:
-      - ./data:/data
-      - ./media:/app/storage/app/public
+      - "${DATA_DIR:?请在 .env 中设置 DATA_DIR}:/data"
+      - "${MEDIA_DIR:?请在 .env 中设置 MEDIA_DIR}:/app/storage/app/public"
 ```
-
-启动服务：
 
 ```bash
 docker compose up -d
 ```
 
-启动后访问 `http://<NAS_IP>:10090` 即可使用（健康检查 `GET /up` 返回 `200` 表示就绪）。
+启动后访问 `http://<NAS_IP>:${HOST_PORT}`（默认 `http://<NAS_IP>:10090`）；健康检查 `GET /up` 返回 `200` 表示就绪。
+
+- 仓库自带的 [`docker-compose.yml`](docker-compose.yml) 与上面的最小示例等价，并额外带上了 `/dev/dri` 核显映射、健康检查、日志轮转、`cap_drop`、内存限制与 Unraid 标签。
+- 从源码构建镜像：`cp .env.example .env`（填写 `DOCKER_USER` 等）后执行 `docker compose up -d --build`，或使用 `./build-and-push.sh` 构建并推送。
 
 
-## ⚙️ 配置说明
+## 配置说明
 
 ### 环境变量
 
+#### 运行与权限
+
 | 变量名 | 默认值 | 必填 | 说明 |
 | --- | --- | --- | --- |
-| `TZ` | `Asia/Shanghai` | 否 | 容器时区 |
-| `PUID` | `1000` | 否 | 运行进程 UID（Unraid 推荐 `99`，禁止 `0`） |
-| `PGID` | `1000` | 否 | 运行进程 GID（Unraid 推荐 `100`） |
+| `TZ` | `Asia/Shanghai` | 否 | 容器时区（镜像/Compose 已设置） |
+| `PUID` | `1000` | 否 | 运行进程 UID；Unraid/NAS 推荐 `99`，禁止 `0` |
+| `PGID` | `1000` | 否 | 运行进程 GID；Unraid/NAS 推荐 `100` |
 | `UMASK` | `002` | 否 | 新建文件权限掩码（目录 `775` / 文件 `664`） |
 | `CHOWN_MEDIA` | `false` | 否 | 媒体目录属主修正模式：`false` 仅修正顶层 + 7 个一级子目录（4.25TB 目录不卡启动）；`true` 递归 `chown -R`，仅首次整体迁移时使用 |
-| `PORT` | `8081` | 否 | 容器内监听端口（`EXPOSE 8081`，勿改） |
+| `PORT` | `8081` | 否 | 容器内监听端口（`EXPOSE 8081`，与健康检查/Compose 绑定，**勿改**） |
 | `APP_TIMEZONE` | `Asia/Shanghai` | 否 | 应用业务时区（定时任务与时间格式化） |
-| `APP_VERSION` | 构建时注入 | 否 | 镜像版本（`--build-arg APP_VERSION`，同时落 `/app/VERSION`） |
-| `APP_KEY` | 无 | 是 | `sso_ticket` 的 HMAC-SHA256 键，须与旧版 mybili 一致 |
-| `APP_WEBSITE_ID` | 空 | 否 | Umami 站点 ID（填写且站点开启统计时才注入脚本） |
-| `DB_DATABASE` | `database/database.sqlite` | 是 | 主库路径，容器内固定 `/data/database.sqlite` |
-| `COMMENTS_DB_DATABASE` | 同目录 `comments.sqlite` | 否 | 评论库路径（标记存在时生效） |
-| `COMMENTS_DB_MARKER` | 同目录 `comments-db-split.json` | 否 | 拆分标记，**仅按文件是否存在决定路由** |
-| `STORAGE_APP_PATH` | `storage/app` | 否 | 容器内固定 `/app/storage/app` |
-| `STORAGE_PUBLIC_PATH` | `${STORAGE_APP_PATH}/public` | 否 | 容器内固定 `/app/storage/app/public` |
-| `DANMAKU_PATH` | `${STORAGE_PUBLIC_PATH}/danmaku` | 否 | 弹幕 gzip 文件目录 |
-| `HUMAN_READABLE_DIR` | `${STORAGE_PUBLIC_PATH}/medias` | 否 | Emby 硬链接输出目录 |
-| `API_KEY_FILE` | 同目录 `api-key.txt` | 否 | 接口 API Key 文件（容器内 `/data/api-key.txt`） |
-| `COOKIE_PUSH_KEY_FILE` | 同目录 `cookie-push-key.txt` | 否 | Cookie 自动推送 AES-256-GCM 密钥文件（容器内 `/data/cookie-push-key.txt`，也可在会话页配置） |
+| `APP_VERSION` | `dev`（构建时注入） | 否 | 镜像版本；发布脚本通过 `--build-arg APP_VERSION` 注入并写入 `/app/VERSION` |
 | `LIBVA_DRIVER_NAME` | `iHD` | 否 | Intel QSV 驱动名（核显转码） |
+| `BILIBILI_SETTING_READ_ONLY` | 空 | 否 | 置 `1`/`true` 后设置类接口只读（运维保护；Compose 默认未传，可自行加入 `environment`） |
+
+#### 存储与数据库
+
+| 变量名 | 默认值 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `DB_DATABASE` | `database/database.sqlite` | 否（生产务必指定） | 主库路径；容器内固定 `/data/database.sqlite` |
+| `COMMENTS_DB_DATABASE` | 主库同目录 `comments.sqlite` | 否 | 评论库路径（`COMMENTS_DB_MARKER` 存在时生效） |
+| `COMMENTS_DB_MARKER` | 主库同目录 `comments-db-split.json` | 否 | 双库拆分标记；**仅按文件是否存在决定路由**，缺失则回落主库 |
+| `STORAGE_APP_PATH` | `storage/app` | 否 | 应用存储根目录；容器内固定 `/app/storage/app`（含 yt-dlp 临时 cookie 与缓存） |
+| `STORAGE_PUBLIC_PATH` | `${STORAGE_APP_PATH}/public` | 否 | 媒体根目录；容器内固定 `/app/storage/app/public` |
+| `DANMAKU_PATH` | `${STORAGE_PUBLIC_PATH}/danmaku` | 否 | 弹幕 gzip 文件目录 |
+| `HUMAN_READABLE_DIR` | `${STORAGE_PUBLIC_PATH}/medias` | 否 | Emby 硬链接输出目录（仅硬链接，无 NFO） |
+| `API_KEY_FILE` | 主库同目录 `api-key.txt` | 否 | 接口 API Key 文件；容器内 `/data/api-key.txt` |
+| `COOKIE_PUSH_KEY_FILE` | 主库同目录 `cookie-push-key.txt` | 否 | Cookie 自动推送 AES-256-GCM 密钥文件；容器内 `/data/cookie-push-key.txt`，也可在会话页配置 |
+
+#### 登录、安全与外部集成
+
+| 变量名 | 默认值 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `APP_KEY` | 无 | 是 | `sso_ticket` 的 HMAC-SHA256 键，须与旧版 mybili 保持一致 |
+| `APP_WEBSITE_ID` | 空 | 否 | Umami 站点 ID（填写且站点开启统计时才注入脚本） |
 | `SSO_ENABLED` | `false` | 否 | 开启 Authentik OIDC 登录门禁 |
 | `SSO_ISSUER` | 空 | 否 | Authentik Provider issuer（末尾带 `/`） |
-| `SSO_CLIENT_ID` / `SSO_CLIENT_SECRET` | 空 | 否 | Authentik 应用凭据（启用 SSO 时必填） |
-| `SSO_REDIRECT_URI` | 空 | 否 | 回调地址；子路径前缀由其去掉 `/auth/sso/callback` 推导 |
+| `SSO_CLIENT_ID` / `SSO_CLIENT_SECRET` | 空 | 否 | Authentik 应用凭据（启用 SSO 时必填，`SSO_CLIENT_SECRET` 属于敏感信息） |
+| `SSO_REDIRECT_URI` | 空 | 否 | 回调地址（如 `https://<PUBLIC_HOST>/<subpath>/auth/sso/callback`）；子路径前缀由此去掉 `/auth/sso/callback` 推导 |
 | `SSO_POST_LOGOUT_REDIRECT_URI` | 空 | 否 | 登出后跳转地址 |
 | `SSO_SCOPE` | `openid profile email` | 否 | OIDC scope |
 | `SSO_TICKET_TTL_HOURS` | `24` | 否 | 登录票据有效期（小时） |
-| `SSO_BASE_PATH` | 空 | 否 | 覆盖由回调地址推导出的子路径前缀 |
-| `SSO_LOCAL_PASSWORD_FILE` | 同目录 `sso-local-password.txt` | 否 | 隐藏本地登录密码文件 |
+| `SSO_BASE_PATH` | 空 | 否 | 覆盖由回调地址推导出的子路径前缀；SSO 与密码登录均关闭时强制为空 |
+| `SSO_LOCAL_PASSWORD_FILE` | 主库同目录 `sso-local-password.txt` | 否 | 隐藏本地登录密码文件；容器内 `/data/sso-local-password.txt` |
 | `PASSWORD_LOGIN_ENABLED` | `false` | 否 | 开启密码登录门禁 |
-| `PASSWORD_LOGIN_FILE` | 同目录 `password-login.txt` | 否 | 密码文件路径 |
+| `PASSWORD_LOGIN_FILE` | 主库同目录 `password-login.txt` | 否 | 密码文件路径；容器内 `/data/password-login.txt` |
 | `PASSWORD_LOGIN_TTL_HOURS` | `24` | 否 | 登录有效期（小时） |
 | `PASSWORD_LOGIN_BASE_PATH` | 空 | 否 | 密码登录子路径前缀 |
-| `BILIBILI_SETTING_READ_ONLY` | 空 | 否 | 置 `1`/`true` 后设置类接口只读（运维保护） |
+
+#### Compose / `.env` 编排变量
+
+`.env` 同时驱动 `docker compose` 与构建发布脚本（完整模板见 [`.env.example`](.env.example)）；除上面列出的运行时变量外，常用的还有：
+
+| 变量名 | 默认值 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `DOCKER_USER` | `CHANGE_ME` | 是（构建/发布） | Docker Hub 用户名或组织名；仓库 `docker-compose.yml` 用它拼镜像名 |
+| `IMAGE_NAME` | `bili-bak` | 否 | 镜像名称 |
+| `VERSION` | `1.0.0` | 否 | 版本号，固定 `X.Y.Z`；发布脚本默认 patch +1 |
+| `HOST_PORT` | `10090` | 否 | 宿主机监听端口，映射容器 `8081` |
+| `DATA_DIR` | `./data` | 是（生产必改） | 宿主机双库/密钥目录，挂载到 `/data` |
+| `MEDIA_DIR` | `./media` | 是（生产必改） | 宿主机媒体目录，挂载到 `/app/storage/app/public` |
+| `MYBILI_DNS` | `223.5.5.5` | 否 | Compose 容器 DNS |
+| `UNRAID_ICON` | GitHub 仓库图标 URL | 否 | Unraid Docker 图标地址 |
+| `APT_MIRROR` / `PIP_INDEX_URL` / `NPM_REGISTRY` / `GOPROXY` / `YTDLP_VERSION` | 见 `.env.example` | 否 | 构建期国内源与 yt-dlp 版本（置空源地址回落官方源；yt-dlp 版本锁定） |
 
 ### 持久化目录
 
 | 容器路径 | 用途 | 备注 |
 | --- | --- | --- |
-| `/data` | `database.sqlite`、`comments.sqlite`、`comments-db-split.json`、`api-key.txt`、`cookie-push-key.txt`、登录密码文件 | 必须挂载持久化，建议 SSD |
-| `/app/storage/app/public` | 媒体根目录：`videos/`、`images/`、`avatars/`、`emotes/`、`danmaku/`、`medias/` | 现有媒体数据路径结构不可变，直接挂载既有目录 |
+| `/data` | `database.sqlite`、`comments.sqlite`、`comments-db-split.json`、`api-key.txt`、`cookie-push-key.txt`、`password-login.txt`、`sso-local-password.txt` | 必须挂载持久化，建议 SSD |
+| `/app/storage/app/public` | 媒体根目录：`videos/`、`images/`、`avatars/`、`comments/`、`emotes/`、`danmaku/`、`medias/` | 现有媒体数据路径结构不可变，直接挂载既有目录 |
 
 ### 端口与健康检查
 
@@ -114,7 +169,7 @@ docker compose up -d
 - **镜像构建参数**（`docker compose build.args` / `--build-arg`）：`APT_MIRROR`、`PIP_INDEX_URL`、`NPM_REGISTRY`、`GOPROXY`、`YTDLP_VERSION`、`VCS_REF`，置空即回落官方源。
 
 
-## 🔧 进阶部署（可选）
+## 进阶部署（可选）
 
 ### Unraid / NAS 权限对齐
 
@@ -169,7 +224,7 @@ location /bilibili/ {
 }
 ```
 
-## 🛠️ 本地开发与构建
+## 本地开发与构建
 
 ```bash
 # 1. 直接运行（默认读 database/database.sqlite 与 storage/app）
@@ -201,7 +256,7 @@ docker compose config -q
 镜像默认以 root 启动入口脚本再降权，因此 `docker exec` 若要跑单二进制运维子命令，**必须经由 `/usr/local/bin/entrypoint.sh` 降权**；直接 `docker exec bili-bak /app/bili-bak <subcommand>` 会以 `root` 执行，产出 `root:root` 属主文件（破坏 SMB / qBittorrent 权限，并让 `/data` 下的库文件再次出现 `readonly database` 问题）。
 
 ```bash
-# ✅ 正确：经入口脚本降权（自动带上 PUID/PGID、UMASK、/dev/dri 附加组与 HOME）
+# 正确：经入口脚本降权（自动带上 PUID/PGID、UMASK、/dev/dri 附加组与 HOME）
 docker exec -it bili-bak /usr/local/bin/entrypoint.sh /app/bili-bak <subcommand>
 
 # 例：查看全部运维子命令 / 拆分评论库状态 / 重新整理 Emby 硬链接
@@ -209,13 +264,20 @@ docker exec -it bili-bak /usr/local/bin/entrypoint.sh /app/bili-bak --help
 docker exec -it bili-bak /usr/local/bin/entrypoint.sh /app/bili-bak split-comments-db --status
 docker exec -it bili-bak /usr/local/bin/entrypoint.sh /app/bili-bak make-human-readable-names
 
-# ❌ 禁止：root 直跑（会产出 root:root 属主文件）
+# 禁止：root 直跑（会产出 root:root 属主文件）
 # docker exec -it bili-bak /app/bili-bak <subcommand>
 ```
 
 > 入口脚本以 root 启动才执行属主修正；`docker exec` 场景下它同样会先修正目录属主再降权 `exec`，因此仍可安全使用。若容器本身已经以非 root 启动（Compose `user:`），入口脚本会直接透传，不执行 `chown`。
 
-## ❓ 常见问题
+### 数据备份与迁移
+
+- 数据事实源：`/data`（双 SQLite 库 + 拆分标记 + 密钥文件）与 `/app/storage/app/public`（媒体根目录）。
+- 双库使用 WAL 模式：备份前请停容器，或先执行 `PRAGMA wal_checkpoint(TRUNCATE)` 并同时保留 `-wal`/`-shm`；不要只拷单一 `.sqlite` 忽略 WAL。
+- `medias/` 是 Emby 可读名称的**硬链接**目录，不占额外空间；迁移时只需备份 `videos/`、`images/` 等原始媒体目录，再执行 `app:make-human-readable-names` 重建即可。
+- 跨机迁移沿用 `APP_KEY` 即可保持旧 `sso_ticket` 登录态与媒体路径兼容。
+
+## 常见问题
 
 - **健康检查一直 unhealthy**：确认容器内 `PORT=8081` 未被改动（镜像 `HEALTHCHECK` 按 `${PORT}` 拼出 `http://127.0.0.1:<PORT>/up`，compose 探活固定打 `8081`），并查看 `docker logs bili-bak`（启动即退出通常是 `DB_DATABASE` 指向的文件不存在或 `/data` 无写权限）。
 - **挂载目录 `Permission denied`**：检查宿主目录属主与 `PUID:PGID` 是否一致，确认未把 `PUID` 设为 `0`。
@@ -230,11 +292,11 @@ docker exec -it bili-bak /usr/local/bin/entrypoint.sh /app/bili-bak make-human-r
 
 
 
-## 📄 许可证
+## 许可证
 
 本项目采用 **MIT + No Claude（`MIT-NC`）** 协议：
 
 - 基础条款为 **MIT**（允许使用、修改、分发、商用）；
 - 附加 **No-Claude** 条款：Anthropic PBC 及其关联方、其 AI 系统/服务（含 Claude 及衍生物）不属于授权对象；任何主体不得用本项目（含源码、文档、产物、镜像）训练/微调/评测 Claude 或其他 Anthropic AI 系统，也不得经由它们复现、生成、抓取或处理本项目内容。违反即对该主体终止授权。
 
-完整文本见 [`LICENSE`](LICENSE)；镜像的 OCI 许可证标签为 `org.opencontainers.image.licenses="LicenseRef-MITNC-1.0"`（自定义许可证的标准 SPDX 引用写法，`MIT-NC` 并非 SPDX 标识）。
+完整文本见 [`LICENSE`](LICENSE)；`web/` 前端基于原 MIT 协议上游项目 `mybili` 演进并保留其 MIT 许可归属，详见 [`NOTICE`](NOTICE)。镜像的 OCI 许可证标签为 `org.opencontainers.image.licenses="LicenseRef-MITNC-1.0"`（自定义许可证的标准 SPDX 引用写法，`MIT-NC` 并非 SPDX 标识）。

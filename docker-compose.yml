@@ -58,6 +58,7 @@ services:
       DANMAKU_PATH: "/app/storage/app/public/danmaku"
       HUMAN_READABLE_DIR: "/app/storage/app/public/medias"
       API_KEY_FILE: "/data/api-key.txt"
+      COOKIE_PUSH_KEY_FILE: "${COOKIE_PUSH_KEY_FILE:-/data/cookie-push-key.txt}"
 
       # ---------- 票据签名密钥（必填，须与旧版 mybili 的 APP_KEY 一致）----------
       APP_KEY: "${APP_KEY:?请在 .env 中设置 APP_KEY（与旧版 mybili 的 Laravel APP_KEY 保持一致）}"
