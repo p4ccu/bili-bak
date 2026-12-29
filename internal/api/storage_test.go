@@ -69,6 +69,26 @@ func TestStorageHandlerServesFilesWithRange(t *testing.T) {
 	if !bytes.Equal(rec.Body.Bytes(), payload) {
 		t.Error("GET 响应体与文件内容不一致")
 	}
+	// 媒体缓存头：允许短时公开缓存（自动连播预热与正式播放复用），并由 ETag/Last-Modified 校验更新。
+	if cc := rec.Header().Get("Cache-Control"); cc != "public, max-age=3600" {
+		t.Errorf("Cache-Control = %q, want public, max-age=3600", cc)
+	}
+	etag := rec.Header().Get("ETag")
+	if etag == "" {
+		t.Error("ETag 不应为空")
+	}
+	if lm := rec.Header().Get("Last-Modified"); lm == "" {
+		t.Error("Last-Modified 不应为空")
+	}
+	// 条件请求命中 ETag → 304。
+	if rec304 := doStorageRequest(h, http.MethodGet, "/storage/videos/100.part1.mp4", map[string]string{"If-None-Match": etag}); rec304.Code != http.StatusNotModified {
+		t.Errorf("If-None-Match 状态码 = %d, want 304", rec304.Code)
+	}
+	// Range 请求同样携带缓存头（预热前段字节可被浏览器缓存）。
+	preheat := doStorageRequest(h, http.MethodGet, "/storage/videos/100.part1.mp4", map[string]string{"Range": "bytes=0-9"})
+	if cc := preheat.Header().Get("Cache-Control"); cc != "public, max-age=3600" {
+		t.Errorf("Range Cache-Control = %q, want public, max-age=3600", cc)
+	}
 
 	// 首个字节范围
 	rec = doStorageRequest(h, http.MethodGet, "/storage/videos/100.part1.mp4", map[string]string{"Range": "bytes=0-9"})

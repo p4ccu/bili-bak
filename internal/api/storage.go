@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"mime"
 	"net/http"
 	"os"
@@ -138,7 +139,12 @@ func (h *storageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer f.Close()
 
-	// ServeContent 处理 Content-Type、Range（206/416）、Last-Modified、HEAD。
+	// 媒体文件体积大且同名文件内容由归档流程整体替换：允许短时公开缓存，让自动连播的
+	// Range 预热与正式播放复用同一浏览器缓存条目；ETag 由 mtime+size 组成，配合
+	// ServeContent 的 If-None-Match / If-Modified-Since 条件请求，文件更新后自动失效。
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, info.ModTime().UnixNano(), info.Size()))
+	w.Header().Set("Cache-Control", "public, max-age=3600")
+	// ServeContent 处理 Content-Type、Range（206/416）、Last-Modified、ETag/304、HEAD。
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 
