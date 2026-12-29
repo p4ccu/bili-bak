@@ -6,7 +6,8 @@
     "scripts": {
         "dev": "vite --host",
         "build": "vite build",
-        "typecheck": "vue-tsc -b"
+        "typecheck": "vue-tsc -b",
+        "check:i18n": "node scripts/check-i18n.mjs"
     },
     "devDependencies": {
         "@tsconfig/node20": "^20.1.4",
