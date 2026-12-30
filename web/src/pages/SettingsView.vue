@@ -5,7 +5,7 @@
             <h1 class="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8 text-gray-800 text-center dark:text-zinc-100">{{ t('settings.title') }}</h1>
 
             <!-- 设置分组导航（第13项：分组化设置页） -->
-            <div class="flex flex-wrap justify-center gap-2 mb-8">
+            <div class="flex flex-wrap justify-center gap-2 mb-3">
                 <button v-for="tabItem in tabs" :key="tabItem.key" @click="tab = tabItem.key"
                     :class="[
                         'px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-200',
@@ -15,6 +15,16 @@
                     ]">
                     {{ tabItem.label }}
                 </button>
+            </div>
+            <!-- 定时任务配置已整合到定时任务进度页（单页闭环管理） -->
+            <div class="mb-8 flex justify-center">
+                <RouterLink to="/scheduled-tasks"
+                    class="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/[0.12] dark:bg-zinc-900/80 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:text-zinc-100">
+                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
+                    </svg>
+                    {{ t('settings.scheduled.openProgress') }}
+                </RouterLink>
             </div>
 
             <!-- 功能开关分组 -->
@@ -381,238 +391,182 @@
 
 
             <!-- 通知设置分组 -->
-            <div v-show="tab === 'notify'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
-                <h2 class="text-xl font-semibold mb-6 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
-                    <span class="inline-flex items-center">
-                        <svg class="w-5 h-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-5 5v-5z"></path>
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
-                        </svg>
-                        {{ t('settings.notificationSettings') }}
-                    </span>
+            <div v-show="tab === 'notify'" class="mb-6 space-y-4">
+                <h2 class="flex items-center text-xl font-semibold text-gray-800 dark:text-zinc-100">
+                    <svg class="h-5 w-5 mr-2 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-5 5v-5z"></path>
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 7h6m0 10v-3m-3 3h.01M9 17h.01M9 14h.01M12 14h.01M15 11h.01M12 11h.01M9 11h.01M7 21h10a2 2 0 002-2V5a2 2 0 00-2-2H7a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
+                    </svg>
+                    {{ t('settings.notificationSettings') }}
                 </h2>
 
-                <div class="space-y-6">
-                    <!-- Telegram Bot 启用/禁用 -->
-                    <div class="bg-blue-50 rounded-xl p-6 border border-blue-100 dark:border-blue-500/25 dark:bg-blue-500/10">
-                        <div class="flex items-center justify-between mb-4">
-                            <div class="flex items-center space-x-3">
-                                <div class="p-2 bg-blue-500 rounded-lg">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6 text-white">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5" />
-                                    </svg>
-
-                                </div>
-                                <div>
-                                    <h3 class="text-lg font-semibold text-gray-800">{{ t('settings.notifications.telegramBot') }}</h3>
-                                    <p class="text-sm text-gray-600">{{ t('settings.notifications.enableDescription') }}</p>
-                                </div>
+                <!-- Telegram 渠道卡片 -->
+                <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                    <div class="flex flex-col gap-3 border-b border-gray-200 px-4 py-4 dark:border-white/[0.07] sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                        <div class="flex min-w-0 items-start gap-3">
+                            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-blue-500 text-white">
+                                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M6 12 3.269 3.125A59.769 59.769 0 0 1 21.485 12 59.768 59.768 0 0 1 3.27 20.875L5.999 12Zm0 0h7.5"></path>
+                                </svg>
                             </div>
-                            <div class="flex items-center space-x-4">
-                                <label class="flex items-center space-x-2 cursor-pointer">
-                                    <input v-model="telegramBotEnabled" type="radio" value="off"
-                                        class="form-radio h-5 w-5 text-blue-600 rounded-full border-2 border-gray-300 focus:ring-2 focus:ring-blue-500 transition duration-200" />
-                                    <span class="text-gray-700 font-medium">{{ t('common.off') }}</span>
-                                </label>
-                                <label class="flex items-center space-x-2 cursor-pointer">
-                                    <input v-model="telegramBotEnabled" type="radio" value="on"
-                                        class="form-radio h-5 w-5 text-blue-600 rounded-full border-2 border-gray-300 focus:ring-2 focus:ring-blue-500 transition duration-200" />
-                                    <span class="text-gray-700 font-medium">{{ t('common.on') }}</span>
-                                </label>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Telegram 配置表单 - 仅在启用时显示 -->
-                    <div v-if="telegramBotEnabled === 'on'" class="space-y-6">
-                        <!-- API 域名配置 -->
-                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:shadow-none">
-                            <div class="flex items-start space-x-4">
-                                <div class="p-2 bg-green-100 rounded-lg flex-shrink-0">
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-6 text-green-600">
-                                        <path stroke-linecap="round" stroke-linejoin="round" d="M12.75 3.03v.568c0 .334.148.65.405.864l1.068.89c.442.369.535 1.01.216 1.49l-.51.766a2.25 2.25 0 0 1-1.161.886l-.143.048a1.107 1.107 0 0 0-.57 1.664c.369.555.169 1.307-.427 1.605L9 13.125l.423 1.059a.956.956 0 0 1-1.652.928l-.679-.906a1.125 1.125 0 0 0-1.906.172L4.5 15.75l-.612.153M12.75 3.031a9 9 0 0 0-8.862 12.872M12.75 3.031a9 9 0 0 1 6.69 14.036m0 0-.177-.529A2.25 2.25 0 0 0 17.128 15H16.5l-.324-.324a1.453 1.453 0 0 0-2.328.377l-.036.073a1.586 1.586 0 0 1-.982.816l-.99.282c-.55.157-.894.702-.8 1.267l.073.438c.08.474.49.821.97.821.846 0 1.598.542 1.865 1.345l.215.643m5.276-3.67a9.012 9.012 0 0 1-5.276 3.67m0 0a9 9 0 0 1-10.275-4.835M15.75 9c0 .896-.393 1.7-1.016 2.25" />
-                                    </svg>
-
-                                </div>
-                                <div class="flex-1 min-w-0">
-                                    <label class="block text-sm font-semibold text-gray-800 mb-2">
-                                        {{ t('settings.notifications.botApiUrl') }}
-                                        <span class="text-gray-500 font-normal ml-1">({{ t('common.optional') }})</span>
-                                    </label>
-                                    <input v-model="telegramBotApiUrl" type="url"
-                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200 text-sm dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500"
-                                        :placeholder="t('settings.placeholders.enterBotApiUrl')" />
-                                    <p class="text-xs text-gray-500 mt-2">{{ t('settings.notifications.botApiUrlDescription') }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Bot Token 配置 -->
-                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:shadow-none">
-                            <div class="flex items-start space-x-4">
-                                <div class="p-2 bg-yellow-100 rounded-lg flex-shrink-0">
-                                    <svg class="w-5 h-5 text-yellow-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z"></path>
-                                    </svg>
-                                </div>
-                                <div class="flex-1 min-w-0">
-                                    <label class="block text-sm font-semibold text-gray-800 mb-2">
-                                        {{ t('settings.notifications.botToken') }}
-                                        <span class="text-red-500 ml-1">*</span>
-                                    </label>
-                                    <input v-model="telegramBotToken" type="text"
-                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200 text-sm font-mono"
-                                        :placeholder="t('settings.placeholders.enterBotToken')" />
-                                    <p class="text-xs text-gray-500 mt-2">{{ t('settings.notifications.botTokenDescription') }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- Chat ID 配置 -->
-                        <div class="bg-white border border-gray-200 rounded-xl p-6 shadow-sm dark:border-white/[0.12] dark:bg-zinc-800/75 dark:shadow-none">
-                            <div class="flex items-start space-x-4">
-                                <div class="p-2 bg-purple-100 rounded-lg flex-shrink-0">
-                                    <svg class="w-5 h-5 text-purple-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 12h.01M12 12h.01M16 12h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z"></path>
-                                    </svg>
-                                </div>
-                                <div class="flex-1 min-w-0">
-                                    <label class="block text-sm font-semibold text-gray-800 mb-2">
-                                        {{ t('settings.notifications.chatId') }}
-                                        <span class="text-red-500 ml-1">*</span>
-                                    </label>
-                                    <input v-model="telegramChatId" type="text"
-                                        class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition duration-200 text-sm font-mono"
-                                        :placeholder="t('settings.placeholders.enterChatId')" />
-                                    <p class="text-xs text-gray-500 mt-2">{{ t('settings.notifications.chatIdDescription') }}</p>
-                                </div>
-                            </div>
-                        </div>
-
-                        <!-- 测试连接 -->
-                        <div class="bg-blue-50 border border-blue-200 rounded-xl p-6">
-                            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between space-y-4 sm:space-y-0">
-                                <div class="flex items-center space-x-3">
-                                    <div class="p-2 bg-blue-500 rounded-lg">
-                                        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                                        </svg>
-                                    </div>
-                                    <div>
-                                        <h3 class="text-sm font-semibold text-gray-800">{{ t('settings.notifications.connectionTest') }}</h3>
-                                        <p class="text-xs text-gray-600">{{ t('settings.notifications.testConnectionDescription') }}</p>
-                                    </div>
-                                </div>
-                                <button @click="testTelegramConnection"
-                                    :disabled="!telegramBotToken || !telegramChatId"
-                                    class="px-6 py-3 bg-blue-500 text-white rounded-lg hover:bg-blue-600 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 transition duration-200 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed min-w-max">
-                                    {{ t('settings.notifications.testConnection') }}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-
-
-            <!-- 邮件推送配置（第22项） -->
-            <div v-show="tab === 'notify'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
-                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
-                    {{ t('settings.mail.title') }}
-                </h2>
-                <p class="text-sm text-gray-500 mb-6">{{ t('settings.mail.subtitle') }}</p>
-
-                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.host') }}</label>
-                        <input type="text" v-model="mailConfig.host" placeholder="smtp.example.com"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.port') }}</label>
-                        <input type="number" min="1" max="65535" v-model.number="mailConfig.port"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.username') }}</label>
-                        <input type="text" v-model="mailConfig.username"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.password') }}</label>
-                        <input type="password" v-model="mailConfig.password" autocomplete="new-password"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.encryption') }}</label>
-                        <select v-model="mailConfig.encryption"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
-                            <option value="ssl">SSL</option>
-                            <option value="tls">STARTTLS</option>
-                            <option value="">NONE</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.fromAddress') }}</label>
-                        <input type="email" v-model="mailConfig.from_address" placeholder="noreply@example.com"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.fromName') }}</label>
-                        <input type="text" v-model="mailConfig.from_name"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
-                    </div>
-                    <div>
-                        <label class="block text-sm font-medium text-gray-700 mb-1">{{ t('settings.mail.to') }}</label>
-                        <input type="text" v-model="mailConfig.to" placeholder="me@example.com"
-                            class="w-full border border-gray-300 rounded-lg px-3 py-2 focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500">
-                    </div>
-                </div>
-
-                <div class="mt-6 flex items-center justify-between">
-                    <p class="text-xs text-gray-400">{{ t('settings.mail.retryHint') }}</p>
-                    <button @click="testMailConnection"
-                        :disabled="!mailConfig.host || !mailConfig.to"
-                        class="px-6 py-3 bg-purple-500 text-white rounded-lg hover:bg-purple-600 focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 transition duration-200 font-medium text-sm disabled:opacity-50 disabled:cursor-not-allowed">
-                        {{ t('settings.mail.testSend') }}
-                    </button>
-                </div>
-            </div>
-
-
-            <!-- 定时任务配置（第14项） -->
-            <div v-show="tab === 'scheduled'" class="bg-white rounded-lg shadow-lg p-6 mb-6 dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
-                <h2 class="text-xl font-semibold mb-2 text-gray-800 border-b border-gray-200 pb-3 dark:border-white/[0.07] dark:text-zinc-100">
-                    <span class="inline-flex items-center">{{ t('settings.scheduled.title') }}</span>
-                </h2>
-                <p class="text-sm text-gray-500 mb-6">{{ t('settings.scheduled.subtitle') }}</p>
-
-                <div class="space-y-3">
-                    <div v-for="task in scheduledTasks" :key="task.key"
-                        class="flex flex-col md:flex-row md:items-center gap-3 p-4 rounded-xl border border-gray-200 hover:border-purple-300 hover:shadow-sm transition-all duration-200 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:hover:border-white/20"
-                        :class="taskForm[task.key]?.enabled ? 'bg-white dark:bg-zinc-800/75' : 'bg-gray-50 opacity-80 dark:bg-zinc-800/40'">
-                        <div class="flex items-start gap-3 flex-1 min-w-0">
-                            <!-- 启用开关 -->
-                            <label class="relative inline-flex items-center cursor-pointer flex-shrink-0 mt-0.5">
-                                <input type="checkbox" v-model="taskForm[task.key].enabled" class="sr-only peer">
-                                <div class="w-11 h-6 bg-gray-200 peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-purple-300 rounded-full peer peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-purple-600"></div>
-                            </label>
                             <div class="min-w-0">
-                                <h3 class="font-semibold text-gray-800">{{ taskDisplayName(task) }}</h3>
-                                <p class="text-sm text-gray-500 leading-relaxed">{{ taskDisplayDescription(task) }}</p>
+                                <h3 class="text-base font-semibold text-gray-900 dark:text-zinc-100">{{ t('settings.notifications.telegramBot') }}</h3>
+                                <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ t('settings.notifications.enableDescription') }}</p>
                             </div>
                         </div>
-                        <div class="flex items-center gap-2 flex-shrink-0">
-                            <select v-model="taskForm[task.key].frequency"
-                                class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
-                                <option v-for="freq in frequencyLabels" :key="freq.value" :value="freq.value">{{ freq.label }}</option>
-                            </select>
-                            <input v-if="['daily','weekly'].includes(taskForm[task.key].frequency)" type="time"
-                                v-model="taskForm[task.key].time"
-                                class="text-sm border border-gray-300 rounded-lg px-3 py-2 bg-white focus:ring-2 focus:ring-purple-400 focus:border-purple-400 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100">
+                        <div class="flex shrink-0 flex-wrap items-center gap-3 sm:justify-end">
+                            <span class="rounded-md px-2 py-0.5 text-[11px] font-medium"
+                                :class="telegramBotEnabled === 'on'
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                                    : 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400'">
+                                {{ telegramBotEnabled === 'on' ? t('settings.notifications.statusEnabled') : t('settings.notifications.statusDisabled') }}
+                            </span>
+                            <button type="button" role="switch" :aria-checked="telegramBotEnabled === 'on'"
+                                :aria-label="t('settings.notifications.telegramBot')"
+                                class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
+                                :class="telegramBotEnabled === 'on' ? 'bg-blue-600' : 'bg-gray-300 dark:bg-zinc-700/70'"
+                                @click="telegramBotEnabled = telegramBotEnabled === 'on' ? 'off' : 'on'">
+                                <span class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
+                                    :class="telegramBotEnabled === 'on' ? 'translate-x-[18px]' : 'translate-x-[3px]'"></span>
+                            </button>
                         </div>
                     </div>
-                </div>
+
+                    <div class="p-4 sm:p-5">
+                        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                            <div>
+                                <label :class="labelClass">
+                                    {{ t('settings.notifications.botApiUrl') }}
+                                    <span class="ml-1 font-normal text-gray-400 dark:text-zinc-500">({{ t('common.optional') }})</span>
+                                </label>
+                                <input v-model="telegramBotApiUrl" type="url" :class="inputClass"
+                                    :placeholder="t('settings.placeholders.enterBotApiUrl')" />
+                                <p :class="hintClass">{{ t('settings.notifications.botApiUrlDescription') }}</p>
+                            </div>
+                            <div>
+                                <label :class="labelClass">
+                                    {{ t('settings.notifications.botToken') }}
+                                    <span class="ml-0.5 text-red-500">*</span>
+                                </label>
+                                <div class="relative">
+                                    <input v-model="telegramBotToken" :type="telegramTokenVisible ? 'text' : 'password'"
+                                        autocomplete="new-password" :class="[inputClass, 'pr-16 font-mono']"
+                                        :placeholder="t('settings.placeholders.enterBotToken')" />
+                                    <button type="button" @click="telegramTokenVisible = !telegramTokenVisible"
+                                        class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[11px] font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-100">
+                                        {{ telegramTokenVisible ? t('settings.security.apiKeyHide') : t('settings.security.apiKeyShow') }}
+                                    </button>
+                                </div>
+                                <p :class="hintClass">{{ t('settings.notifications.botTokenDescription') }}</p>
+                            </div>
+                            <div>
+                                <label :class="labelClass">
+                                    {{ t('settings.notifications.chatId') }}
+                                    <span class="ml-0.5 text-red-500">*</span>
+                                </label>
+                                <input v-model="telegramChatId" type="text" :class="[inputClass, 'font-mono']"
+                                    :placeholder="t('settings.placeholders.enterChatId')" />
+                                <p :class="hintClass">{{ t('settings.notifications.chatIdDescription') }}</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-3 border-t border-gray-200 bg-gray-50/70 px-4 py-3 dark:border-white/[0.07] dark:bg-zinc-950/40 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                        <p class="text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ t('settings.notifications.testConnectionHint') }}</p>
+                        <button type="button" @click="testTelegramConnection"
+                            :disabled="telegramTesting || !telegramBotToken || !telegramChatId" :class="testButtonClass">
+                            <svg v-if="telegramTesting" class="h-4 w-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
+                            </svg>
+                            {{ telegramTesting ? t('settings.notifications.testing') : t('settings.notifications.testConnection') }}
+                        </button>
+                    </div>
+                </section>
+
+                <!-- 邮件 SMTP 渠道卡片 -->
+                <section class="overflow-hidden rounded-xl border border-gray-200 bg-white shadow-sm dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                    <div class="flex flex-col gap-3 border-b border-gray-200 px-4 py-4 dark:border-white/[0.07] sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                        <div class="flex min-w-0 items-start gap-3">
+                            <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500 text-white">
+                                <svg class="h-5 w-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6" d="M3 7l9 6 9-6M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2z"></path>
+                                </svg>
+                            </div>
+                            <div class="min-w-0">
+                                <h3 class="text-base font-semibold text-gray-900 dark:text-zinc-100">{{ t('settings.notifications.mailChannel') }}</h3>
+                                <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ t('settings.mail.subtitle') }}</p>
+                            </div>
+                        </div>
+                        <div class="flex shrink-0 flex-wrap items-center gap-3 sm:justify-end">
+                            <span class="rounded-md px-2 py-0.5 text-[11px] font-medium"
+                                :class="mailConfigured
+                                    ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
+                                    : 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400'">
+                                {{ mailConfigured ? t('settings.notifications.statusConfigured') : t('settings.notifications.statusUnconfigured') }}
+                            </span>
+                        </div>
+                    </div>
+
+                    <div class="p-4 sm:p-5">
+                        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.host') }}</label>
+                                <input v-model="mailConfig.host" type="text" placeholder="smtp.example.com" :class="inputClass" />
+                            </div>
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.port') }}</label>
+                                <input v-model.number="mailConfig.port" type="number" min="1" max="65535" :class="inputClass" />
+                            </div>
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.username') }}</label>
+                                <input v-model="mailConfig.username" type="text" autocomplete="off" :class="[inputClass, 'font-mono']" />
+                            </div>
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.password') }}</label>
+                                <div class="relative">
+                                    <input v-model="mailConfig.password" :type="mailPasswordVisible ? 'text' : 'password'"
+                                        autocomplete="new-password" :class="[inputClass, 'pr-16 font-mono']" />
+                                    <button type="button" @click="mailPasswordVisible = !mailPasswordVisible"
+                                        class="absolute right-2 top-1/2 -translate-y-1/2 rounded-md px-2 py-1 text-[11px] font-medium text-gray-500 transition-colors hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-100">
+                                        {{ mailPasswordVisible ? t('settings.security.apiKeyHide') : t('settings.security.apiKeyShow') }}
+                                    </button>
+                                </div>
+                                <p :class="hintClass">{{ t('settings.mail.passwordDescription') }}</p>
+                            </div>
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.encryption') }}</label>
+                                <select v-model="mailConfig.encryption" :class="inputClass">
+                                    <option value="ssl">SSL</option>
+                                    <option value="tls">STARTTLS</option>
+                                    <option value="">NONE</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.fromAddress') }}</label>
+                                <input v-model="mailConfig.from_address" type="email" placeholder="noreply@example.com" :class="inputClass" />
+                            </div>
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.fromName') }}</label>
+                                <input v-model="mailConfig.from_name" type="text" :class="inputClass" />
+                            </div>
+                            <div>
+                                <label :class="labelClass">{{ t('settings.mail.to') }}</label>
+                                <input v-model="mailConfig.to" type="text" placeholder="me@example.com" :class="inputClass" />
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="flex flex-col gap-3 border-t border-gray-200 bg-gray-50/70 px-4 py-3 dark:border-white/[0.07] dark:bg-zinc-950/40 sm:flex-row sm:items-center sm:justify-between sm:px-5">
+                        <p class="text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ t('settings.mail.retryHint') }}</p>
+                        <button type="button" @click="testMailConnection"
+                            :disabled="mailTesting || !mailConfig.host || !mailConfig.to" :class="testButtonClass">
+                            <svg v-if="mailTesting" class="h-4 w-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
+                            </svg>
+                            {{ mailTesting ? t('settings.notifications.testing') : t('settings.mail.testSend') }}
+                        </button>
+                    </div>
+                </section>
             </div>
 
 
@@ -851,16 +805,17 @@
 
 <script lang="ts" setup>
 import { getFavList } from '@/api/fav';
-import { getSettings, saveSettings, getScheduledTasks, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getSecurityStatus, changePasswordLogin as changePasswordLoginAPI, getApiKey, rotateApiKey } from '@/api/settings';
+import { getSettings, saveSettings, testTelegramConnection as testTelegramAPI, testMailConnection as testMailAPI, getSecurityStatus, changePasswordLogin as changePasswordLoginAPI, getApiKey, rotateApiKey } from '@/api/settings';
 import { withBase } from '@/lib/url';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { confirmDialog } from '@/composables/dialog';
 import { useToast } from '@/composables/toast';
 
-const { t, te } = useI18n();
+const { t } = useI18n();
 const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 
 const showNotification = (msg: string, error = false) => {
@@ -914,6 +869,17 @@ const telegramBotEnabled = ref('off'); // off, on
 const telegramBotToken = ref('');
 const telegramChatId = ref('');
 const telegramBotApiUrl = ref('');
+// 通知渠道统一交互状态（测试发送 loading / 敏感字段掩码显示）
+const telegramTesting = ref(false);
+const mailTesting = ref(false);
+const telegramTokenVisible = ref(false);
+const mailPasswordVisible = ref(false);
+
+// 通知渠道统一表单样式（L1 渠道卡片 + L0 内凹输入框）
+const labelClass = 'mb-1 block text-sm font-medium text-gray-700 dark:text-zinc-300';
+const hintClass = 'mt-1 text-xs leading-relaxed text-gray-500 dark:text-zinc-500';
+const inputClass = 'w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 text-sm text-gray-800 transition-colors placeholder:text-gray-400 focus:border-blue-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500';
+const testButtonClass = 'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-700 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100';
 
 // 添加合集过滤相关的响应式数据
 const favExclude = ref({
@@ -935,7 +901,6 @@ const tabs = computed<{ key: string; label: string }[]>(() => {
     const list = [
         { key: 'general', label: t('settings.groups.general') },
         { key: 'filters', label: t('settings.groups.filters') },
-        { key: 'scheduled', label: t('settings.groups.scheduled') },
         { key: 'comments', label: t('settings.groups.comments') },
         { key: 'transcode', label: t('settings.groups.transcode') },
         { key: 'notify', label: t('settings.groups.notify') },
@@ -946,22 +911,6 @@ const tabs = computed<{ key: string; label: string }[]>(() => {
     }
     return list;
 });
-
-// ===== 定时任务配置（第14项） =====
-const scheduledTasks = ref<any[]>([]);
-const taskForm = ref<Record<string, { enabled: boolean; frequency: string; time: string }>>({});
-const frequencyValues = ref<string[]>([]);
-const frequencyLabels = computed(() => frequencyValues.value.map((freq) => ({ value: freq, label: freqLabel(freq) })));
-
-/** 定时任务名称/描述：优先前端按任务 key 映射，未命中时回落后端原值 */
-const taskDisplayName = (task: any): string => {
-    const key = `settings.scheduled.tasks.${task?.key}.name`;
-    return te(key) ? t(key) : (task?.name ?? task?.key ?? '');
-};
-const taskDisplayDescription = (task: any): string => {
-    const key = `settings.scheduled.tasks.${task?.key}.description`;
-    return te(key) ? t(key) : (task?.description ?? '');
-};
 
 // ===== 评论下载配置（第15项） =====
 const commentConfig = ref({
@@ -981,12 +930,13 @@ const transcodeConfig = ref({
     preset: 'veryfast',
 });
 
-/** 频率枚举标签（与 ScheduleConfigService::FREQUENCIES 对应） */
-const freqLabel = (freq: string) => t(`settings.scheduled.freq.${freq}`);
-
-/** 支持 /settings?tab=xxx 直达指定分组 */
+/** 支持 /settings?tab=xxx 直达指定分组；旧定时任务 Tab 链接重定向到定时任务进度页 */
 const applyInitialTab = () => {
     const queryTab = typeof route.query.tab === 'string' ? route.query.tab : '';
+    if (queryTab === 'scheduled') {
+        router.replace('/scheduled-tasks');
+        return;
+    }
     if (queryTab && tabs.value.some((item) => item.key === queryTab)) {
         tab.value = queryTab;
     }
@@ -1090,12 +1040,19 @@ const mailConfig = ref({
     to: '',
 });
 
+/** 邮件渠道配置完整度（仅用于卡片头部状态徽章，不改变提交字段） */
+const mailConfigured = computed(() => !!(mailConfig.value.host && mailConfig.value.to));
+
 const testMailConnection = async () => {
+    if (mailTesting.value) return;
+    mailTesting.value = true;
     try {
         const res = await testMailAPI();
         showNotification(res?.message ?? '', res?.code !== 0);
     } catch (e: any) {
         showNotification(t('settings.mail.testFailed') + ' ' + (e?.message ?? ''), true);
+    } finally {
+        mailTesting.value = false;
     }
 };
 
@@ -1126,8 +1083,7 @@ const saveSettingHandler = () => {
         telegram_bot_token: telegramBotToken.value,
         telegram_chat_id: telegramChatId.value,
         telegram_bot_api_url: telegramBotApiUrl.value,
-        // 定时任务 / 评论下载 / 转码配置（第14/15/19项）
-        scheduled_tasks: taskForm.value,
+        // 评论下载 / 转码配置（第15/19项；定时任务配置已迁移至定时任务进度页）
         comment_download_config: commentConfig.value,
         transcode_config: transcodeConfig.value,
         // 邮件推送配置（第22项）
@@ -1149,18 +1105,20 @@ const saveSettingHandler = () => {
 };
 
 const testTelegramConnection = async () => {
+    if (telegramTesting.value) return;
     if (!telegramBotToken.value || !telegramChatId.value) {
         showNotification(t('settings.notifications.fillRequiredFields'), true);
         return;
     }
 
+    telegramTesting.value = true;
     try {
         const response = await testTelegramAPI(
-            telegramBotToken.value, 
-            telegramChatId.value, 
+            telegramBotToken.value,
+            telegramChatId.value,
             telegramBotApiUrl.value
         );
-        
+
         if (response.result === true) {
             showNotification(t('settings.notifications.connectionSuccess'));
         } else {
@@ -1169,6 +1127,8 @@ const testTelegramConnection = async () => {
     } catch (error) {
         console.error('Connect Telegram Bot failed:', error);
         showNotification(t('settings.notifications.connectionError'), true);
+    } finally {
+        telegramTesting.value = false;
     }
 };
 
@@ -1191,21 +1151,6 @@ onMounted(()=>{
             name: item.title,
         }));
     })
-
-    // 定时任务注册表元数据（任务名/说明/默认频率/当前配置）
-    getScheduledTasks().then((data) => {
-        scheduledTasks.value = data.tasks ?? [];
-        const form: Record<string, { enabled: boolean; frequency: string; time: string }> = {};
-        for (const task of scheduledTasks.value) {
-            form[task.key] = {
-                enabled: task.current?.enabled ?? true,
-                frequency: task.current?.frequency ?? task.default?.frequency ?? 'daily',
-                time: task.current?.time ?? task.default?.time ?? '00:00',
-            };
-        }
-        taskForm.value = form;
-        frequencyValues.value = data.frequencies ?? [];
-    });
 
     getSettings().then((data)=>{
         nameExclude.value = data.name_exclude;

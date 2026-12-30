@@ -27,8 +27,8 @@ func TestRouterMountsAllRoutesAndRemovedMediaUsage(t *testing.T) {
 			uniqueAPI[r] = struct{}{}
 		}
 	}
-	if len(uniqueAPI) != 52 {
-		t.Fatalf("/api 有效路由数 = %d, want 52: %v", len(uniqueAPI), apiRoutes)
+	if len(uniqueAPI) != 53 {
+		t.Fatalf("/api 有效路由数 = %d, want 53: %v", len(uniqueAPI), apiRoutes)
 	}
 
 	authRouter := chi.NewRouter()

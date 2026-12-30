@@ -320,3 +320,17 @@
 | 评论任务（jobs） | adaptiveCommentLimit/infoStat 边界；手动 download_comments 写入拆分库 comments/comment_users，不修改既有 `comments_updated_at`、`updated_at`，NULL 保持 NULL；功能关闭不访问上游/不写评论，缺失视频忽略 | `internal/jobs/comment_jobs_test.go` |
 | CI 无样本库回落（testfixture） | `testdata/*_sample.sqlite` 缺失时按 `docs/refactor/schema_*.sql` 生成纯合成主库/评论库/标记（表规模与关键断言行一致：200 videos、255 parts、43 favorite_lists、23 subscriptions、249 danmaku_files 聚合 21849、11808 comments、9008 comment_users、3000 emotes）；样本存在时保持直接复制 | `internal/testfixture/fixture_test.go`（`TestSyntheticFixturesMatchContractScale`、`TestMaterializeFallsBackWhenSampleMissing`） |
 | 设置校验与限流（api） | 基础合法 payload、未知/路径穿越/控制字符/畸形 JSON key 被丢弃、switch 全量合法/非法值、telegram 开启/关闭字段；6 个排除对象缺失/类型/enum/条件字段；fav_exclude bool 容错与 selected 非空；scheduled_tasks 非法频率/H:i（含 24:00、9:00）与非法值项；comment_download_config 全部字段边界（负数/零值/上限/非整数/跳过）；transcode/mail 枚举、rune 超长（255/256）、端口/邮箱边界；settingInt/bool 类型矩阵；10 MiB+1 body 拒绝；rate limiter 默认窗口、最大/负数/零并发、Retry-After 向上取整、窗口恢复、clear、200 并发突发与窗口恢复 | `internal/api/settings_validation_test.go`、`internal/api/rate_limiter_test.go` |
+
+## 2026-12-30 追加：进度页深色封面尺寸、定时任务手动执行与单页配置整合、通知渠道统一
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 进度页明暗同尺寸 | 卡片与封面容器在浅色/深色下均为 1px 边框 + 相同 padding，切换主题时卡片宽、行高、封面图 0px 偏移 | `web/src/pages/ProgressView.vue`（`border border-transparent` + 统一 `p-3`/`rounded-xl`；进度条同理）；grep 确认进度相关组件无 dark-only padding/border |
+| 定时任务手动执行接口 | 合法 key 返回 200 并同步写 running/startedAt/lastRunAt/runCount；定时关闭（enabled=false）也允许触发且不改开关；运行中重复触发返回 409；未知 key 404；调度器未注入 503 | `internal/api/scheduled_task_run_test.go`、`internal/queue/scheduler_test.go`（`TestSchedulerTriggerTaskManual`） |
+| 手动执行防重入 | withoutOverlapping 任务占用 go_locks 与运行槽；无锁任务（comments_download）运行中重入返回 ErrScheduledTaskRunning；执行失败写回 failed/last_message | `internal/queue/scheduler_test.go` |
+| 进度页整合配置 | 草稿（开关/频率/时间）由 /api/system/scheduled-tasks 初始化，3s 轮询仅刷新运行态绝不覆盖未保存草稿；脏行显示「待保存」，底部悬浮条保存/重置；保存仅提交 scheduled_tasks 键 | `web/src/pages/ScheduledTasksProgressView.vue`；`pnpm run typecheck` + `pnpm run build` |
+| 设置页去重 | 移除定时任务 Tab/表单与 scheduled_tasks 提交键；`/settings?tab=scheduled` 重定向到 `/scheduled-tasks`；设置页与进度页均有明确入口 | `web/src/pages/SettingsView.vue`、`web/src/router.ts` |
+| 通知渠道统一 | Telegram 与 Email 使用相同 L1 渠道卡片（`dark:bg-zinc-900`+细边）、相同头部（图标/名称/状态徽章/开关位对齐）、统一 `grid-cols-1 md:grid-cols-2 gap-4`、L0 内凹输入、敏感字段掩码+显示切换、统一底部测试按钮 loading 与提示；JSON key 与接口不变 | `web/src/pages/SettingsView.vue`；`pnpm run typecheck` + `pnpm run build` |
+| i18n 门禁 | zh-CN/en-US key 对称、en 无中文/全角标点、占位符一致、无硬编码中文 | `cd web && corepack pnpm run check:i18n` |
+| Go 静态与全量测试 | gofmt 无输出、vet/build 通过、全量 -race 通过 | `gofmt -l cmd internal`、`go vet ./...`、`go build ./...`、`CGO_ENABLED=1 go test -race -count=1 ./...` |
+

@@ -17,6 +17,7 @@ import (
 	"github.com/p4ccu/bili-bak/internal/bilibili"
 	"github.com/p4ccu/bili-bak/internal/config"
 	"github.com/p4ccu/bili-bak/internal/logger"
+	"github.com/p4ccu/bili-bak/internal/queue"
 	"github.com/p4ccu/bili-bak/internal/service"
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
@@ -24,6 +25,11 @@ import (
 // SchedulerReloader 是定时调度器热重载接口（*queue.Scheduler 满足）。
 type SchedulerReloader interface {
 	Reload(ctx context.Context) error
+}
+
+// SchedulerTaskRunner 是定时任务手动触发接口（*queue.Scheduler 满足）。
+type SchedulerTaskRunner interface {
+	TriggerTask(ctx context.Context, taskKey string) error
 }
 
 // SystemToolsDeps 是系统/设置/Cookie/下载队列模块依赖。
@@ -178,6 +184,7 @@ func (h *SystemToolsHandler) Register(r chi.Router) {
 	r.Post("/api/settings/test-mail", h.testMail)
 	r.Get("/api/system/scheduled-tasks", h.scheduledTasks)
 	r.Get("/api/system/scheduled-tasks/progress", h.scheduledTasksProgress)
+	r.Post("/api/system/scheduled-tasks/{key}/run", h.runScheduledTask)
 	r.Get("/api/system/info", h.systemInfo)
 	r.Get("/api/system/logs", h.logs)
 	r.Post("/api/system/logs/clear", h.clearLogs)
@@ -473,6 +480,50 @@ func (h *SystemToolsHandler) scheduledTasks(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	_ = WriteJSON(w, http.StatusOK, res)
+}
+
+// runScheduledTask 处理 POST /api/system/scheduled-tasks/{key}/run：
+// 手动单次触发任意已注册定时任务（忽略定时启用开关且不修改配置；运行中返回 409 防重入）。
+func (h *SystemToolsHandler) runScheduledTask(w http.ResponseWriter, r *http.Request) {
+	key := strings.TrimSpace(chi.URLParam(r, "key"))
+	if key == "" {
+		_ = WriteJSON(w, http.StatusBadRequest, map[string]any{"success": false, "message": "缺少定时任务 key"})
+		return
+	}
+	runner, ok := h.scheduler.(SchedulerTaskRunner)
+	if !ok || runner == nil {
+		_ = WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+			"success": false,
+			"message": "调度器未连接，无法手动执行",
+		})
+		return
+	}
+	if err := runner.TriggerTask(r.Context(), key); err != nil {
+		switch {
+		case errors.Is(err, queue.ErrUnknownScheduledTask):
+			_ = WriteJSON(w, http.StatusNotFound, map[string]any{"success": false, "message": "未知的定时任务"})
+		case errors.Is(err, queue.ErrScheduledTaskRunning):
+			_ = WriteJSON(w, http.StatusConflict, map[string]any{
+				"success": false,
+				"running": true,
+				"message": "任务正在运行中，请等待当前执行结束",
+			})
+		case errors.Is(err, queue.ErrScheduledTaskNoHandler):
+			_ = WriteJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"success": false,
+				"message": "任务执行器未注册，无法手动执行",
+			})
+		default:
+			_ = WriteJSON(w, http.StatusInternalServerError, map[string]any{"success": false, "message": "手动执行触发失败"})
+		}
+		return
+	}
+	_ = WriteJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"key":     key,
+		"running": true,
+		"message": "已触发手动执行",
+	})
 }
 
 func (h *SystemToolsHandler) systemInfo(w http.ResponseWriter, r *http.Request) {

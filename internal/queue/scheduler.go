@@ -413,6 +413,110 @@ func (s *Scheduler) RunTask(ctx context.Context, taskKey string) (bool, error) {
 	return s.runTask(ctx, strings.TrimSpace(taskKey))
 }
 
+// 手动触发错误（供 HTTP 层映射状态码）：
+//   - ErrUnknownScheduledTask：key 不在 18 项注册表中；
+//   - ErrScheduledTaskRunning：任务正在运行（运行槽或 withoutOverlapping 互斥锁被占用）；
+//   - ErrScheduledTaskNoHandler：任务未注册执行器。
+var (
+	ErrUnknownScheduledTask   = errors.New("queue: 未知定时任务")
+	ErrScheduledTaskRunning   = errors.New("queue: 定时任务正在运行中")
+	ErrScheduledTaskNoHandler = errors.New("queue: 定时任务执行器未注册")
+)
+
+// TriggerTask 手动单次触发指定定时任务（供定时任务进度页“手动执行”按钮使用）：
+//   - 校验 key 属于 18 项注册任务（否则 ErrUnknownScheduledTask）；
+//   - 忽略该任务的定时启用开关与运行时闸门，支持“定时关闭”时单次立即触发，且不修改任何配置；
+//   - 复用并发互斥/防重入：本进程运行槽与 withoutOverlapping 的 go_locks 租约锁占用时返回
+//     ErrScheduledTaskRunning，不重复并行拉起；
+//   - 同步写入 running/startedAt/lastRunAt/runCount（进度页轮询即可看到运行态），
+//     实际执行在后台 goroutine 完成并回写最近执行结果。
+func (s *Scheduler) TriggerTask(ctx context.Context, taskKey string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	taskKey = strings.TrimSpace(taskKey)
+	def, ok := TaskDefByKey(taskKey)
+	if !ok {
+		return fmt.Errorf("%w: %q", ErrUnknownScheduledTask, taskKey)
+	}
+
+	s.mu.RLock()
+	alreadyRunning := s.running[taskKey]
+	fn, hasHandler := s.handlers[taskKey]
+	cfg, hasCfg := s.configs[taskKey]
+	s.mu.RUnlock()
+	if alreadyRunning {
+		return fmt.Errorf("%w: %s", ErrScheduledTaskRunning, taskKey)
+	}
+	if !hasHandler || fn == nil {
+		return fmt.Errorf("%w: %s", ErrScheduledTaskNoHandler, taskKey)
+	}
+	if !hasCfg {
+		cfg = ResolveTaskConfig(nil, def)
+	}
+
+	// withoutOverlapping：与 cron 触发共用 go_locks `schedule:{taskKey}` 租约锁。
+	var held *Lock
+	if cfg.WithoutOverlapping {
+		lock, acquired, err := s.locks.Acquire(ctx, ScheduleLockKey(taskKey), s.overlapTTL)
+		if err != nil {
+			return fmt.Errorf("queue: 手动触发 %s 获取互斥锁失败: %w", taskKey, err)
+		}
+		if !acquired {
+			s.mu.RLock()
+			localRunning := s.running[taskKey]
+			s.mu.RUnlock()
+			if !localRunning {
+				s.recordSkip(taskKey, TaskStatusSkippedOverlap, "上次执行尚未结束")
+			}
+			s.logInfo("queue: 定时任务上次执行尚未结束，跳过手动触发", "task", taskKey)
+			return fmt.Errorf("%w: %s", ErrScheduledTaskRunning, taskKey)
+		}
+		held = lock
+	}
+
+	// 原子占用运行槽：与并发的手动触发/cron 触发互斥，占不到则释放刚获取的锁。
+	s.mu.Lock()
+	if s.running[taskKey] {
+		s.mu.Unlock()
+		if held != nil {
+			_, _ = held.Release(context.WithoutCancel(ctx))
+		}
+		return fmt.Errorf("%w: %s", ErrScheduledTaskRunning, taskKey)
+	}
+	now := s.now()
+	s.running[taskKey] = true
+	rt := s.runtimeStateLocked(taskKey)
+	rt.startedAt = now
+	rt.lastStatus = TaskStatusRunning
+	rt.lastMessage = ""
+	rt.lastRunAt = now
+	rt.runCount++
+	s.mu.Unlock()
+
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		runCtx := s.context()
+		if s.taskTimeout > 0 {
+			var cancel context.CancelFunc
+			runCtx, cancel = context.WithTimeout(runCtx, s.taskTimeout)
+			defer cancel()
+		}
+		runErr := invokeTask(runCtx, fn, def)
+		if held != nil {
+			_, _ = held.Release(context.WithoutCancel(runCtx))
+		}
+		s.finishRun(taskKey, runErr)
+		if runErr != nil {
+			s.logError("queue: 手动执行定时任务失败", "task", taskKey, "error", runErr)
+			return
+		}
+		s.logInfo("queue: 手动执行定时任务完成", "task", taskKey)
+	}()
+	return nil
+}
+
 func (s *Scheduler) runTask(ctx context.Context, taskKey string) (bool, error) {
 	def, ok := TaskDefByKey(taskKey)
 	if !ok {

@@ -720,3 +720,18 @@
 | 夹具自测 | `go test -count=1 ./internal/testfixture` | 通过（表规模、聚合 count、回落生成/存在复制分支） |
 | 干净环境全量（模拟 CI） | 将 `testdata/*.sqlite` 移至 `/tmp` 后执行 `go vet ./... && CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（全部 13 个包 ok，EXIT=0） |
 | 恢复样本回归 | 还原 `testdata/*.sqlite` 后 `go test -count=1 ./...` | 通过（全部 13 个包 ok） |
+
+## 2026-12-30 追加：进度页深色封面尺寸、定时任务手动执行与单页配置整合、通知渠道统一
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 静态/构建（Go） | `gofmt -l cmd internal`、`go vet ./...`、`go build ./...` | 通过（无输出，GO_STATIC_OK） |
+| 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
+| 新增接口/调度器用例 | `go test -race -count=1 -run 'TestSchedulerTriggerTaskManual\|TestScheduledTaskManualRunEndpoint' ./internal/queue ./internal/api` | 通过 |
+| 路由计数 | `internal/api/router_routes_test.go` 52 → 53（新增 `POST /api/system/scheduled-tasks/{key}/run`） | 通过 |
+| 前端类型检查 | `cd web && corepack pnpm run typecheck`（vue-tsc -b） | 通过 |
+| 前端 i18n 门禁 | `cd web && corepack pnpm run check:i18n` | 通过（zh/en 各 899 keys 对称、无硬编码中文） |
+| 前端构建 | `cd web && corepack pnpm run build` | 通过（170 modules，dist 产物正常） |
+| 进度页尺寸修复 | `ProgressView.vue` 卡片/封面/进度条均补齐浅色 `border border-transparent` 与统一 `p-3`，无 dark-only padding/border | 已修复 |
+| 备注 | 本机未直接安装 pnpm，使用 `corepack pnpm`（9.15.9，与 packageManager 一致）执行前端门禁 | 已验证 |
+

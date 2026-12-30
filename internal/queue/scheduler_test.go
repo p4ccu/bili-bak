@@ -313,6 +313,111 @@ func TestSchedulerRunTaskGatesOverlapAndErrors(t *testing.T) {
 	}
 }
 
+func TestSchedulerTriggerTaskManual(t *testing.T) {
+	env := newQueueEnv(t)
+	ctx := context.Background()
+	sched := newTestScheduler(t, env, -1)
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("Reload 失败: %v", err)
+	}
+
+	// 1) 未知 key / 未注册执行器立即报错。
+	if err := sched.TriggerTask(ctx, "no_such_task"); !errors.Is(err, ErrUnknownScheduledTask) {
+		t.Errorf("未知任务 TriggerTask err = %v, want ErrUnknownScheduledTask", err)
+	}
+	if err := sched.TriggerTask(ctx, "freeze_fix"); !errors.Is(err, ErrScheduledTaskNoHandler) {
+		t.Errorf("未注册执行器 TriggerTask err = %v, want ErrScheduledTaskNoHandler", err)
+	}
+
+	// 2) 定时关闭（enabled=false）的任务仍允许手动单次触发，且不修改开关。
+	env.setSetting(t, storage.SettingScheduledTasks, map[string]any{
+		"download_queue": map[string]any{"enabled": false},
+	})
+	if err := sched.Reload(ctx); err != nil {
+		t.Fatalf("Reload 失败: %v", err)
+	}
+	if cfg, _ := sched.TaskConfig("download_queue"); cfg.Enabled {
+		t.Fatal("download_queue 应已禁用")
+	}
+	started := make(chan struct{})
+	release := make(chan struct{})
+	var runs atomic.Int64
+	sched.Handle("download_queue", func(ctx context.Context, _ TaskDef) error {
+		runs.Add(1)
+		close(started)
+		<-release
+		return nil
+	})
+	if err := sched.TriggerTask(ctx, "download_queue"); err != nil {
+		t.Fatalf("禁用任务手动触发 = %v, want nil", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("等待手动触发任务开始超时")
+	}
+	st, ok := snapshotByKey(sched.Snapshot(), "download_queue")
+	if !ok || !st.Running || st.LastStatus != TaskStatusRunning || st.StartedAt.IsZero() || st.RunCount != 1 {
+		t.Errorf("手动触发运行态异常: %+v", st)
+	}
+	// 重复触发必须被防重入拒绝。
+	if err := sched.TriggerTask(ctx, "download_queue"); !errors.Is(err, ErrScheduledTaskRunning) {
+		t.Errorf("运行中重复触发 err = %v, want ErrScheduledTaskRunning", err)
+	}
+	if runs.Load() != 1 {
+		t.Errorf("运行中重复触发实际执行次数 = %d, want 1", runs.Load())
+	}
+	if cfg, _ := sched.TaskConfig("download_queue"); cfg.Enabled {
+		t.Error("手动触发不应修改 enabled 开关")
+	}
+	close(release)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur, _ := snapshotByKey(sched.Snapshot(), "download_queue"); !cur.Running && cur.LastStatus == TaskStatusSuccess {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	done, _ := snapshotByKey(sched.Snapshot(), "download_queue")
+	if done.Running || done.LastStatus != TaskStatusSuccess || done.SuccessCount != 1 || done.LastFinishedAt.IsZero() {
+		t.Errorf("手动触发收尾状态异常: %+v", done)
+	}
+
+	// 3) 无 withoutOverlapping 的任务（comments_download）同样受本进程运行槽防重入保护，
+	//    且执行失败会写入 failed 状态与错误信息。
+	started2 := make(chan struct{})
+	release2 := make(chan struct{})
+	sched.Handle("comments_download", func(ctx context.Context, _ TaskDef) error {
+		close(started2)
+		<-release2
+		return errors.New("手动触发失败")
+	})
+	if err := sched.TriggerTask(ctx, "comments_download"); err != nil {
+		t.Fatalf("comments_download 手动触发 = %v", err)
+	}
+	select {
+	case <-started2:
+	case <-time.After(2 * time.Second):
+		t.Fatal("等待 comments_download 开始超时")
+	}
+	if err := sched.TriggerTask(ctx, "comments_download"); !errors.Is(err, ErrScheduledTaskRunning) {
+		t.Errorf("无锁任务重入 err = %v, want ErrScheduledTaskRunning", err)
+	}
+	close(release2)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if cur, _ := snapshotByKey(sched.Snapshot(), "comments_download"); !cur.Running && cur.LastStatus == TaskStatusFailed {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	failed, _ := snapshotByKey(sched.Snapshot(), "comments_download")
+	if failed.Running || failed.LastStatus != TaskStatusFailed || failed.FailureCount != 1 ||
+		!strings.Contains(failed.LastMessage, "手动触发失败") {
+		t.Errorf("手动触发失败态异常: %+v", failed)
+	}
+}
+
 func TestSchedulerStartNextRunLockedToShanghaiAndShutdown(t *testing.T) {
 	env := newQueueEnv(t)
 	ctx := context.Background()

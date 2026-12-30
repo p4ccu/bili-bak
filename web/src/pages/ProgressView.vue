@@ -42,7 +42,7 @@
         </header>
 
         <section class="mt-5">
-            <div class="h-1.5 w-full overflow-hidden rounded-full bg-gray-200 dark:border dark:border-white/[0.08] dark:bg-zinc-950/80">
+            <div class="h-1.5 w-full overflow-hidden rounded-full border border-transparent bg-gray-200 dark:border-white/[0.08] dark:bg-zinc-950/80">
                 <div class="h-full rounded-full bg-blue-600 transition-[width] duration-300" :style="{ width: progress + '%' }"></div>
             </div>
         </section>
@@ -87,9 +87,9 @@
 
         <div v-else class="mt-5 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             <article v-for="video in displayedVideos" :key="video.id" :data-video-id="video.id"
-                class="group relative min-w-0 dark:rounded-xl dark:border dark:border-white/[0.08] dark:bg-zinc-900 dark:p-3 dark:shadow-lg dark:shadow-black/30">
+                class="group relative min-w-0 rounded-xl border border-transparent p-3 dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
                 <RouterLink :to="{ name: 'video-id', params: { id: video.id } }"
-                    class="relative block overflow-hidden rounded-lg bg-gray-100 dark:border dark:border-white/[0.08] dark:bg-zinc-800"
+                    class="relative block overflow-hidden rounded-lg border border-transparent bg-gray-100 dark:border-white/[0.08] dark:bg-zinc-800"
                     :style="{ aspectRatio: '4/3' }">
                     <Image class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                         :src="video.cover_image_url ?? video.cover_info?.image_url ?? '/assets/images/notfound.webp'"

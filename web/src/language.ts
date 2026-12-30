@@ -220,6 +220,26 @@ const messages = {
             sortNextRun: '下次执行优先',
             sortFrequency: '高频任务优先',
             loadFailed: '加载定时任务进度失败',
+            // 定时任务配置与手动执行
+            configTitle: '定时任务配置',
+            configEnable: '启用定时',
+            configFrequency: '执行频率',
+            configTime: '执行时间',
+            pendingSave: '待保存',
+            unsavedHint: '有未保存的定时任务配置更改',
+            save: '保存配置',
+            saving: '保存中…',
+            reset: '重置',
+            saved: '定时任务配置已保存',
+            saveFailed: '保存定时任务配置失败',
+            configLoadFailed: '加载定时任务配置失败',
+            manualRun: '手动执行',
+            manualRunning: '执行中…',
+            manualTriggered: '已触发手动执行',
+            manualAlreadyRunning: '任务正在运行中，请等待当前执行结束',
+            manualUnknown: '未知的定时任务',
+            manualUnavailable: '调度器未连接，无法手动执行',
+            manualFailed: '手动执行触发失败',
         },
 
         // 收藏夹页面
@@ -434,6 +454,7 @@ const messages = {
             scheduled: {
                 title: '定时任务配置',
                 subtitle: '启用/停用后台任务并调整执行频率，修改约 1 分钟内生效（无需重启）。',
+                openProgress: '定时任务进度与配置',
                 freq: {
                     everyMinute: '每分钟',
                     everyFiveMinutes: '每 5 分钟',
@@ -491,6 +512,7 @@ const messages = {
                 port: '端口',
                 username: '用户名',
                 password: '密码/授权码',
+                passwordDescription: 'SMTP 密码或授权码（掩码显示）',
                 encryption: '加密方式',
                 fromAddress: '发件人地址',
                 fromName: '发件人名称',
@@ -589,7 +611,15 @@ const messages = {
                 connectionSuccess: '连接成功！Telegram Bot 配置正确',
                 connectionFailed: '连接失败！请检查 Bot Token 和聊天 ID 是否正确',
                 connectionError: '连接测试失败！请检查网络连接或稍后重试',
-                fillRequiredFields: '请先填写 Bot Token 和聊天 ID'
+                fillRequiredFields: '请先填写 Bot Token 和聊天 ID',
+                mailChannel: '邮件 SMTP 通知',
+                statusEnabled: '已启用',
+                statusDisabled: '未启用',
+                statusConfigured: '已配置',
+                statusUnconfigured: '未配置',
+                testing: '测试中…',
+                testConnectionHint: '发送一条测试消息，验证当前渠道配置是否可用',
+                mailTestHint: '使用已保存的 SMTP 配置发送测试邮件，请先保存设置',
             }
         },
 
@@ -1215,6 +1245,26 @@ const messages = {
             sortNextRun: 'Next run',
             sortFrequency: 'High frequency',
             loadFailed: 'Failed to load scheduled task progress',
+            // Scheduled task configuration & manual run
+            configTitle: 'Scheduled Task Configuration',
+            configEnable: 'Scheduled',
+            configFrequency: 'Frequency',
+            configTime: 'Run time',
+            pendingSave: 'Unsaved',
+            unsavedHint: 'You have unsaved scheduled task configuration changes',
+            save: 'Save configuration',
+            saving: 'Saving...',
+            reset: 'Reset',
+            saved: 'Scheduled task configuration saved',
+            saveFailed: 'Failed to save scheduled task configuration',
+            configLoadFailed: 'Failed to load scheduled task configuration',
+            manualRun: 'Run now',
+            manualRunning: 'Running...',
+            manualTriggered: 'Manual run triggered',
+            manualAlreadyRunning: 'The task is already running; please wait for it to finish',
+            manualUnknown: 'Unknown scheduled task',
+            manualUnavailable: 'Scheduler not connected; cannot run manually',
+            manualFailed: 'Failed to trigger manual run',
         },
 
         // 收藏夹页面
@@ -1424,6 +1474,7 @@ const messages = {
             scheduled: {
                 title: 'Scheduled Tasks',
                 subtitle: 'Enable/disable background tasks and adjust frequency. Changes take effect within ~1 minute (no restart needed).',
+                openProgress: 'Scheduled Tasks & Configuration',
                 freq: {
                     everyMinute: 'Every minute',
                     everyFiveMinutes: 'Every 5 min',
@@ -1479,6 +1530,7 @@ const messages = {
                 port: 'Port',
                 username: 'Username',
                 password: 'Password / Auth Code',
+                passwordDescription: 'SMTP password or auth code (masked)',
                 encryption: 'Encryption',
                 fromAddress: 'From Address',
                 fromName: 'From Name',
@@ -1575,7 +1627,15 @@ const messages = {
                 connectionSuccess: 'Connection successful! Telegram Bot configuration is correct',
                 connectionFailed: 'Connection failed! Please check if Bot Token and Chat ID are correct',
                 connectionError: 'Connection test failed! Please check network connection or try again later',
-                fillRequiredFields: 'Please fill in Bot Token and Chat ID first'
+                fillRequiredFields: 'Please fill in Bot Token and Chat ID first',
+                mailChannel: 'Email (SMTP) Notifications',
+                statusEnabled: 'Enabled',
+                statusDisabled: 'Disabled',
+                statusConfigured: 'Configured',
+                statusUnconfigured: 'Not configured',
+                testing: 'Testing...',
+                testConnectionHint: 'Send a test message to verify the current channel configuration',
+                mailTestHint: 'Send a test email using the saved SMTP configuration; save settings first',
             }
         },
 

@@ -87,3 +87,27 @@ export const getScheduledTasksProgress = async (): Promise<ScheduledTasksProgres
     }
     return res.json();
 };
+
+export interface RunScheduledTaskResult {
+    success: boolean;
+    key?: string;
+    running?: boolean;
+    message?: string;
+}
+
+/** 手动单次触发指定定时任务（忽略定时启用开关且不修改配置；运行中返回 409） */
+export const runScheduledTask = async (key: string): Promise<RunScheduledTaskResult> => {
+    const res = await fetch(`/api/system/scheduled-tasks/${encodeURIComponent(key)}/run`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+        const err: any = new Error(data?.message ?? `HTTP ${res.status}`);
+        err.status = res.status;
+        err.data = data;
+        throw err;
+    }
+    return data;
+};
