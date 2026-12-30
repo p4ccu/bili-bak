@@ -143,13 +143,25 @@
                     <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">
                         {{ t('subscription.subscriptionType') }}
                     </label>
-                    <select v-model="newSubscription.type"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-white/[0.12]">
-                        <option value="up">{{ t('subscription.upMaster') }}</option>
-                        <option value="series">{{ t('subscription.series') }}</option>
-                        <option value="seasons">{{ t('subscription.seasons') }}</option>
-                        <option value="favorite">{{ t('subscription.favorite') }}</option>
-                    </select>
+                    <!-- 苹果风格分段滑块：等宽网格 + 绝对定位滑块，不依赖 DOM 像素测量 -->
+                    <div role="radiogroup" :aria-label="t('subscription.subscriptionType')"
+                        class="relative grid select-none rounded-xl border border-transparent bg-zinc-200/75 p-1 dark:border-white/[0.08] dark:bg-zinc-950/90"
+                        :style="{ gridTemplateColumns: `repeat(${subscriptionTypeOptions.length}, minmax(0, 1fr))` }">
+                        <span aria-hidden="true"
+                            class="pointer-events-none absolute inset-y-1 left-1 rounded-[10px] border border-transparent bg-white shadow-sm ring-1 ring-black/[0.06] transition-transform duration-200 ease-[cubic-bezier(0.25,0.8,0.25,1)] motion-reduce:transition-none dark:border-white/[0.14] dark:bg-zinc-800 dark:shadow-sm dark:ring-0"
+                            :style="segmentedThumbStyle"></span>
+                        <button v-for="(option, index) in subscriptionTypeOptions" :key="option.value"
+                            :ref="(el) => setTypeOptionRef(el, index)" type="button" role="radio"
+                            :aria-checked="newSubscription.type === option.value"
+                            :tabindex="activeTypeIndex === index ? 0 : -1" :title="option.label"
+                            class="relative z-10 inline-flex h-8 min-w-0 items-center justify-center truncate whitespace-nowrap rounded-[10px] px-1 text-[11px] leading-none transition-colors duration-200 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 sm:h-9 sm:text-xs"
+                            :class="newSubscription.type === option.value
+                                ? 'font-medium text-zinc-900 dark:text-zinc-100'
+                                : 'text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200'"
+                            @click="selectSubscriptionType(option.value)" @keydown="onTypeKeydown">
+                            {{ option.label }}
+                        </button>
+                    </div>
                 </div>
 
                 <div class="mb-6">
@@ -157,8 +169,18 @@
                         {{ t('subscription.subscriptionLink') }}
                     </label>
                     <input v-model="newSubscription.url" type="url" required
-                        :placeholder="t('subscription.enterSubscriptionLink')"
-                        class="w-full rounded-lg border border-gray-300 px-3 py-2 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-white/[0.12]" />
+                        :placeholder="currentTypePlaceholder"
+                        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
+                    <!-- 当前类型真实支持的链接格式示例（随滑块联动） -->
+                    <div class="mt-2 rounded-lg border border-gray-200/80 bg-gray-50/80 px-3 py-2 dark:border-white/[0.08] dark:bg-zinc-950/60">
+                        <p class="text-[11px] font-medium text-gray-500 dark:text-zinc-400">{{ t('subscription.supportedFormats') }}</p>
+                        <ul class="mt-1 space-y-0.5">
+                            <li v-for="format in currentTypeFormats" :key="format"
+                                class="break-all font-mono text-xs leading-relaxed text-gray-600 dark:text-zinc-300">
+                                {{ format }}
+                            </li>
+                        </ul>
+                    </div>
                 </div>
 
                 <div class="flex flex-col-reverse gap-2 sm:flex-row">
@@ -198,7 +220,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue';
+import { computed, ref, onMounted, onUnmounted } from 'vue';
 import { useI18n } from 'vue-i18n';
 import Image from '@/components/Image.vue';
 import BaseModal from '@/components/BaseModal.vue';
@@ -214,10 +236,86 @@ const toast = useToast();
 const subscriptionList = ref<Subscription[]>([]);
 const showCreateModal = ref(false);
 const deleteMode = ref(false);
-const newSubscription = ref({
-    type: 'up' as 'up' | 'seasons' | 'series' | 'favorite',
+type SubscriptionType = 'up' | 'series' | 'seasons' | 'favorite';
+
+const newSubscription = ref<{ type: SubscriptionType; url: string }>({
+    type: 'up',
     url: ''
 });
+
+const subscriptionTypeOptions = computed<{ value: SubscriptionType; label: string }[]>(() => [
+    { value: 'up', label: t('subscription.types.up') },
+    { value: 'series', label: t('subscription.types.series') },
+    { value: 'seasons', label: t('subscription.types.seasons') },
+    { value: 'favorite', label: t('subscription.types.favorite') },
+]);
+
+const activeTypeIndex = computed(() => {
+    const index = subscriptionTypeOptions.value.findIndex((option) => option.value === newSubscription.value.type);
+    return index >= 0 ? index : 0;
+});
+
+/** 滑块宽度按选项数量等分（轨道 p-1 共 0.5rem），位移按 activeIndex × 滑块自身宽度计算 */
+const segmentedThumbStyle = computed(() => {
+    const count = subscriptionTypeOptions.value.length || 1;
+    return {
+        width: `calc(${100 / count}% - ${0.5 / count}rem)`,
+        transform: `translateX(calc(${activeTypeIndex.value} * 100%))`,
+    };
+});
+
+const currentTypeFormats = computed<string[]>(() => {
+    switch (newSubscription.value.type) {
+        case 'series':
+            return [t('subscription.linkFormats.series')];
+        case 'seasons':
+            return [t('subscription.linkFormats.seasons')];
+        case 'favorite':
+            return [t('subscription.linkFormats.favoriteFid'), t('subscription.linkFormats.favoriteMl')];
+        default:
+            return [t('subscription.linkFormats.upPrimary'), t('subscription.linkFormats.upUpload')];
+    }
+});
+
+const currentTypePlaceholder = computed(() => {
+    switch (newSubscription.value.type) {
+        case 'series':
+            return t('subscription.linkPlaceholders.series');
+        case 'seasons':
+            return t('subscription.linkPlaceholders.seasons');
+        case 'favorite':
+            return t('subscription.linkPlaceholders.favorite');
+        default:
+            return t('subscription.linkPlaceholders.up');
+    }
+});
+
+const typeOptionRefs = ref<HTMLButtonElement[]>([]);
+const setTypeOptionRef = (el: any, index: number) => {
+    if (el) typeOptionRefs.value[index] = el as HTMLButtonElement;
+};
+
+const selectSubscriptionType = (type: SubscriptionType) => {
+    newSubscription.value.type = type;
+};
+
+const moveSubscriptionType = (offset: number) => {
+    const count = subscriptionTypeOptions.value.length;
+    if (count === 0) return;
+    const next = (activeTypeIndex.value + offset + count) % count;
+    newSubscription.value.type = subscriptionTypeOptions.value[next].value;
+    typeOptionRefs.value[next]?.focus();
+};
+
+const onTypeKeydown = (event: KeyboardEvent) => {
+    if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        moveSubscriptionType(-1);
+    } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        moveSubscriptionType(1);
+    }
+};
 
 // 创建订阅
 const createSubscription = async () => {
@@ -339,15 +437,15 @@ const scrollToTop = () => {
 // 组件挂载时加载数据
 onMounted(() => {
     refreshSubscriptionList();
-    // 新增：监听滚动事件
+    // 监听滚动事件
     window.addEventListener('scroll', handleScroll);
 });
-</script>
 
 onUnmounted(() => {
-    // 新增：组件卸载时移除监听
+    // 移除滚动监听
     window.removeEventListener('scroll', handleScroll);
 });
+</script>
 
 <style scoped>
 .line-clamp-1 {

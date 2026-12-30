@@ -771,3 +771,15 @@
 | 前端类型检查 | `cd web && corepack pnpm run typecheck` | 通过 |
 | 前端构建 | `cd web && corepack pnpm run build` | 通过（171 modules，dist 产物正常） |
 | 备注 | 本机未直接安装 pnpm，使用 `corepack pnpm`（9.15.9，与 packageManager 一致）执行前端门禁 | 已验证 |
+
+## 2026-12-30 追加：创建新订阅分段滑块与链接格式提示（仅前端）
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 后端格式核对（只读） | 阅读 `internal/service/fav_sub_service.go`、`internal/service/fav_sub_service_test.go`、`internal/api/fav_sub_handler_test.go`、`docs/refactor/api/01_favorites_subs.md §3.6` | 已核对 4 种类型真实 URL 规则，未改 Go 代码 |
+| 前端 i18n 门禁 | `cd web && corepack pnpm run check:i18n` | 通过（zh/en 各 925 keys 对称、en 无中文/全角标点、占位符一致；800 处静态 t() 均已定义、无硬编码中文） |
+| 前端类型检查 | `cd web && corepack pnpm run typecheck` | 通过（vue-tsc -b） |
+| 前端构建 | `cd web && corepack pnpm run build` | 通过（171 modules，dist 产物正常） |
+| 嵌入 Go 测试 | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
+| 改动范围 | 仅 `web/src/pages/Subscription.vue`、`web/src/language.ts`（及测试文档） | 无 Go 后端/API/DB 变更 |
+| 备注 | 本机未直接安装 pnpm，使用 `corepack pnpm`（9.15.9，与 packageManager 一致） | 已验证 |

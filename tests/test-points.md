@@ -377,3 +377,16 @@
 | 任务卡片紧凑化与去框套框 | 压缩卡片 padding/行高，桌面 1～2 行呈现任务名/开关/Cron/状态/上次与下次时间/手动执行按钮；开关不再有外层 border/bg 小盒子 | `web/src/pages/ScheduledTasksProgressView.vue` 模板检查 |
 | 进度页底部时间对齐首页 | 发布/收藏时间按首页格式显示为左右两端（flex wrap + items-center + justify-between），`text-[11px] sm:text-xs`、`dark:text-zinc-400`、`yyyy.mm.dd`，窄屏可换行不重叠溢出；封面/卡片保持 0px 偏移 | `web/src/pages/ProgressView.vue`、`ProgressVideoRow.vue`、`ProgressVideo.vue` |
 | i18n 与全量门禁 | 新增词条 zh/en 对称、无中文残留、占位符一致；i18n/build/typecheck 与 Go gofmt/vet/build/-race 全绿 | 见 test-report.md |
+
+## 2026-12-30 追加：创建新订阅分段滑块与链接格式提示（仅前端）
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 后端真实链接格式核对 | up: `/(\d+)/upload`、`https://space\.bilibili\.com/(\d+)`；seasons/series: `/(\d+)/lists/(\d+)`；favorite: 先展开 `https://b23.tv` 短链，再匹配 `fid=(\d+)`、`/ml(\d+)` 或纯数字 media_id | 只读核对 `internal/service/fav_sub_service.go`（`CreateSubscription` / `parseFavoriteMediaID` / `parseUpMid` / 正则变量）与 `docs/refactor/api/01_favorites_subs.md §3.6`，未改 Go 代码 |
+| 分段滑块视觉与位移 | 浅色 `bg-zinc-200/75 p-1 rounded-xl` + 白色滑块 `shadow-sm ring-1 ring-black/[0.06] rounded-[10px]`；深色 L0 轨道 `dark:bg-zinc-950/90 dark:border dark:border-white/[0.08]` + L2/L3 滑块 `dark:bg-zinc-800 dark:border dark:border-white/[0.14] dark:shadow-sm`；选中/未选中文字层级正确 | `web/src/pages/Subscription.vue` 模板与类名检查；typecheck + build |
+| 无测量丝滑位移 | 动态等宽网格 + absolute 滑块，宽度按选项数等分，`translateX(calc(activeIndex * 100%))` + `transition-transform duration-200 ease-[cubic-bezier(0.25,0.8,0.25,1)]` + `motion-reduce:transition-none`；不依赖 DOM 像素测量；明暗 border 用透明占位避免 1px 抖动 | 模板/脚本检查 |
+| 无障碍与交互 | 轨道 `role=radiogroup`，按钮 `role=radio`/`aria-checked`；左右方向键切换并移动焦点；roving tabindex；`select-none`、窄屏单行 `truncate` 不换行 | `Subscription.vue` 脚本 `onTypeKeydown/moveSubscriptionType` 与模板检查 |
+| 动态 placeholder 与格式示例 | 切换 up/series/seasons/favorite 时 placeholder 与下方 `支持格式` 示例同步切换；`font-mono text-xs`、`break-all`；示例均对应后端正则支持的真实写法 | `Subscription.vue` 模板 + `web/src/language.ts` 词条检查 |
+| 既有提交逻辑不变 | 仍提交 `{type, url}`（POST /api/subscription），`type=url` 校验/粘贴/创建后刷新与重置逻辑未改；仅前端 `web/` 改动，无 Go/API/DB 变更 | git diff 范围检查 + 代码核对 |
+| 附带修复 | `Subscription.vue` 原有 `onUnmounted` 误置于 `</script>` 外的结构问题移入 `<script setup>`，滚动监听正常回收 | typecheck + build 通过 |
+| i18n 与门禁 | 新增 `subscription.types` / `supportedFormats` / `linkFormats` / `linkPlaceholders` zh/en 对称；`check:i18n`、build、web embed Go 测试全绿 | 见 test-report.md |
