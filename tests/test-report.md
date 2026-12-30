@@ -797,3 +797,17 @@
 | 嵌入 Go 测试 | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
 | 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
 | 改动范围 | 仅 `web/src/components/BaseModal.vue`、`web/src/pages/Subscription.vue`（及测试文档） | 无 Go 后端/API/DB 变更；未 commit |
+
+## 2026-12-30 追加：进度页卡片底部时间栏贴齐卡片底部（仅前端）
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 改前复现（Playwright mock /api/progress） | 超长标题未截断且多行；时间栏紧随标题，offset 随标题行数变化 | 复现未贴底问题，确认 `block` 与 `line-clamp-2` 冲突 |
+| 改后实测（Playwright） | 1280×800 桌面：同一行 1/2 行标题卡片等高 255.8px，时间栏 bottom 541.8 全等、距卡底 13px；375×667：行高 215.6px，时间栏 bottom 541.6 全等；超长标题稳定 2 行；无裁切 | 通过 |
+| 明暗/叠层回归 | coverRatio 1.333、角标与叠层位置未变、浅/深色卡片尺寸一致（沿用 border-transparent 占位）；窄屏 `flex-wrap` 时间栏无溢出 | 通过 |
+| 前端 i18n 门禁 | `cd web && corepack pnpm run check:i18n` | 通过（zh/en 各 925 keys；801 处静态 t() 已定义；无硬编码中文） |
+| 前端类型检查 | `cd web && corepack pnpm run typecheck` | 通过（vue-tsc -b） |
+| 前端构建 | `cd web && corepack pnpm run build` | 通过（171 modules，dist 正常） |
+| 嵌入 Go 测试 | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
+| 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
+| 改动范围 | 仅 `web/src/pages/ProgressView.vue`、`web/src/components/ProgressVideo.vue`、`web/src/components/ProgressVideoRow.vue`（及测试文档） | 无 Go/API/i18n 文案变更；未 commit |

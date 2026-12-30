@@ -77,7 +77,7 @@
 
         <div v-else class="mt-5 grid grid-cols-2 gap-x-4 gap-y-6 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
             <article v-for="video in displayedVideos" :key="video.id" :data-video-id="video.id"
-                class="group relative min-w-0 rounded-xl border border-transparent p-3 dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
+                class="group relative flex h-full min-w-0 flex-col rounded-xl border border-transparent p-3 dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30">
                 <RouterLink :to="{ name: 'video-id', params: { id: video.id } }"
                     class="relative block overflow-hidden rounded-lg border border-transparent bg-gray-100 dark:border-white/[0.08] dark:bg-zinc-800"
                     :style="{ aspectRatio: '4/3' }">
@@ -135,11 +135,11 @@
                 </div>
 
                 <RouterLink :to="{ name: 'video-id', params: { id: video.id } }"
-                    class="mt-2 block line-clamp-2 text-sm leading-snug text-gray-800 transition-colors hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400"
+                    class="mt-2 line-clamp-2 text-sm leading-snug text-gray-800 transition-colors hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400"
                     :title="video.title">
                     {{ video.title }}
                 </RouterLink>
-                <div class="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 text-[11px] tabular-nums text-gray-400 dark:text-zinc-400 sm:text-xs">
+                <div class="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 pt-2 text-[11px] tabular-nums text-gray-400 dark:text-zinc-400 sm:text-xs">
                     <span class="whitespace-nowrap">{{ t('progress.published') }}: {{ formatTimestamp(video.pubtime, "yyyy.mm.dd") }}</span>
                     <span v-if="video.fav_time > 0" class="whitespace-nowrap">{{ t('progress.favorited') }}: {{ formatTimestamp(video.fav_time, "yyyy.mm.dd") }}</span>
                 </div>

@@ -1,6 +1,6 @@
 <template>
     <div class="virtual-row grid grid-cols-1 md:grid-cols-5 w-full gap-4 pb-4">
-        <div class="flex flex-col relative" v-for="video in source.videos" :key="video.id" :data-video-id="video.id">
+        <div class="flex h-full min-w-0 flex-col relative" v-for="video in source.videos" :key="video.id" :data-video-id="video.id">
             <RouterLink :to="{ name: 'video-id', params: { id: video.id } }">
                 <div class="image-container rounded-lg overflow-hidden" :style="{
                     aspectRatio: '4/3'
@@ -12,7 +12,7 @@
             </RouterLink>
             <span class="mt-4 text-center h-12 line-clamp-2" :title="video.title">{{ video.title
             }}</span>
-            <div class="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 text-[11px] tabular-nums text-gray-400 dark:text-zinc-400 sm:text-xs">
+            <div class="mt-auto flex shrink-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 pt-2 text-[11px] tabular-nums text-gray-400 dark:text-zinc-400 sm:text-xs">
                 <span class="whitespace-nowrap">{{ t('progress.published') }}: {{ formatTimestamp(video.pubtime,
                     "yyyy.mm.dd") }}</span>
                 <span v-if="video.fav_time > 0" class="whitespace-nowrap">{{ t('progress.favorited') }}: {{

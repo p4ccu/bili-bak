@@ -402,3 +402,15 @@
 | 底部按钮热区修复 | 移动端 flex-col-reverse 下取消 `flex-1` 纵向压缩，按钮 `h-10 w-full shrink-0` 保持 40px 热区，`sm:flex-1 sm:w-auto` 保持桌面等宽 | 实测 375/320 按钮高度 [40,40] |
 | 兼容性不回归 | 分段滑块位移动画（transform/0.2s/cubic-bezier）、方向键切换与焦点、浅/深色 4 级视觉、ESC 关闭、点击遮罩关闭、body.modal-open 滚动锁定均保持；BaseModal 仅新增可选 `panelClass`，其他弹窗默认仍为 `overflow-y-auto p-5 sm:p-6` 无固定高度 | Playwright 交互探针 + 源码检查 |
 | i18n / 构建 / 嵌入测试 | check:i18n、typecheck、build、`go test -race ./web/...` 全部通过 | 见 test-report.md |
+
+## 2026-12-30 追加：进度页卡片底部时间栏贴齐卡片底部（仅前端）
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 定位断链 | 网格默认 stretch，但卡片缺少 `flex h-full flex-col`，底部时间栏缺少 `mt-auto`；标题 `block line-clamp-2` 中 `block` 与 `line-clamp-2` 冲突导致标题未截断 | 源码检查 + Playwright 实测 `titleDisplay`/`titleClamp` |
+| 纵向拉伸链 | 进度页 `article` 增加 `flex h-full min-w-0 flex-col`；时间栏 `mt-auto flex shrink-0 ... pt-2`；网格保持默认 stretch（无 `items-start`） | `web/src/pages/ProgressView.vue`；Playwright 实测桌面/移动端 |
+| 单行 / 双行标题底部水平对齐 | 同一行内 1 行/2 行标题卡片等高；时间栏 bottom 均距卡片底 13px（p-3 12 + border 1）；单行标题由 mt-auto 吸收空白、双行标题 `pt-2` 保证间距 | Playwright 1280×800：行内全部 h=255.8、timeBottom=541.8；375×667：行内全部 h=215.6、timeBottom=541.6 |
+| 标题两行截断 | 移除与 `line-clamp-2` 冲突的 `block`，超长标题稳定截断为 2 行，不撑高卡片 | 实测超长标题 titleLines=2 / titleH=38.5，卡片无裁切 `clipped=false` |
+| 既有视觉保持 | 封面 4/3 比例不变、角标/下载/分 P 叠层位置不变、明暗边框同宽占位（未改边框类）、无卡片裁切；窄屏时间栏 flex-wrap 不溢出 | Playwright coverRatio=1.333、offset=13、clipped=false；光源/深色样式对照 |
+| 遗留组件同步 | ProgressVideoRow / ProgressVideo 补齐 `h-full min-w-0 flex-col` 与时间栏 `mt-auto shrink-0 pt-2`；VirtualGroupedList 未在进度页使用 | 源码检查；typecheck + build |
+| i18n / 构建 / 嵌入测试 | check:i18n、typecheck、build、`go test -race ./web/...` 全部通过 | 见 test-report.md |
