@@ -390,3 +390,15 @@
 | 既有提交逻辑不变 | 仍提交 `{type, url}`（POST /api/subscription），`type=url` 校验/粘贴/创建后刷新与重置逻辑未改；仅前端 `web/` 改动，无 Go/API/DB 变更 | git diff 范围检查 + 代码核对 |
 | 附带修复 | `Subscription.vue` 原有 `onUnmounted` 误置于 `</script>` 外的结构问题移入 `<script setup>`，滚动监听正常回收 | typecheck + build 通过 |
 | i18n 与门禁 | 新增 `subscription.types` / `supportedFormats` / `linkFormats` / `linkPlaceholders` zh/en 对称；`check:i18n`、build、web embed Go 测试全绿 | 见 test-report.md |
+
+## 2026-12-30 追加：创建新订阅弹窗固定高度布局（仅前端）
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 弹窗高度稳定性 | 同一视口下切换 up/series/seasons/favorite 与 zh-CN/en-US，弹窗外框高度恒定（桌面 460px、移动 520px），无上下跳动 | Playwright 实测 1280×800、375×667、320×568 全类型高度分别为 460/520/520px 恒定 |
+| 头尾固定 + 中间滚动 | 标题栏与底部按钮栏 `shrink-0` 固定；表单体 `flex-1 min-h-0 overflow-y-auto` 仅在内容超高时内部滚动，不遮挡底部按钮；视口矮小（375×420）与 dvh 上限生效 | Playwright 实测 375×420：面板 388px（100dvh-2rem），body scrollable，headerTop/footerBottom 固定，按钮高度 40px |
+| 最高常态内容不出现滚动条 | 桌面中英文与 375px/320px 移动端中英文四类型正常态 bodyScrollH == bodyClientH（无内部滚动），底部至少保留正常缓冲区 | Playwright 实测：桌面 body 328/328、375px 340/340、320px 340/340 |
+| 格式示例最小高度稳定 | 支持格式块 `min-h sm:min-h` 预留最高示例行数；切换类型时输入框位置与示例块高度不变 | 实测 inputTop/hintH：桌面 370/80 恒定；375/320 输入框 top 与 hintH 120 恒定 |
+| 底部按钮热区修复 | 移动端 flex-col-reverse 下取消 `flex-1` 纵向压缩，按钮 `h-10 w-full shrink-0` 保持 40px 热区，`sm:flex-1 sm:w-auto` 保持桌面等宽 | 实测 375/320 按钮高度 [40,40] |
+| 兼容性不回归 | 分段滑块位移动画（transform/0.2s/cubic-bezier）、方向键切换与焦点、浅/深色 4 级视觉、ESC 关闭、点击遮罩关闭、body.modal-open 滚动锁定均保持；BaseModal 仅新增可选 `panelClass`，其他弹窗默认仍为 `overflow-y-auto p-5 sm:p-6` 无固定高度 | Playwright 交互探针 + 源码检查 |
+| i18n / 构建 / 嵌入测试 | check:i18n、typecheck、build、`go test -race ./web/...` 全部通过 | 见 test-report.md |

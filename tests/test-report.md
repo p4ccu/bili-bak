@@ -783,3 +783,17 @@
 | 嵌入 Go 测试 | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
 | 改动范围 | 仅 `web/src/pages/Subscription.vue`、`web/src/language.ts`（及测试文档） | 无 Go 后端/API/DB 变更 |
 | 备注 | 本机未直接安装 pnpm，使用 `corepack pnpm`（9.15.9，与 packageManager 一致） | 已验证 |
+
+## 2026-12-30 追加：创建新订阅弹窗固定高度布局（仅前端）
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 实测基线（改前） | Playwright 当前弹窗各类型高度：桌面 384–405.5px、375px 401.5–423px、320px 英文 401.5–442.5px | 确认随类型跳动；并发现移动端底部按钮被 flex-1 压至约 20px |
+| 改后实测（Playwright） | 1280×800 / 375×667 / 320×568 全类型中英文：面板 460 / 520 / 520px 恒定；body 无滚动；inputTop 与 hintH 稳定；按钮 40px；375×420 仅 body 滚动（面板 388px） | 通过 |
+| 交互兼容探针 | ESC 关闭、遮罩关闭、body.modal-open 锁定、ArrowLeft/ArrowRight 切换与焦点、thumb transform 97px/transition 0.2s cubic-bezier、深色轨道/滑块颜色 | 通过 |
+| 前端 i18n 门禁 | `cd web && corepack pnpm run check:i18n` | 通过（zh/en 各 925 keys 对称；801 处静态 t() 均已定义；无硬编码中文） |
+| 前端类型检查 | `cd web && corepack pnpm run typecheck` | 通过（vue-tsc -b） |
+| 前端构建 | `cd web && corepack pnpm run build` | 通过（171 modules，dist 产物正常） |
+| 嵌入 Go 测试 | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
+| 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
+| 改动范围 | 仅 `web/src/components/BaseModal.vue`、`web/src/pages/Subscription.vue`（及测试文档） | 无 Go 后端/API/DB 变更；未 commit |

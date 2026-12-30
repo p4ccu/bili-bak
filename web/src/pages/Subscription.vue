@@ -134,62 +134,77 @@
             </div>
         </div>
 
-        <!-- 创建订阅模态框 -->
-        <BaseModal v-model="showCreateModal" max-width-class="max-w-md">
-            <h2 class="mb-5 text-lg font-semibold text-gray-900 dark:text-zinc-100">{{ t('subscription.createNewSubscription') }}</h2>
+        <!-- 创建订阅模态框（固定高度 + 头尾固定 + 中间表单区滚动） -->
+        <BaseModal v-model="showCreateModal" max-width-class="max-w-md"
+            panel-class="subscription-modal-panel flex h-[520px] max-h-[calc(100vh-2rem)] flex-col overflow-hidden sm:h-[460px]">
+            <!-- 固定标题栏 -->
+            <div class="flex shrink-0 items-center justify-between gap-3 border-b border-gray-200 px-5 py-4 dark:border-white/[0.08] sm:px-6">
+                <h2 class="min-w-0 truncate text-lg font-semibold text-gray-900 dark:text-zinc-100">{{ t('subscription.createNewSubscription') }}</h2>
+                <button type="button" @click="showCreateModal = false"
+                    class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 dark:text-zinc-400 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100"
+                    :aria-label="t('common.close')">
+                    <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+                    </svg>
+                </button>
+            </div>
 
-            <form @submit.prevent="createSubscription">
-                <div class="mb-4">
-                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">
-                        {{ t('subscription.subscriptionType') }}
-                    </label>
-                    <!-- 苹果风格分段滑块：等宽网格 + 绝对定位滑块，不依赖 DOM 像素测量 -->
-                    <div role="radiogroup" :aria-label="t('subscription.subscriptionType')"
-                        class="relative grid select-none rounded-xl border border-transparent bg-zinc-200/75 p-1 dark:border-white/[0.08] dark:bg-zinc-950/90"
-                        :style="{ gridTemplateColumns: `repeat(${subscriptionTypeOptions.length}, minmax(0, 1fr))` }">
-                        <span aria-hidden="true"
-                            class="pointer-events-none absolute inset-y-1 left-1 rounded-[10px] border border-transparent bg-white shadow-sm ring-1 ring-black/[0.06] transition-transform duration-200 ease-[cubic-bezier(0.25,0.8,0.25,1)] motion-reduce:transition-none dark:border-white/[0.14] dark:bg-zinc-800 dark:shadow-sm dark:ring-0"
-                            :style="segmentedThumbStyle"></span>
-                        <button v-for="(option, index) in subscriptionTypeOptions" :key="option.value"
-                            :ref="(el) => setTypeOptionRef(el, index)" type="button" role="radio"
-                            :aria-checked="newSubscription.type === option.value"
-                            :tabindex="activeTypeIndex === index ? 0 : -1" :title="option.label"
-                            class="relative z-10 inline-flex h-8 min-w-0 items-center justify-center truncate whitespace-nowrap rounded-[10px] px-1 text-[11px] leading-none transition-colors duration-200 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 sm:h-9 sm:text-xs"
-                            :class="newSubscription.type === option.value
-                                ? 'font-medium text-zinc-900 dark:text-zinc-100'
-                                : 'text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200'"
-                            @click="selectSubscriptionType(option.value)" @keydown="onTypeKeydown">
-                            {{ option.label }}
-                        </button>
+            <form @submit.prevent="createSubscription" class="flex min-h-0 flex-1 flex-col">
+                <!-- 中间滚动表单体（px 预留聚焦 ring 空间） -->
+                <div class="min-h-0 flex-1 overflow-y-auto px-5 py-4 sm:px-6">
+                    <div class="mb-4">
+                        <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">
+                            {{ t('subscription.subscriptionType') }}
+                        </label>
+                        <!-- 苹果风格分段滑块：等宽网格 + 绝对定位滑块，不依赖 DOM 像素测量 -->
+                        <div role="radiogroup" :aria-label="t('subscription.subscriptionType')"
+                            class="relative grid select-none rounded-xl border border-transparent bg-zinc-200/75 p-1 dark:border-white/[0.08] dark:bg-zinc-950/90"
+                            :style="{ gridTemplateColumns: `repeat(${subscriptionTypeOptions.length}, minmax(0, 1fr))` }">
+                            <span aria-hidden="true"
+                                class="pointer-events-none absolute inset-y-1 left-1 rounded-[10px] border border-transparent bg-white shadow-sm ring-1 ring-black/[0.06] transition-transform duration-200 ease-[cubic-bezier(0.25,0.8,0.25,1)] motion-reduce:transition-none dark:border-white/[0.14] dark:bg-zinc-800 dark:shadow-sm dark:ring-0"
+                                :style="segmentedThumbStyle"></span>
+                            <button v-for="(option, index) in subscriptionTypeOptions" :key="option.value"
+                                :ref="(el) => setTypeOptionRef(el, index)" type="button" role="radio"
+                                :aria-checked="newSubscription.type === option.value"
+                                :tabindex="activeTypeIndex === index ? 0 : -1" :title="option.label"
+                                class="relative z-10 inline-flex h-8 min-w-0 items-center justify-center truncate whitespace-nowrap rounded-[10px] px-1 text-[11px] leading-none transition-colors duration-200 select-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500/60 sm:h-9 sm:text-xs"
+                                :class="newSubscription.type === option.value
+                                    ? 'font-medium text-zinc-900 dark:text-zinc-100'
+                                    : 'text-zinc-500 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-zinc-200'"
+                                @click="selectSubscriptionType(option.value)" @keydown="onTypeKeydown">
+                                {{ option.label }}
+                            </button>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">
+                            {{ t('subscription.subscriptionLink') }}
+                        </label>
+                        <input v-model="newSubscription.url" type="url" required
+                            :placeholder="currentTypePlaceholder"
+                            class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
+                        <!-- 当前类型真实支持的链接格式示例（随滑块联动；min-h 预留最高行数，避免切换时控件位移） -->
+                        <div class="mt-2 min-h-[120px] rounded-lg border border-gray-200/80 bg-gray-50/80 px-3 py-2 dark:border-white/[0.08] dark:bg-zinc-950/60 sm:min-h-[80px]">
+                            <p class="text-[11px] font-medium text-gray-500 dark:text-zinc-400">{{ t('subscription.supportedFormats') }}</p>
+                            <ul class="mt-1 space-y-0.5">
+                                <li v-for="format in currentTypeFormats" :key="format"
+                                    class="break-all font-mono text-xs leading-relaxed text-gray-600 dark:text-zinc-300">
+                                    {{ format }}
+                                </li>
+                            </ul>
+                        </div>
                     </div>
                 </div>
 
-                <div class="mb-6">
-                    <label class="mb-2 block text-sm font-medium text-gray-700 dark:text-zinc-300">
-                        {{ t('subscription.subscriptionLink') }}
-                    </label>
-                    <input v-model="newSubscription.url" type="url" required
-                        :placeholder="currentTypePlaceholder"
-                        class="w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-transparent focus:ring-2 focus:ring-purple-500 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500" />
-                    <!-- 当前类型真实支持的链接格式示例（随滑块联动） -->
-                    <div class="mt-2 rounded-lg border border-gray-200/80 bg-gray-50/80 px-3 py-2 dark:border-white/[0.08] dark:bg-zinc-950/60">
-                        <p class="text-[11px] font-medium text-gray-500 dark:text-zinc-400">{{ t('subscription.supportedFormats') }}</p>
-                        <ul class="mt-1 space-y-0.5">
-                            <li v-for="format in currentTypeFormats" :key="format"
-                                class="break-all font-mono text-xs leading-relaxed text-gray-600 dark:text-zinc-300">
-                                {{ format }}
-                            </li>
-                        </ul>
-                    </div>
-                </div>
-
-                <div class="flex flex-col-reverse gap-2 sm:flex-row">
+                <!-- 固定底部操作栏 -->
+                <div class="flex shrink-0 flex-col-reverse gap-2 border-t border-gray-200 px-5 py-3 dark:border-white/[0.08] sm:flex-row sm:px-6">
                     <button type="button" @click="showCreateModal = false"
-                        class="inline-flex h-10 flex-1 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-700/40 dark:text-zinc-200 dark:hover:bg-zinc-700/70">
+                        class="inline-flex h-10 w-full shrink-0 items-center justify-center rounded-lg border border-gray-200 px-4 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 dark:border-white/[0.12] dark:bg-zinc-700/40 dark:text-zinc-200 dark:hover:bg-zinc-700/70 sm:flex-1 sm:w-auto">
                         {{ t('common.cancel') }}
                     </button>
                     <button type="submit"
-                        class="inline-flex h-10 flex-1 items-center justify-center rounded-lg bg-purple-600 px-4 text-sm font-medium text-white transition-colors hover:bg-purple-700">
+                        class="inline-flex h-10 w-full shrink-0 items-center justify-center rounded-lg bg-purple-600 px-4 text-sm font-medium text-white transition-colors hover:bg-purple-700 sm:flex-1 sm:w-auto">
                         {{ t('subscription.createNewSubscription') }}
                     </button>
                 </div>
@@ -448,6 +463,16 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* 本弹窗面板视口安全上限：vh 兜底 + dvh（移动端 Safari 地址栏/软键盘）增强 */
+.subscription-modal-panel.subscription-modal-panel {
+    max-height: calc(100vh - 2rem);
+}
+@supports (height: 100dvh) {
+    .subscription-modal-panel.subscription-modal-panel {
+        max-height: calc(100dvh - 2rem);
+    }
+}
+
 .line-clamp-1 {
     display: -webkit-box;
     -webkit-line-clamp: 1;

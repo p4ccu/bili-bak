@@ -8,8 +8,8 @@
                 @click.self="close"
             >
                 <div
-                    class="my-auto w-full overflow-y-auto rounded-2xl border border-gray-200 bg-white p-5 shadow-2xl dark:border-white/[0.18] dark:bg-zinc-800 dark:shadow-2xl dark:shadow-black/60 sm:p-6"
-                    :class="maxWidthClass"
+                    class="my-auto w-full rounded-2xl border border-gray-200 bg-white shadow-2xl dark:border-white/[0.18] dark:bg-zinc-800 dark:shadow-2xl dark:shadow-black/60"
+                    :class="[maxWidthClass, panelClass || 'overflow-y-auto p-5 sm:p-6']"
                     role="dialog"
                     aria-modal="true"
                 >
@@ -26,8 +26,11 @@ import { onUnmounted, watch } from 'vue';
 const props = withDefaults(defineProps<{
     modelValue: boolean;
     maxWidthClass?: string;
+    /** 可选面板类名：传入时覆盖默认 p-5/sm:p-6 与 overflow-y-auto（供固定高度/内滚动弹窗使用） */
+    panelClass?: string;
 }>(), {
     maxWidthClass: 'max-w-md',
+    panelClass: '',
 });
 
 const emit = defineEmits<{
