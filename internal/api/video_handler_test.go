@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -203,7 +204,7 @@ func TestVideoHandlerListFiltersAndValidation(t *testing.T) {
 	}
 	body := apiMap(t, apiDecode(t, rec.Body.Bytes()))
 	stat := apiMap(t, body["stat"])
-	for _, k := range []string{"count", "downloaded", "invalid", "valid", "frozen"} {
+	for _, k := range []string{"count", "downloaded", "invalid", "valid", "frozen", "undownloaded"} {
 		apiNum(t, stat[k])
 	}
 	list := apiSlice(t, body["list"])
@@ -581,14 +582,37 @@ func TestVideoHandlerProgress(t *testing.T) {
 	if apiNum(t, apiMap(t, m["stat"])["count"]) != "200" {
 		t.Errorf("stat.count = %v", apiMap(t, m["stat"])["count"])
 	}
+	statMap := apiMap(t, m["stat"])
+	statDL, _ := strconv.ParseInt(apiNum(t, statMap["downloaded"]), 10, 64)
+	statUndl, _ := strconv.ParseInt(apiNum(t, statMap["undownloaded"]), 10, 64)
+	if apiNum(t, statMap["count"]) != fmt.Sprint(statDL+statUndl) {
+		t.Errorf("progress stat downloaded(%v)+undownloaded(%v) != count(%v)", statDL, statUndl, statMap["count"])
+	}
 	first := apiMap(t, data[0])
 	for _, k := range []string{
 		"id", "title", "bvid", "pubtime", "fav_time", "page", "video_downloaded_num",
 		"audio_downloaded_num", "frozen", "invalid", "cover", "created_at", "duration", "view", "cover_image_url",
+		"is_downloaded",
 	} {
 		if _, ok := first[k]; !ok {
 			t.Errorf("progress 元素缺少键 %s", k)
 		}
+	}
+	var itemDL, itemUndl int64
+	for _, it := range data {
+		item := apiMap(t, it)
+		v := apiNum(t, item["is_downloaded"])
+		switch v {
+		case "1":
+			itemDL++
+		case "0":
+			itemUndl++
+		default:
+			t.Errorf("progress.is_downloaded 非法: %v", item["is_downloaded"])
+		}
+	}
+	if itemDL != statDL || itemUndl != statUndl {
+		t.Errorf("progress 逐行 is_downloaded 汇总 = %d/%d, want stat %d/%d", itemDL, itemUndl, statDL, statUndl)
 	}
 	if _, ok := first["cover_info"]; ok {
 		t.Error("progress 元素不应包含 cover_info")
@@ -692,6 +716,64 @@ func TestVideoHandlerProgress(t *testing.T) {
 	}
 	if !falseFav {
 		t.Error("历史纯数字 fav_time 应输出 JSON false")
+	}
+}
+
+func TestVideoHandlerDownloadedStatusFilters(t *testing.T) {
+	fx := newVideoAPIFixture(t, true, false)
+	fetch := func(query string) (map[string]any, []any) {
+		rec := doRequest(fx.handler, http.MethodGet, "/api/videos?"+query, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET /api/videos?%s = %d %s", query, rec.Code, rec.Body.String())
+		}
+		body := apiMap(t, apiDecode(t, rec.Body.Bytes()))
+		return apiMap(t, body["stat"]), apiSlice(t, body["list"])
+	}
+	// 完整缓存口径：status=downloaded / undownloaded 与 stat 同条件且互斥。
+	dlStat, dlList := fetch("status=downloaded&page_size=500")
+	undlStat, undlList := fetch("status=undownloaded&page_size=500")
+	dlCount, _ := strconv.ParseInt(apiNum(t, dlStat["count"]), 10, 64)
+	dlDownloaded, _ := strconv.ParseInt(apiNum(t, dlStat["downloaded"]), 10, 64)
+	if dlCount <= 0 || dlDownloaded != dlCount || int64(len(dlList)) != dlCount {
+		t.Errorf("status=downloaded stat=%v len=%d", dlStat, len(dlList))
+	}
+	undCount, _ := strconv.ParseInt(apiNum(t, undlStat["count"]), 10, 64)
+	undUndownloaded, _ := strconv.ParseInt(apiNum(t, undlStat["undownloaded"]), 10, 64)
+	if undCount <= 0 || undUndownloaded != undCount || int64(len(undlList)) != undCount {
+		t.Errorf("status=undownloaded stat=%v len=%d", undlStat, len(undlList))
+	}
+	allStat, _ := fetch("page_size=1")
+	allCount, _ := strconv.ParseInt(apiNum(t, allStat["count"]), 10, 64)
+	allDownloaded, _ := strconv.ParseInt(apiNum(t, allStat["downloaded"]), 10, 64)
+	allUndownloaded, _ := strconv.ParseInt(apiNum(t, allStat["undownloaded"]), 10, 64)
+	if allDownloaded+allUndownloaded != allCount || dlCount != allDownloaded || undCount != allUndownloaded {
+		t.Errorf("downloaded(%d)+undownloaded(%d) != count(%d) 或与筛选结果不一致", allDownloaded, allUndownloaded, allCount)
+	}
+	// 逐行校验 status=downloaded 列表均满足完整缓存谓词；undownloaded 列表均不满足。
+	for _, it := range dlList {
+		m := apiMap(t, it)
+		page, _ := strconv.ParseInt(apiNum(t, m["page"]), 10, 64)
+		vd, _ := strconv.ParseInt(apiNum(t, m["video_downloaded_num"]), 10, 64)
+		ad, _ := strconv.ParseInt(apiNum(t, m["audio_downloaded_num"]), 10, 64)
+		if !(page > 0 && vd+ad >= page) {
+			t.Errorf("status=downloaded 命中未完整下载视频: id=%v page=%d vd=%d ad=%d", m["id"], page, vd, ad)
+		}
+	}
+	for _, it := range undlList {
+		m := apiMap(t, it)
+		page, _ := strconv.ParseInt(apiNum(t, m["page"]), 10, 64)
+		vd, _ := strconv.ParseInt(apiNum(t, m["video_downloaded_num"]), 10, 64)
+		ad, _ := strconv.ParseInt(apiNum(t, m["audio_downloaded_num"]), 10, 64)
+		if page > 0 && vd+ad >= page {
+			t.Errorf("status=undownloaded 命中已完整下载视频: id=%v page=%d vd=%d ad=%d", m["id"], page, vd, ad)
+		}
+	}
+	// 旧参数向后兼容：downloaded=yes/no 仍可用（保持原有 video_downloaded_num > 0 / = 0 语义）。
+	if yesStat, _ := fetch("downloaded=yes&page_size=1"); apiNum(t, yesStat["count"]) == "" {
+		t.Error("downloaded=yes 旧参数应保持可用")
+	}
+	if noStat, _ := fetch("downloaded=no&page_size=1"); apiNum(t, noStat["count"]) == "" {
+		t.Error("downloaded=no 旧参数应保持可用")
 	}
 }
 

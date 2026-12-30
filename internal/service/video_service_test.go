@@ -507,6 +507,27 @@ func TestVideoServiceProgress(t *testing.T) {
 	if full.Chunk || len(full.Data) != 200 || full.Stat.Count != 200 {
 		t.Errorf("全量 progress: chunk=%v len=%d stat=%+v", full.Chunk, len(full.Data), full.Stat)
 	}
+	// stat.downloaded/undownloaded 使用与列表 is_downloaded 同一完整缓存口径，且二者恒互补。
+	wantDL := svcCount(t, fx.db.MainRead(), `SELECT COUNT(*) FROM videos WHERE deleted_at IS NULL AND page > 0 AND (COALESCE(video_downloaded_num, 0) + COALESCE(audio_downloaded_num, 0)) >= page`)
+	if full.Stat.Downloaded != wantDL || full.Stat.Undownloaded != full.Stat.Count-wantDL ||
+		full.Stat.Downloaded+full.Stat.Undownloaded != full.Stat.Count {
+		t.Errorf("progress stat downloaded/undownloaded = %d/%d (want %d/%d, count=%d)",
+			full.Stat.Downloaded, full.Stat.Undownloaded, wantDL, full.Stat.Count-wantDL, full.Stat.Count)
+	}
+	var itemDL, itemUndl int64
+	for _, p := range full.Data {
+		switch p.IsDownloaded {
+		case 1:
+			itemDL++
+		case 0:
+			itemUndl++
+		default:
+			t.Errorf("progress.is_downloaded 非法值: %d (id=%d)", p.IsDownloaded, p.ID)
+		}
+	}
+	if itemDL != full.Stat.Downloaded || itemUndl != full.Stat.Undownloaded {
+		t.Errorf("progress 逐行 is_downloaded 汇总 = %d/%d, want stat %d/%d", itemDL, itemUndl, full.Stat.Downloaded, full.Stat.Undownloaded)
+	}
 
 	var nullFav, covered, target *ProgressVideoJSON
 	for i := range full.Data {

@@ -334,3 +334,18 @@
 | i18n 门禁 | zh-CN/en-US key 对称、en 无中文/全角标点、占位符一致、无硬编码中文 | `cd web && corepack pnpm run check:i18n` |
 | Go 静态与全量测试 | gofmt 无输出、vet/build 通过、全量 -race 通过 | `gofmt -l cmd internal`、`go vet ./...`、`go build ./...`、`CGO_ENABLED=1 go test -race -count=1 ./...` |
 
+## 2026-12-30 追加：进度页「已下载视频 / 未下载视频」维度重构（完整缓存口径）
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 完整缓存唯一口径 | `page > 0 AND video_downloaded_num + audio_downloaded_num >= page`（与旧版 needsMoreDownloadTask 互补；不扫盘、不看 invalid/frozen） | `internal/storage/video_repo.go`（`videoDownloadedSQL` 常量） |
+| 单 P 已下载 / 未下载 | 单 P 全下 → downloaded；单 P 未下 → undownloaded | `internal/storage/video_repo_test.go::TestVideoRepoDownloadedUndownloadedCriteria` |
+| 多 P 部分 / 全部下载 | 多 P 仅部分下载 → undownloaded；多 P 全部下载 → downloaded | 同上 |
+| 失效/冻结不影响下载维度 | invalid=1 且全部分 P 已下载 → downloaded 且保留 invalid；frozen=1 且未下载 → undownloaded 且保留 frozen | 同上 |
+| 0 分 P 异常 / 音频分 P | page=0 → undownloaded；音频分 P 计入合计（legacy 语义） | 同上 |
+| 统计与列表一致 | `downloaded + undownloaded == total`；status=downloaded/undownloaded 列表条数与 stat 吻合；`ListProgress.is_downloaded` 逐行汇总与 stat 吻合 | storage/service/api 三层测试（`TestVideoServiceProgress`、`TestVideoHandlerProgress`、`TestVideoHandlerDownloadedStatusFilters`） |
+| API 向后兼容 | 保留 count/downloaded/invalid/valid/frozen；新增 undownloaded；/api/videos?downloaded=yes 或 no 旧参数仍有效；/api/progress 每项新增 is_downloaded 且保留 page/video_downloaded_num/audio_downloaded_num/invalid/frozen | 同上 |
+| 前端 3 维筛选 | Tab 为 全部 / 已下载视频 / 未下载视频；列表使用后端 is_downloaded（缺失回落 page+计数）；移除冗余「已下载」副开关 | `web/src/pages/ProgressView.vue`；typecheck + build |
+| 封面叠层保留 | 无效/冻结角标、分 P 角标、部分分 P 进度角标、播放量/时长、下载中/待下载叠层在所有 Tab 下保留且不重叠；明暗 0px 偏移 | 模板结构检查 + 深色类名检查（无 dark-only padding/border） |
+| i18n | 新增 已下载视频/Downloaded、未下载视频/Undownloaded 等 zh/en 词条，保留旧 key；en 无中文、占位符一致 | `web/src/language.ts`；`pnpm run check:i18n` |
+

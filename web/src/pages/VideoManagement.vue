@@ -258,6 +258,7 @@ const stat = ref({
     invalid: 0,
     valid: 0,
     frozen: 0,
+    undownloaded: 0,
 })
 
 const filters = ref({

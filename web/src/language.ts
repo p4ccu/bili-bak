@@ -158,6 +158,11 @@ const messages = {
             invalidVideosDescription: '收藏的视频无效被下架',
             frozenVideos: '冻结视频',
             frozenVideosDescription: '当你收藏的视频缓存了之后, 如果视频被删除下架那么就会将该视频归纳为冻结',
+            downloadedVideos: '已下载视频',
+            downloadedVideosDescription: '全部分 P 均已下载完成的视频',
+            undownloadedVideos: '未下载视频',
+            undownloadedVideosDescription: '尚有分 P 未下载完成的视频',
+            partProgressTitle: '已下载 {done}/{total} 个分 P',
             published: '发布',
             favorited: '收藏',
             // 搜索相关
@@ -1183,6 +1188,11 @@ const messages = {
             invalidVideosDescription: 'Favorited videos that have been taken down',
             frozenVideos: 'Frozen Videos',
             frozenVideosDescription: 'When your favorited videos are cached, if the video is deleted or taken down, it will be categorized as frozen',
+            downloadedVideos: 'Downloaded',
+            downloadedVideosDescription: 'Videos with all parts fully downloaded',
+            undownloadedVideos: 'Undownloaded',
+            undownloadedVideosDescription: 'Videos with parts not yet downloaded',
+            partProgressTitle: '{done}/{total} parts downloaded',
             published: 'Published',
             favorited: 'Favorited',
             // 搜索相关

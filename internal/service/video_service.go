@@ -490,13 +490,15 @@ type VideoDetailResponse struct {
 	AudioPart     *AudioPartJSON     `json:"audio_part"`
 }
 
-// VideoStatJSON 是 stat 五键（int）。
+// VideoStatJSON 是 stat 六键（int）；valid/invalid/frozen 保持原口径，
+// downloaded/undownloaded 为「完整缓存」互补口径（downloaded + undownloaded == count）。
 type VideoStatJSON struct {
-	Count      int64 `json:"count"`
-	Downloaded int64 `json:"downloaded"`
-	Invalid    int64 `json:"invalid"`
-	Valid      int64 `json:"valid"`
-	Frozen     int64 `json:"frozen"`
+	Count        int64 `json:"count"`
+	Downloaded   int64 `json:"downloaded"`
+	Invalid      int64 `json:"invalid"`
+	Valid        int64 `json:"valid"`
+	Frozen       int64 `json:"frozen"`
+	Undownloaded int64 `json:"undownloaded"`
 }
 
 // VideoListResponse 是 GET /api/videos 响应。
@@ -522,6 +524,9 @@ type ProgressVideoJSON struct {
 	Duration           int64           `json:"duration"`
 	View               int64           `json:"view"`
 	CoverImageURL      *string         `json:"cover_image_url"`
+	// IsDownloaded 与 stat.downloaded 同一「完整缓存」口径（1=已下载视频 / 0=未下载视频）；
+	// page/video_downloaded_num/audio_downloaded_num 与 invalid/frozen 均保留供前端展示与角标渲染。
+	IsDownloaded int64 `json:"is_downloaded"`
 }
 
 // ProgressFullResponse 是 /api/progress 全量模式响应（无分块键）。
@@ -616,6 +621,7 @@ type ListVideosParams struct {
 func statToJSON(s storage.VideoStat) VideoStatJSON {
 	return VideoStatJSON{
 		Count: s.Count, Downloaded: s.Downloaded, Invalid: s.Invalid, Valid: s.Valid, Frozen: s.Frozen,
+		Undownloaded: s.Undownloaded,
 	}
 }
 
@@ -1207,6 +1213,7 @@ func (s *VideoService) progressDataFromRecords(recs []storage.ProgressRecord) []
 			Duration:           r.Duration,
 			View:               r.View,
 			CoverImageURL:      coverURL,
+			IsDownloaded:       r.IsDownloaded,
 		})
 	}
 	return data

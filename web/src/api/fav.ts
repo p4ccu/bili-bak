@@ -95,6 +95,8 @@ export interface VideoLite {
     invalid: number;
     cover: string;
     cover_image_url: string | null;
+    /** /api/progress 完整缓存判定（1=已下载 0=未下载），与 stat.downloaded/undownloaded 同一口径 */
+    is_downloaded?: number;
     cover_info?: Cover | null;
     created_at: string;
     duration?: number;

@@ -735,3 +735,15 @@
 | 进度页尺寸修复 | `ProgressView.vue` 卡片/封面/进度条均补齐浅色 `border border-transparent` 与统一 `p-3`，无 dark-only padding/border | 已修复 |
 | 备注 | 本机未直接安装 pnpm，使用 `corepack pnpm`（9.15.9，与 packageManager 一致）执行前端门禁 | 已验证 |
 
+## 2026-12-30 追加：进度页「已下载视频 / 未下载视频」维度重构（完整缓存口径）
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 静态/构建（Go） | `gofmt -l cmd internal`、`go vet ./...`、`go build ./...` | 通过（无输出，GO_STATIC_OK） |
+| 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
+| 新增/调整用例 | `TestVideoRepoDownloadedUndownloadedCriteria`、`TestVideoRepoListFiltersAndStats`、`TestVideoServiceProgress`、`TestVideoHandlerProgress`、`TestVideoHandlerDownloadedStatusFilters` | 通过 |
+| 前端类型检查 | `cd web && corepack pnpm run typecheck` | 通过 |
+| 前端 i18n 门禁 | `cd web && corepack pnpm run check:i18n` | 通过（zh/en 各 904 keys 对称、无硬编码中文） |
+| 前端构建 | `cd web && corepack pnpm run build` | 通过（170 modules） |
+| 口径说明 | downloaded/undownloaded 基于 `videos.page` + `video_downloaded_num` + `audio_downloaded_num` 单次聚合/snapshot 计算，无扫盘、无 N+1；`/api/progress` 元素新增 `is_downloaded`，`status=downloaded/undownloaded` 筛选新增且 `downloaded=yes/no` 旧参数保留 | 已验证 |
+

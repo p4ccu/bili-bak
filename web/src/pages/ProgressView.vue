@@ -64,16 +64,6 @@
                 <span class="text-xs tabular-nums text-gray-500 dark:text-zinc-400">
                     {{ stat.downloaded.toLocaleString() }} / {{ stat.count.toLocaleString() }} · {{ progress }}%
                 </span>
-                <button type="button" role="switch" :aria-checked="showCachedOnly"
-                    class="flex items-center gap-2 text-xs text-gray-500 transition-colors hover:text-gray-800 dark:text-zinc-400 dark:hover:text-zinc-200"
-                    @click="showCachedOnly = !showCachedOnly">
-                    <span class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
-                        :class="showCachedOnly ? 'bg-blue-600' : 'bg-gray-300 dark:bg-zinc-700/70'">
-                        <span class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
-                            :class="showCachedOnly ? 'translate-x-[18px]' : 'translate-x-[3px]'"></span>
-                    </span>
-                    {{ t('progress.showCachedOnly') }}
-                </button>
             </div>
         </div>
 
@@ -124,18 +114,25 @@
                     </div>
                 </RouterLink>
 
-                <div v-if="video.invalid || video.frozen" class="pointer-events-none absolute left-1.5 top-1.5 z-10 flex gap-1">
-                    <span v-if="video.invalid" class="rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                <div v-if="video.invalid || video.frozen" class="pointer-events-none absolute left-1.5 top-1.5 z-10 flex flex-wrap gap-1">
+                    <span v-if="video.invalid" class="rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-sm ring-1 ring-black/10 dark:ring-white/10">
                         {{ t('progress.invalidVideos') }}
                     </span>
-                    <span v-if="video.frozen" class="rounded-md bg-amber-600 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                    <span v-if="video.frozen" class="rounded-md bg-amber-600 px-1.5 py-0.5 text-[10px] font-medium text-white shadow-sm ring-1 ring-black/10 dark:ring-white/10">
                         {{ t('progress.frozenVideos') }}
                     </span>
                 </div>
-                <span v-if="video.page > 1"
-                    class="pointer-events-none absolute right-1.5 top-1.5 z-10 rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                    {{ video.page }}P
-                </span>
+                <div class="pointer-events-none absolute right-1.5 top-1.5 z-10 flex flex-col items-end gap-1">
+                    <span v-if="video.page > 1"
+                        class="rounded-md bg-black/65 px-1.5 py-0.5 text-[10px] font-medium text-white">
+                        {{ video.page }}P
+                    </span>
+                    <span v-if="partialPartsProgress(video) > 0"
+                        class="rounded-md bg-blue-600/90 px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-white shadow-sm ring-1 ring-black/10 dark:ring-white/10"
+                        :title="t('progress.partProgressTitle', { done: downloadedParts(video), total: video.page })">
+                        {{ downloadedParts(video) }}/{{ video.page }}
+                    </span>
+                </div>
 
                 <RouterLink :to="{ name: 'video-id', params: { id: video.id } }"
                     class="mt-2 block line-clamp-2 text-sm leading-snug text-gray-800 transition-colors hover:text-blue-600 dark:text-zinc-200 dark:hover:text-blue-400"
@@ -187,22 +184,56 @@ const loading = ref(true);
 const loadingPercent = ref(0);
 const progress = ref(0);
 const videoList = ref<ProgressVideo[]>([]);
-const showCachedOnly = ref(false);
 const searchQuery = ref('');
 const currentSearchIndex = ref(-1);
 const scrollMemory = ref<Record<string, number>>({});
 const currentScrollMemoryKey = ref('');
 const searchBarRef = ref<any>(null);
 
-const stat = ref({ count: 0, downloaded: 0, invalid: 0, valid: 0, frozen: 0 });
+const stat = ref({ count: 0, downloaded: 0, invalid: 0, valid: 0, frozen: 0, undownloaded: 0 });
 const filter = ref<{ class: string | null }>({ class: null });
+
+/** /api/progress stat 归一化：downloaded/undownloaded 互补口径（旧后端缺 undownloaded 时回落 count - downloaded） */
+const normalizeStat = (raw: any) => {
+    const count = Number(raw?.count) || 0;
+    const downloaded = Number(raw?.downloaded) || 0;
+    const undownloaded = typeof raw?.undownloaded === 'number'
+        ? raw.undownloaded
+        : Math.max(0, count - downloaded);
+    return {
+        count,
+        downloaded,
+        undownloaded,
+        invalid: Number(raw?.invalid) || 0,
+        valid: Number(raw?.valid) || 0,
+        frozen: Number(raw?.frozen) || 0,
+    };
+};
 
 const filterTabs = computed(() => [
     { key: null as string | null, label: t('progress.allVideos'), count: stat.value.count },
-    { key: 'valid', label: t('progress.validVideos'), count: stat.value.valid },
-    { key: 'invalid', label: t('progress.invalidVideos'), count: stat.value.invalid },
-    { key: 'frozen', label: t('progress.frozenVideos'), count: stat.value.frozen },
+    { key: 'downloaded', label: t('progress.downloadedVideos'), count: stat.value.downloaded },
+    { key: 'undownloaded', label: t('progress.undownloadedVideos'), count: stat.value.undownloaded },
 ]);
+
+/** 已下载分 P 总数（视频分 P + 音频分 P，与后端 video_downloaded_num + audio_downloaded_num 口径一致） */
+const downloadedParts = (video: ProgressVideo): number =>
+    (Number(video.video_downloaded_num) || 0) + (Number(video.audio_downloaded_num) || 0);
+
+/** 完整缓存判定：优先使用后端同一 SQL 口径的 is_downloaded，缺省时按 page/下载计数回落 */
+const isFullyDownloaded = (video: ProgressVideo): boolean => {
+    if (typeof video.is_downloaded === 'number') return video.is_downloaded === 1;
+    const total = Number(video.page) || 0;
+    return total > 0 && downloadedParts(video) >= total;
+};
+
+/** 多 P 部分下载时的进度角标：0 表示不展示（完全未下载或已全部完成） */
+const partialPartsProgress = (video: ProgressVideo): number => {
+    const total = Number(video.page) || 0;
+    const done = downloadedParts(video);
+    if (total <= 1 || done <= 0 || done >= total) return 0;
+    return done;
+};
 
 type ActiveDownloadState = { status: 'pending' | 'running'; progress: number; speed: number };
 const activeDownloads = ref<Record<number, ActiveDownloadState>>({});
@@ -248,7 +279,7 @@ const formatSpeed = (bytesPerSecond: number): string => {
 
 const initFilterFromUrl = () => {
     const filterParam = route.query.filter as string;
-    if (filterParam && ['valid', 'invalid', 'frozen'].includes(filterParam)) {
+    if (filterParam && ['downloaded', 'undownloaded'].includes(filterParam)) {
         filter.value.class = filterParam;
     } else {
         filter.value.class = null;
@@ -256,9 +287,7 @@ const initFilterFromUrl = () => {
 };
 
 const buildScrollMemoryKey = (): string => {
-    const filterKey = filter.value.class ?? 'all';
-    const cachedKey = showCachedOnly.value ? 'cached=1' : 'cached=0';
-    return `${filterKey}|${cachedKey}`;
+    return filter.value.class ?? 'all';
 };
 const saveCurrentScrollPosition = () => {
     const key = currentScrollMemoryKey.value || buildScrollMemoryKey();
@@ -288,12 +317,9 @@ const searchResults = computed(() => {
 
 const dataList = computed(() => {
     let list = videoList.value.filter(i => {
-        if (showCachedOnly.value && i.video_downloaded_num === 0 && i.audio_downloaded_num === 0) return false;
-        if (filter.value.class == null) return true;
-        if (filter.value.class === 'invalid' && i.invalid) return true;
-        if (filter.value.class === 'valid' && !i.invalid) return true;
-        if (filter.value.class === 'frozen' && i.frozen) return true;
-        return false;
+        if (filter.value.class === 'downloaded') return isFullyDownloaded(i);
+        if (filter.value.class === 'undownloaded') return !isFullyDownloaded(i);
+        return true;
     });
     if (searchQuery.value.trim()) {
         const query = searchQuery.value.trim().toLowerCase();
@@ -325,10 +351,6 @@ const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
 watch(() => filter.value.class, () => { displayCount.value = 50; });
 watch(searchQuery, () => { currentSearchIndex.value = -1; displayCount.value = 50; });
-watch(showCachedOnly, () => {
-    saveCurrentScrollPosition();
-    nextTick(() => restoreScrollPositionByCurrentState());
-});
 watch(() => route.query.filter, () => {
     initFilterFromUrl();
     nextTick(() => restoreScrollPositionByCurrentState());
@@ -397,7 +419,7 @@ const CHUNK_SIZE = 3000;
             if (!rsp.ok) break;
             const jsonData = await rsp.json();
             videoList.value.push(...jsonData.data);
-            stat.value = jsonData.stat;
+            stat.value = normalizeStat(jsonData.stat);
             total = jsonData.total ?? videoList.value.length;
             offset += CHUNK_SIZE;
             loadingPercent.value = total > 0

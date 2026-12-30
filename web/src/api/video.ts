@@ -39,6 +39,7 @@ export interface VideoListResponse {
         invalid: number;
         valid: number;
         frozen: number;
+        undownloaded: number;
     };
     list: Video[];
 }

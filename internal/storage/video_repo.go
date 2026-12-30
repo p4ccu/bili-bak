@@ -92,13 +92,29 @@ type VideoListFilter struct {
 }
 
 // VideoStat 是 /api/videos 与 /api/progress 的 stat 聚合结果。
+//   - Downloaded / Undownloaded 使用「完整缓存」口径（见 videoDownloadedSQL），二者恒互补；
+//   - Invalid / Valid / Frozen 保持原有口径不变（向后兼容）。
 type VideoStat struct {
-	Count      int64
-	Downloaded int64
-	Invalid    int64
-	Valid      int64
-	Frozen     int64
+	Count        int64
+	Downloaded   int64
+	Invalid      int64
+	Valid        int64
+	Frozen       int64
+	Undownloaded int64
 }
+
+// 已下载视频（完整缓存）唯一判定口径（纯 SQLite 现有字段，绝不对媒体目录 os.Stat）：
+//   - 存在分 P：COALESCE(page,0) > 0（0 分 P 异常记录归入未下载）；
+//   - 全部分 P 均已下载完成：COALESCE(video_downloaded_num,0) + COALESCE(audio_downloaded_num,0) >= page
+//     （与旧版 needsMoreDownloadTask「未下完：audio_downloaded_num + video_downloaded_num < page」严格互补）；
+//   - invalid / frozen 不参与判定：失效/冻结视频只要全部分 P 已落盘仍归入已下载。
+//
+// 该表达式同时用于 VideoStats 聚合、buildVideoWhere 的 status=downloaded/undownloaded 筛选
+// 与 ListProgress 的逐行 is_downloaded，确保统计与列表条数完全一致。
+const (
+	videoDownloadedSQL   = `(COALESCE(videos.page, 0) > 0 AND (COALESCE(videos.video_downloaded_num, 0) + COALESCE(videos.audio_downloaded_num, 0)) >= COALESCE(videos.page, 0))`
+	videoUndownloadedSQL = `(NOT ` + videoDownloadedSQL + `)`
+)
 
 // buildVideoWhere 构造与旧版 $query 等价的过滤条件（stat 与 list 共享）。
 func buildVideoWhere(f VideoListFilter) (string, []any) {
@@ -128,6 +144,10 @@ func buildVideoWhere(f VideoListFilter) (string, []any) {
 		clauses = append(clauses, "videos.invalid = 1")
 	case "frozen":
 		clauses = append(clauses, "videos.frozen = 1")
+	case "downloaded":
+		clauses = append(clauses, videoDownloadedSQL)
+	case "undownloaded":
+		clauses = append(clauses, videoUndownloadedSQL)
 	}
 
 	switch f.Downloaded {
@@ -227,17 +247,19 @@ func (r *VideoRepo) ListVideos(ctx context.Context, f VideoListFilter, limit, of
 }
 
 // VideoStats 按与列表相同的过滤条件聚合 stat（忽略排序与分页）。
+// 单次聚合同时产出原有 count/downloaded/invalid/valid/frozen 与新增 undownloaded（无额外查询）。
 func (r *VideoRepo) VideoStats(ctx context.Context, f VideoListFilter) (VideoStat, error) {
 	where, args := buildVideoWhere(f)
 	query := `SELECT COUNT(*),
-		COALESCE(SUM(CASE WHEN video_downloaded_num > 0 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + videoDownloadedSQL + ` THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN invalid = 1 THEN 1 ELSE 0 END), 0),
 		COALESCE(SUM(CASE WHEN invalid = 0 THEN 1 ELSE 0 END), 0),
-		COALESCE(SUM(CASE WHEN frozen = 1 THEN 1 ELSE 0 END), 0)
+		COALESCE(SUM(CASE WHEN frozen = 1 THEN 1 ELSE 0 END), 0),
+		COALESCE(SUM(CASE WHEN ` + videoUndownloadedSQL + ` THEN 1 ELSE 0 END), 0)
 		FROM videos WHERE ` + where
 	var s VideoStat
 	if err := r.db.mainRead.QueryRowContext(ctx, query, args...).Scan(
-		&s.Count, &s.Downloaded, &s.Invalid, &s.Valid, &s.Frozen,
+		&s.Count, &s.Downloaded, &s.Invalid, &s.Valid, &s.Frozen, &s.Undownloaded,
 	); err != nil {
 		return VideoStat{}, fmt.Errorf("storage: 聚合 videos stat 失败: %w", err)
 	}
@@ -635,6 +657,7 @@ type ProgressRecord struct {
 	Duration           int64
 	View               int64
 	CoverPath          sql.NullString
+	IsDownloaded       int64 // 与 VideoStats 同一 videoDownloadedSQL 口径（1=已完整下载）
 }
 
 // ActiveDownloadRecord 是 download_queue 中 pending/running 行的最小字段（进度页实时标注用）。
@@ -676,7 +699,7 @@ func (r *VideoRepo) ListProgress(ctx context.Context, chunk bool, limit, offset 
 	query := `SELECT videos.id, videos.title, videos.bvid, videos.pubtime, videos.fav_time,
 		videos.page, videos.video_downloaded_num, videos.audio_downloaded_num,
 		videos.frozen, videos.invalid, videos.cover, videos.created_at, videos.duration,
-		videos.view, covers.path
+		videos.view, covers.path, ` + videoDownloadedSQL + ` AS is_downloaded
 		FROM videos
 		LEFT JOIN coverables ON coverables.coverable_id = videos.id AND coverables.coverable_type = ?
 		LEFT JOIN covers ON covers.id = coverables.cover_id
@@ -701,7 +724,7 @@ func (r *VideoRepo) ListProgress(ctx context.Context, chunk bool, limit, offset 
 			&p.ID, &p.Title, &p.Bvid, &p.Pubtime, &p.FavTime,
 			&p.Page, &p.VideoDownloadedNum, &p.AudioDownloadedNum,
 			&p.Frozen, &p.Invalid, &p.Cover, &p.CreatedAt, &p.Duration,
-			&p.View, &p.CoverPath,
+			&p.View, &p.CoverPath, &p.IsDownloaded,
 		); err != nil {
 			return nil, fmt.Errorf("storage: 扫描 progress 行失败: %w", err)
 		}
