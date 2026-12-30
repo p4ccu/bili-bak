@@ -747,3 +747,14 @@
 | 前端构建 | `cd web && corepack pnpm run build` | 通过（170 modules） |
 | 口径说明 | downloaded/undownloaded 基于 `videos.page` + `video_downloaded_num` + `audio_downloaded_num` 单次聚合/snapshot 计算，无扫盘、无 N+1；`/api/progress` 元素新增 `is_downloaded`，`status=downloaded/undownloaded` 筛选新增且 `downloaded=yes/no` 旧参数保留 | 已验证 |
 
+## 2026-12-30 追加：移动端评论图片放大预览点击空白区域关闭修复
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 静态/构建（Go） | `gofmt -l cmd internal`、`go vet ./...`、`go build ./...` | 通过（GO_BUILD_OK） |
+| 前端 i18n 门禁 | `cd web && corepack pnpm run check:i18n` | 通过（zh/en 904 keys 对称、零硬编码中文） |
+| 前端类型检查 | `cd web && corepack pnpm run typecheck` | 通过 |
+| 前端构建 | `cd web && corepack pnpm run build` | 通过（170 modules） |
+| 嵌入测试（验收门禁） | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
+| 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 见本轮日志（13 个包） |
+| 浏览器实测（Playwright 探针） | 390×844 触摸模式 + 1280×800 桌面模式：空白点击关闭（窄图左右留白 / 宽图上下留白）、点图不关闭、滑动/双指缩放不误关闭、箭头/Esc 正常 | 全部通过（临时探针文件已清理） |

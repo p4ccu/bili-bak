@@ -349,3 +349,14 @@
 | 封面叠层保留 | 无效/冻结角标、分 P 角标、部分分 P 进度角标、播放量/时长、下载中/待下载叠层在所有 Tab 下保留且不重叠；明暗 0px 偏移 | 模板结构检查 + 深色类名检查（无 dark-only padding/border） |
 | i18n | 新增 已下载视频/Downloaded、未下载视频/Undownloaded 等 zh/en 词条，保留旧 key；en 无中文、占位符一致 | `web/src/language.ts`；`pnpm run check:i18n` |
 
+## 2026-12-30 追加：移动端评论图片放大预览点击空白区域关闭修复
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 根因定位 | 预览组件为 PhotoSwipe 5.4.4：默认 `bgClickAction: 'close'` 仅作用于鼠标 click 分支；触摸单指轻点统一走 `tapAction: 'toggle-controls'`，故移动端点空白只切控件不关闭；另 data-pswp-width/height 为 0 时 PhotoSwipe 回退为视口尺寸，导致 .pswp__img 热区撑满全屏 | 阅读 `node_modules/photoswipe/dist/photoswipe.esm.js`（TapHandler / updateContentSize）与实机 DOM 验证 |
+| 图片热区收紧 | data-pswp-width/height 缺失/为 0 时由 `domItemData` 过滤器用缩略图 naturalWidth/Height（退化渲染尺寸）补齐，`.pswp__img` 盒模型紧贴画面本身 | 浏览器探针：宽图 390×219、竖图（0 尺寸属性）211×844，空白区域 `elementFromPoint` 命中 `.pswp__item` |
+| 移动端触摸点空白关闭 | 窄图（竖图，左右留白）与宽图（横图，上下留白）单指轻点空白区域立即关闭（pointerUp 当帧关闭，无需等待 300ms） | 探针：触摸 PointerEvent 轻点宽图上下空白 / 竖图左右空白均 `isOpen=false, isClosing=true` |
+| 点图片本体不关闭 | 触摸轻点图片保持原有「切换控件显隐」不关闭；双击图片仍缩放 | 探针：点竖图中心 `open=true` 且 `pswp--ui-visible` 切换；双击缩放逻辑保留 |
+| 手势不误关闭 | 从空白区域开始的横向滑动（位移超阈值）不关闭；双指放大（pinch zoom）结束不关闭 | 探针：drag 后 `open=true`（gestures.isDragging 生效）；pinch 后 `open=true` 且 zoom 0.8→1.92 |
+| 桌面端行为 | 鼠标点空白关闭；点图片缩放不关闭；左右箭头切图不关闭；Esc 关闭 | 探针 1280×800：空白 mouse.click → closing；图片 click → zoom 0.8→1 且 open；右箭头 → index 1 且 open；Escape → closing |
+| i18n / 构建 / 嵌入测试 | i18n 门禁、Vite 构建、`go test -race ./web/...` 全部通过 | 见测试报告 |

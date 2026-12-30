@@ -124,8 +124,9 @@
 
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted, nextTick } from 'vue';
-import PhotoSwipeLightbox from 'photoswipe/lightbox';
+import type PhotoSwipeLightbox from 'photoswipe/lightbox';
 import 'photoswipe/style.css';
+import { createCommentLightbox } from '@/lib/photoLightbox';
 import axios from 'axios';
 import { useI18n } from 'vue-i18n';
 
@@ -198,13 +199,7 @@ const initReplyLightboxes = (replies: any[]) => {
     if (!replies) return;
     replies.forEach((reply: any) => {
         if (reply.pictures && reply.pictures.length > 0) {
-            const lb = new PhotoSwipeLightbox({
-                gallery: '#gallery-' + reply.rpid,
-                children: 'a',
-                pswpModule: () => import('photoswipe'),
-                bgOpacity: 0.8,
-                showHideOpacity: true,
-            });
+            const lb = createCommentLightbox('#gallery-' + reply.rpid);
             lb.init();
             replyLightboxes.push(lb);
         }
@@ -213,13 +208,7 @@ const initReplyLightboxes = (replies: any[]) => {
 
 onMounted(() => {
     if (props.comment.pictures && props.comment.pictures.length > 0) {
-        lightbox = new PhotoSwipeLightbox({
-            gallery: '#gallery-' + props.comment.rpid,
-            children: 'a',
-            pswpModule: () => import('photoswipe'),
-            bgOpacity: 0.8,
-            showHideOpacity: true,
-        });
+        lightbox = createCommentLightbox('#gallery-' + props.comment.rpid);
         lightbox.init();
     }
 

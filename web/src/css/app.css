@@ -360,3 +360,10 @@ a,
         font-size: 16px !important;
     }
 }
+
+/* PhotoSwipe：遮罩空白区域可点击关闭（移动端轻点空白关闭；cursor 提示并改善 iOS 点击兼容） */
+.pswp .pswp__item,
+.pswp .pswp__container,
+.pswp .pswp__scroll-wrap {
+    cursor: pointer;
+}
