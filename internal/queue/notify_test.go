@@ -524,3 +524,35 @@ func TestRenderTextHelpers(t *testing.T) {
 		t.Errorf("nil 详情 TotalFileSize = %d, want 0", total)
 	}
 }
+
+func TestNotifierMailEnabledGate(t *testing.T) {
+	env := newQueueEnv(t)
+	ctx := context.Background()
+	smtpServer := newFakeSMTP(t)
+	env.setSetting(t, storage.SettingMailConfig, map[string]any{
+		"host": "127.0.0.1", "port": smtpServer.Port(), "encryption": "",
+		"from_address": "sender@example.test", "to": "to@example.test",
+	})
+	env.setSetting(t, storage.SettingMailEnabled, "off")
+
+	var buf strings.Builder
+	notifier := NewNotifier(NotifierDeps{Settings: env.Settings, Logger: logger.New(&buf, slog.LevelDebug)})
+	payload, _ := json.Marshal(SendMailPayload{Subject: "通知主题", Body: "通知正文"})
+	if err := notifier.HandleSendMail(ctx, &Job{ID: 1, Type: JobSendMail, Payload: payload}); err != nil {
+		t.Fatalf("mail_enabled=off HandleSendMail 应跳过: %v", err)
+	}
+	if sessions := smtpServer.Sessions(); len(sessions) != 0 {
+		t.Fatalf("mail_enabled=off 不应发送邮件: sessions=%d", len(sessions))
+	}
+	if !strings.Contains(buf.String(), "邮件通知未启用") {
+		t.Errorf("应记录未启用跳过日志: %q", buf.String())
+	}
+
+	env.setSetting(t, storage.SettingMailEnabled, "on")
+	if err := notifier.HandleSendMail(ctx, &Job{ID: 2, Type: JobSendMail, Payload: payload}); err != nil {
+		t.Fatalf("mail_enabled=on HandleSendMail: %v", err)
+	}
+	if sessions := smtpServer.Sessions(); len(sessions) != 1 {
+		t.Fatalf("mail_enabled=on 应发送 1 封邮件: sessions=%d", len(sessions))
+	}
+}

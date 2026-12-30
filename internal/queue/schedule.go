@@ -5,6 +5,9 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/robfig/cron/v3"
 
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
@@ -39,6 +42,57 @@ var frequencyCronTemplates = map[string]string{
 
 // scheduleTimePattern 是 `HH:MM` 合法性正则（等价 PHP `/^([01]\d|2[0-3]):[0-5]\d$/`）。
 var scheduleTimePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+// standardCronParser 解析标准 5 字段 Cron（分 时 日 月 周），与 Scheduler 使用同一解析选项。
+var standardCronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
+// parseStandardCron 校验并解析严格 5 字段 Cron（拒绝 6 字段秒级、@descriptor、TZ= 前缀等非标准写法），
+// 并将 schedule 时区固定为 Asia/Shanghai（与 Scheduler 一致）。
+func parseStandardCron(expr string) (cron.Schedule, string, error) {
+	fields := strings.Fields(strings.TrimSpace(expr))
+	if len(fields) != 5 {
+		return nil, "", fmt.Errorf("queue: 非法 Cron 表达式 %q（需为 5 位：分 时 日 月 周）", expr)
+	}
+	normalized := strings.Join(fields, " ")
+	sched, err := standardCronParser.Parse(normalized)
+	if err != nil {
+		return nil, normalized, fmt.Errorf("queue: 非法 Cron 表达式 %q: %w", expr, err)
+	}
+	if spec, ok := sched.(*cron.SpecSchedule); ok {
+		if loc := storage.DefaultLocation(); loc != nil {
+			spec.Location = loc
+		}
+	}
+	return sched, normalized, nil
+}
+
+// NormalizeCron 校验并规范化标准 5 位 Cron 表达式（分 时 日 月 周）。
+// 合法返回空白统一为单空格的表达式；非法返回清晰错误。
+func NormalizeCron(expr string) (string, error) {
+	_, normalized, err := parseStandardCron(expr)
+	if err != nil {
+		return "", err
+	}
+	return normalized, nil
+}
+
+// CronNextRun 计算标准 5 位 Cron 表达式在 from 之后的下一次触发时间（Asia/Shanghai）。
+func CronNextRun(expr string, from time.Time) (time.Time, error) {
+	sched, _, err := parseStandardCron(expr)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if from.IsZero() {
+		from = time.Now()
+	}
+	return sched.Next(from), nil
+}
+
+// LegacyPresetToCron 将 7 个旧频率常量（+ HH:MM）透明映射为标准 5 位 Cron 表达式；
+// 等价于 CronFor，供旧数据兼容解析/表单回显复用。
+func LegacyPresetToCron(frequency, timeStr string) (string, error) {
+	return CronFor(frequency, timeStr)
+}
 
 // FrequencyNames 返回 7 种频率枚举（副本，固定顺序）。
 func FrequencyNames() []string {
@@ -166,12 +220,13 @@ type TaskConfig struct {
 	Def                TaskDef
 }
 
-// ResolveTaskConfig 复刻 ScheduleConfigService::task($key) 的解析与回落规则：
-//   - 配置中存在该键且为对象时解析 enabled/frequency/time；
+// ResolveTaskConfig 解析 `settings.scheduled_tasks[key]` 与默认值合并后的生效配置：
+//   - 新格式：`cron` 为合法标准 5 位 Cron 表达式时直接生效（此时 Frequency/Time 留空，仅保留向后兼容字段）；
+//   - 兼容旧格式：`frequency` 可为 7 个旧预设常量（配合 `time` 的 HH:MM 映射），
+//     也可直接写入合法 5 位 Cron（同样按 Cron 生效）；
 //   - enabled 缺省为 true，非布尔按 PHP 真值判断；
-//   - frequency 非法/缺省回落 default_frequency；
-//   - time 必须匹配 HH:MM，否则回落 default_time，缺省回落 "00:00"；
-//   - 最终 Cron 由 CronFor(frequency, time) 生成。
+//   - 非法/缺省配置回落任务默认值，绝不中断整张调度表；
+//   - 最终 `Cron` 恒为合法的 5 位 Cron 表达式。
 func ResolveTaskConfig(configured map[string]any, def TaskDef) TaskConfig {
 	cfg := TaskConfig{
 		Key:                def.Key,
@@ -182,20 +237,39 @@ func ResolveTaskConfig(configured map[string]any, def TaskDef) TaskConfig {
 		GateSetting:        def.GateSetting,
 		Def:                def,
 	}
-	if entryRaw, ok := configured[def.Key]; ok {
-		if entry, okMap := entryRaw.(map[string]any); okMap {
-			if v, has := entry["enabled"]; has {
-				cfg.Enabled = phpTruthy(v)
+	var entry map[string]any
+	if configured != nil {
+		if entryRaw, ok := configured[def.Key]; ok {
+			entry, _ = entryRaw.(map[string]any)
+		}
+	}
+	if entry != nil {
+		if v, has := entry["enabled"]; has {
+			cfg.Enabled = phpTruthy(v)
+		}
+		// 1) 新 cron 字段优先；2) 旧 frequency 字段若为 5 位 Cron 也直接生效
+		for _, field := range []string{"cron", "frequency"} {
+			v, has := entry[field]
+			if !has {
+				continue
 			}
-			if v, has := entry["frequency"]; has {
-				if s, okStr := v.(string); okStr && IsValidFrequency(s) {
-					cfg.Frequency = s
-				}
+			s, okStr := v.(string)
+			if !okStr {
+				continue
 			}
-			if v, has := entry["time"]; has {
-				if s, okStr := v.(string); okStr && scheduleTimePattern.MatchString(s) {
-					cfg.Time = s
-				}
+			if normalized, err := NormalizeCron(s); err == nil {
+				cfg.Cron = normalized
+				cfg.Frequency = ""
+				cfg.Time = ""
+				return cfg
+			}
+			if field == "frequency" && IsValidFrequency(s) {
+				cfg.Frequency = s
+			}
+		}
+		if v, has := entry["time"]; has {
+			if s, okStr := v.(string); okStr && scheduleTimePattern.MatchString(s) {
+				cfg.Time = s
 			}
 		}
 	}

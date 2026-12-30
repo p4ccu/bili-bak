@@ -229,6 +229,10 @@ const messages = {
             configTitle: '定时任务配置',
             configEnable: '启用定时',
             configFrequency: '执行频率',
+            configCron: 'Cron 表达式',
+            cronHint: '5 位标准 Cron：分 时 日 月 周（例：0 3 * * *）',
+            cronInvalid: '请输入合法的 5 位 Cron（分 时 日 月 周）',
+            cronFixRequired: '存在无效的 Cron 表达式，请修正后再保存',
             configTime: '执行时间',
             pendingSave: '待保存',
             unsavedHint: '有未保存的定时任务配置更改',
@@ -625,6 +629,8 @@ const messages = {
                 testing: '测试中…',
                 testConnectionHint: '发送一条测试消息，验证当前渠道配置是否可用',
                 mailTestHint: '使用已保存的 SMTP 配置发送测试邮件，请先保存设置',
+                mailRequiredFields: '请先填写 SMTP 服务器和收件人',
+                mailEnableFirst: '请先开启邮件通知后再发送测试邮件',
             }
         },
 
@@ -1259,6 +1265,10 @@ const messages = {
             configTitle: 'Scheduled Task Configuration',
             configEnable: 'Scheduled',
             configFrequency: 'Frequency',
+            configCron: 'Cron expression',
+            cronHint: 'Standard 5-field cron: minute hour day month weekday (e.g. 0 3 * * *)',
+            cronInvalid: 'Enter a valid 5-field cron expression (minute hour day month weekday)',
+            cronFixRequired: 'Fix invalid cron expressions before saving',
             configTime: 'Run time',
             pendingSave: 'Unsaved',
             unsavedHint: 'You have unsaved scheduled task configuration changes',
@@ -1646,6 +1656,8 @@ const messages = {
                 testing: 'Testing...',
                 testConnectionHint: 'Send a test message to verify the current channel configuration',
                 mailTestHint: 'Send a test email using the saved SMTP configuration; save settings first',
+                mailRequiredFields: 'Please fill in the SMTP server and recipient first',
+                mailEnableFirst: 'Enable email notifications before sending a test email',
             }
         },
 

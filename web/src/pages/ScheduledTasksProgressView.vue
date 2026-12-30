@@ -1,5 +1,5 @@
 <template>
-    <div class="mx-auto w-full max-w-[1440px] px-4 py-6 md:px-8 md:py-8">
+    <div class="mx-auto w-full max-w-[1440px] px-4 py-4 md:px-8 md:py-6">
         <header class="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div class="flex items-start gap-3">
                 <PageBackButton fallback="/progress" />
@@ -7,7 +7,6 @@
                     <h1 class="text-xl font-semibold tracking-tight text-gray-900 dark:text-zinc-100 sm:text-2xl">
                         {{ t('scheduledProgress.title') }}
                     </h1>
-                    <p class="mt-1 text-sm text-gray-500 dark:text-zinc-400">{{ t('scheduledProgress.subtitle') }}</p>
                     <p v-if="data.now" class="mt-1 text-xs tabular-nums text-gray-400 dark:text-zinc-500">
                         {{ data.now }} · {{ data.timezone }}
                     </p>
@@ -79,87 +78,75 @@
             </div>
         </div>
 
-        <div class="mt-5 flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
-            <div>
-                <h2 class="flex items-center gap-2 text-base font-semibold text-gray-900 dark:text-zinc-100">
-                    <svg class="h-4 w-4 text-blue-600 dark:text-sky-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                    </svg>
-                    {{ t('scheduledProgress.configTitle') }}
-                </h2>
-                <p class="mt-1 text-xs text-gray-500 dark:text-zinc-400">{{ t('settings.scheduled.subtitle') }}</p>
-            </div>
-        </div>
-
         <div v-if="loading && tasks.length === 0" class="flex justify-center py-20">
             <span class="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-blue-600 dark:border-white/[0.12] dark:border-t-sky-400"></span>
         </div>
         <div v-else-if="tasks.length === 0" class="flex flex-col items-center justify-center py-24 text-gray-400 dark:text-zinc-400">
             <p class="text-sm">{{ t('scheduledProgress.noNextRun') }}</p>
         </div>
-        <div v-else class="mt-4 space-y-3">
+        <div v-else class="mt-3 space-y-2">
             <article v-for="task in sortedTasks" :key="task.key"
-                class="rounded-xl border border-gray-200 bg-white p-4 shadow-sm dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-lg dark:shadow-black/30 sm:p-5">
-                <div class="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                    <div class="min-w-0 flex-1">
-                        <div class="flex flex-wrap items-center gap-2">
-                            <h3 class="text-sm font-semibold text-gray-900 dark:text-zinc-100">{{ taskDisplayName(task) }}</h3>
-                            <span class="font-mono text-[11px] text-gray-400 dark:text-zinc-500">{{ task.key }}</span>
-                            <span v-if="task.running"
-                                class="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:bg-blue-500/10 dark:text-blue-300">
-                                <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-current"></span>{{ t('scheduledProgress.statusRunning') }}
-                            </span>
-                            <span v-else-if="!task.enabled"
-                                class="rounded-md bg-gray-100 px-2 py-0.5 text-[11px] font-medium text-gray-500 dark:bg-zinc-800 dark:text-zinc-400">
-                                {{ t('scheduledProgress.statusDisabled') }}
-                            </span>
-                            <span v-else class="rounded-md px-2 py-0.5 text-[11px] font-medium" :class="statusClass(task.last_status)">
-                                {{ statusLabel(task.last_status) }}
-                            </span>
-                            <span v-if="rowDirty(task.key)"
-                                class="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
-                                {{ t('scheduledProgress.pendingSave') }}
-                            </span>
-                        </div>
-                        <p class="mt-1 text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ taskDisplayDescription(task) }}</p>
-                        <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-gray-500 dark:text-zinc-400">
-                            <span>
-                                <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.frequency') }}</span>
-                                <span class="ml-1.5 text-gray-700 dark:text-zinc-300">{{ frequencyLabel(task) }}</span>
-                                <span class="mx-1 text-gray-300 dark:text-zinc-500">·</span>
-                                <span class="font-mono text-[11px] text-gray-400 dark:text-zinc-500">{{ task.cron }}</span>
-                            </span>
-                            <span>
-                                <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.nextRun') }}</span>
-                                <span class="ml-1.5 tabular-nums text-gray-700 dark:text-zinc-300">{{ nextRunLabel(task) }}</span>
-                            </span>
-                            <span>
-                                <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.lastRun') }}</span>
-                                <span class="ml-1.5 tabular-nums text-gray-700 dark:text-zinc-300">{{ lastRunLabel(task) }}</span>
-                            </span>
-                        </div>
+                class="rounded-lg border border-gray-200 bg-white px-3 py-2 shadow-sm dark:border-white/[0.08] dark:bg-zinc-900 dark:shadow-black/30">
+                <div class="flex flex-col gap-1.5 xl:flex-row xl:items-center xl:justify-between">
+                    <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+                        <h3 class="text-sm font-semibold leading-5 text-gray-900 dark:text-zinc-100">{{ taskDisplayName(task) }}</h3>
+                        <span class="font-mono text-[10px] leading-5 text-gray-400 dark:text-zinc-500">{{ task.key }}</span>
+                        <span v-if="task.running"
+                            class="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-medium text-blue-700 dark:bg-blue-500/10 dark:text-blue-300 bg-blue-50">
+                            <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-current"></span>{{ t('scheduledProgress.statusRunning') }}
+                        </span>
+                        <span v-else-if="!task.enabled"
+                            class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-500 dark:bg-zinc-800 dark:text-zinc-400">
+                            {{ t('scheduledProgress.statusDisabled') }}
+                        </span>
+                        <span v-else class="rounded px-1.5 py-0.5 text-[10px] font-medium" :class="statusClass(task.last_status)">
+                            {{ statusLabel(task.last_status) }}
+                        </span>
+                        <span v-if="rowDirty(task.key)"
+                            class="rounded bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">
+                            {{ t('scheduledProgress.pendingSave') }}
+                        </span>
+                        <span class="min-w-0 max-w-full truncate text-[11px] leading-5 text-gray-400 dark:text-zinc-500 md:max-w-[22rem] xl:max-w-[26rem]"
+                            :title="taskDisplayDescription(task)">{{ taskDisplayDescription(task) }}</span>
                     </div>
 
-                    <div class="flex flex-wrap items-center gap-2 lg:flex-shrink-0 lg:justify-end">
-                        <div v-if="draft[task.key]"
-                            class="inline-flex items-center gap-2 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 dark:border-white/[0.12] dark:bg-zinc-800/75">
-                            <button type="button" role="switch" :aria-checked="draft[task.key].enabled"
-                                :aria-label="t('scheduledProgress.configEnable')" :disabled="saving"
-                                class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
-                                :class="draft[task.key].enabled ? 'bg-blue-600' : 'bg-gray-300 dark:bg-zinc-700/70'"
-                                @click="draft[task.key].enabled = !draft[task.key].enabled">
-                                <span class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
-                                    :class="draft[task.key].enabled ? 'translate-x-[18px]' : 'translate-x-[3px]'"></span>
-                            </button>
-                            <span class="text-xs text-gray-600 dark:text-zinc-300">{{ t('scheduledProgress.configEnable') }}</span>
-                        </div>
+                    <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 xl:shrink-0 xl:flex-nowrap xl:justify-end">
+                        <!-- 启用开关：直接行内放置，不再套边框/背景外壳 -->
+                        <template v-if="draft[task.key]">
+                            <label class="inline-flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-gray-600 dark:text-zinc-300">
+                                <button type="button" role="switch" :aria-checked="draft[task.key].enabled"
+                                    :aria-label="t('scheduledProgress.configEnable')" :disabled="saving"
+                                    class="relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                                    :class="draft[task.key].enabled ? 'bg-blue-600' : 'bg-gray-300 dark:bg-zinc-700/70'"
+                                    @click="draft[task.key].enabled = !draft[task.key].enabled">
+                                    <span class="inline-block h-3 w-3 rounded-full bg-white transition-transform"
+                                        :class="draft[task.key].enabled ? 'translate-x-[14px]' : 'translate-x-[2px]'"></span>
+                                </button>
+                                <span>{{ t('scheduledProgress.configEnable') }}</span>
+                            </label>
+                            <input v-model="draft[task.key].cron" type="text" spellcheck="false" autocomplete="off"
+                                :aria-label="t('scheduledProgress.configCron')" placeholder="0 3 * * *"
+                                :disabled="saving" :title="t('scheduledProgress.cronHint')"
+                                class="h-7 w-[8.5rem] shrink-0 rounded-md border bg-gray-50 px-2 font-mono text-[11px] text-gray-800 transition-colors placeholder:text-gray-400 focus:outline-none focus:ring-2 dark:bg-zinc-950/80 dark:text-zinc-100 dark:placeholder:text-zinc-500"
+                                :class="cronError(task.key)
+                                    ? 'border-red-400 focus:border-red-500 focus:ring-red-500/30 dark:border-red-500/60'
+                                    : 'border-gray-300 focus:border-blue-500 focus:ring-blue-500/30 dark:border-white/[0.12]'" />
+                        </template>
                         <span v-else class="text-[11px] text-gray-400 dark:text-zinc-500">{{ t('common.loading') }}</span>
+                        <span class="inline-flex shrink-0 items-center gap-1 text-[11px] text-gray-500 dark:text-zinc-400">
+                            <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.nextRun') }}</span>
+                            <span class="tabular-nums text-gray-700 dark:text-zinc-300">{{ nextRunLabel(task) }}</span>
+                        </span>
+                        <span class="hidden shrink-0 items-center gap-1 text-[11px] text-gray-500 dark:text-zinc-400 md:inline-flex">
+                            <span class="text-gray-400 dark:text-zinc-500">{{ t('scheduledProgress.lastRun') }}</span>
+                            <span class="tabular-nums text-gray-700 dark:text-zinc-300">{{ lastRunLabel(task) }}</span>
+                        </span>
                         <button type="button" @click="triggerManualRun(task)" :disabled="isManualBusy(task)"
-                            class="inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-medium text-gray-700 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
-                            <svg v-if="isManualBusy(task)" class="h-3.5 w-3.5 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            class="inline-flex h-7 shrink-0 items-center justify-center gap-1 rounded-md border border-gray-200 bg-white px-2 text-[11px] font-medium text-gray-700 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-60 dark:border-white/[0.12] dark:bg-zinc-800/75 dark:text-zinc-200 dark:hover:border-white/20 dark:hover:bg-zinc-700/70 dark:hover:text-zinc-100">
+                            <svg v-if="isManualBusy(task)" class="h-3 w-3 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
                             </svg>
-                            <svg v-else class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                            <svg v-else class="h-3 w-3" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M7 5l12 7-12 7V5z"></path>
                             </svg>
                             {{ isManualBusy(task) ? t('scheduledProgress.manualRunning') : t('scheduledProgress.manualRun') }}
@@ -167,41 +154,25 @@
                     </div>
                 </div>
 
-                <div v-if="draft[task.key]" class="mt-3 grid grid-cols-1 gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-white/[0.08] dark:bg-zinc-800/75 sm:grid-cols-2 sm:max-w-xl">
-                    <label class="block">
-                        <span class="mb-1 block text-[11px] font-medium text-gray-500 dark:text-zinc-400">{{ t('scheduledProgress.configFrequency') }}</span>
-                        <select v-model="draft[task.key].frequency" :disabled="saving" :class="fieldClass">
-                            <option v-for="freq in frequencies" :key="freq" :value="freq">{{ freqLabel(freq) }}</option>
-                        </select>
-                    </label>
-                    <label class="block">
-                        <span class="mb-1 block text-[11px] font-medium text-gray-500 dark:text-zinc-400">{{ t('scheduledProgress.configTime') }}</span>
-                        <input v-model="draft[task.key].time" type="time" :disabled="saving || !needsTime(draft[task.key].frequency)" :class="fieldClass" />
-                    </label>
-                </div>
+                <p v-if="cronError(task.key)" class="mt-1 text-[11px] leading-4 text-red-600 dark:text-red-300">{{ cronError(task.key) }}</p>
 
-                <div class="mt-4">
-                    <div class="flex items-center justify-between gap-2 text-xs text-gray-500 dark:text-zinc-400">
-                        <span>{{ t('scheduledProgress.currentProgress') }}</span>
-                        <span v-if="task.running" class="tabular-nums">{{ t('scheduledProgress.elapsed', { time: formatMs(task.elapsed_ms ?? 0) }) }}</span>
-                        <span v-else-if="!task.enabled">{{ t('scheduledProgress.statusDisabled') }}</span>
-                        <span v-else class="tabular-nums">
-                            {{ statusLabel(task.last_status) }}<span v-if="task.last_finished_at"> · {{ formatDateTime(task.last_finished_at) }}</span>
-                        </span>
-                    </div>
-                    <div class="mt-1.5 h-1.5 overflow-hidden rounded-full border border-transparent bg-gray-100 dark:border-white/[0.08] dark:bg-zinc-950/80">
+                <div class="mt-1.5 flex items-center gap-2">
+                    <div class="h-1 min-w-0 flex-1 overflow-hidden rounded-full border border-transparent bg-gray-100 dark:border-white/[0.08] dark:bg-zinc-950/80">
                         <div v-if="task.running" class="animate-progress h-full rounded-full bg-blue-500"></div>
                         <div v-else class="h-full rounded-full transition-all" :class="barClass(task)" :style="{ width: barWidth(task) }"></div>
                     </div>
-                    <div class="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-400 dark:text-zinc-500">
-                        <span>{{ t('scheduledProgress.attempts', { run: task.run_count, success: task.success_count, fail: task.failure_count }) }}</span>
-                        <span v-if="task.last_run_at">{{ t('scheduledProgress.duration', { time: formatMs(task.last_duration_ms) }) }}</span>
-                    </div>
-                    <div v-if="task.last_message"
-                        class="mt-1.5 line-clamp-2 rounded-md bg-red-50 px-2 py-1 text-[11px] leading-relaxed text-red-600 dark:bg-red-500/10 dark:text-red-300"
-                        :title="task.last_message">
-                        {{ task.last_message }}
-                    </div>
+                    <span class="shrink-0 text-[10px] tabular-nums text-gray-400 dark:text-zinc-500">
+                        <template v-if="task.running">{{ t('scheduledProgress.elapsed', { time: formatMs(task.elapsed_ms ?? 0) }) }}</template>
+                        <template v-else-if="!task.enabled">{{ t('scheduledProgress.statusDisabled') }}</template>
+                        <template v-else>{{ statusLabel(task.last_status) }}<span v-if="task.last_finished_at"> · {{ formatDateTime(task.last_finished_at) }}</span></template>
+                    </span>
+                    <span class="hidden shrink-0 text-[10px] tabular-nums text-gray-400 dark:text-zinc-500 lg:inline">
+                        {{ t('scheduledProgress.attempts', { run: task.run_count, success: task.success_count, fail: task.failure_count }) }}<template v-if="task.last_run_at"> · {{ t('scheduledProgress.duration', { time: formatMs(task.last_duration_ms) }) }}</template>
+                    </span>
+                </div>
+                <div v-if="task.last_message"
+                    class="mt-1 line-clamp-1 text-[11px] leading-relaxed text-red-600 dark:text-red-300" :title="task.last_message">
+                    {{ task.last_message }}
                 </div>
             </article>
         </div>
@@ -222,7 +193,7 @@
                             class="inline-flex h-9 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-medium text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-900/80 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:text-zinc-100">
                             {{ t('scheduledProgress.reset') }}
                         </button>
-                        <button type="button" @click="saveConfig" :disabled="saving"
+                        <button type="button" @click="saveConfig" :disabled="saving || hasInvalidDraft"
                             class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60">
                             <svg v-if="saving" class="h-4 w-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
@@ -259,28 +230,76 @@ function taskDisplayDescription(task: ScheduledTaskProgressItem): string {
 
 interface TaskConfigDraft {
     enabled: boolean;
-    frequency: string;
-    time: string;
+    cron: string;
 }
 
-const FALLBACK_FREQUENCIES = [
-    'everyMinute',
-    'everyFiveMinutes',
-    'everyTenMinutes',
-    'everyThirtyMinutes',
-    'hourly',
-    'daily',
-    'weekly',
+// 旧 7 个频率常量 → 等效 5 位 Cron 的透明映射（与 Go 后端 LegacyPresetToCron 保持一致）
+const LEGACY_CRON_TEMPLATES: Record<string, string> = {
+    everyMinute: '* * * * *',
+    everyFiveMinutes: '*/5 * * * *',
+    everyTenMinutes: '*/10 * * * *',
+    everyThirtyMinutes: '*/30 * * * *',
+    hourly: '0 * * * *',
+};
+
+const CRON_FIELD_BOUNDS: Array<[number, number]> = [
+    [0, 59], // 分
+    [0, 23], // 时
+    [1, 31], // 日
+    [1, 12], // 月
+    [0, 6],  // 周（0=周日）
 ];
 
-const fieldClass = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-sm text-gray-800 transition-colors focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/30 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/[0.12] dark:bg-zinc-950/80 dark:text-zinc-100';
+const normalizeCron = (expr: string): string => (expr || '').trim().split(/\s+/).filter(Boolean).join(' ');
+
+const isValidCronField = (field: string, min: number, max: number): boolean => {
+    if (!field) return false;
+    return field.split(',').every((part) => {
+        if (!part) return false;
+        const segs = part.split('/');
+        if (segs.length > 2) return false;
+        const [range, step] = segs;
+        if (step !== undefined && (!/^\d+$/.test(step) || Number(step) <= 0)) return false;
+        if (range === '*') return true;
+        if (/^\d+$/.test(range)) {
+            const n = Number(range);
+            return n >= min && n <= max;
+        }
+        const m = /^(\d+)-(\d+)$/.exec(range);
+        if (!m) return false;
+        const a = Number(m[1]);
+        const b = Number(m[2]);
+        return a >= min && b >= min && a <= max && b <= max && a <= b;
+    });
+};
+
+const isValidCron = (expr: string): boolean => {
+    const fields = (expr || '').trim().split(/\s+/).filter(Boolean);
+    if (fields.length !== 5) return false;
+    return fields.every((field, idx) => isValidCronField(field, CRON_FIELD_BOUNDS[idx][0], CRON_FIELD_BOUNDS[idx][1]));
+};
+
+const timeToCronParts = (time: string): string => {
+    const m = /^([01]\d|2[0-3]):([0-5]\d)$/.exec((time || '').trim());
+    if (!m) return '0 0';
+    return `${Number(m[2])} ${Number(m[1])}`;
+};
+
+/** 旧预设（frequency/time）→ 等效 5 位 Cron；非法/缺省回落 daily 00:00。 */
+const legacyToCron = (frequency?: string, time?: string): string => {
+    const freq = String(frequency || '').trim();
+    if (LEGACY_CRON_TEMPLATES[freq]) return LEGACY_CRON_TEMPLATES[freq];
+    if (freq === 'daily') return `${timeToCronParts(time || '00:00')} * * *`;
+    if (freq === 'weekly') return `${timeToCronParts(time || '00:00')} * * 0`;
+    if (isValidCron(freq)) return normalizeCron(freq);
+    return `${timeToCronParts(time || '00:00')} * * *`;
+};
 
 const loading = ref(true);
 const error = ref('');
 const configLoading = ref(true);
 const configError = ref('');
 const saving = ref(false);
-const frequencies = ref<string[]>([...FALLBACK_FREQUENCIES]);
 /** 用户编辑草稿（轮询刷新进度时严禁覆盖） */
 const draft = ref<Record<string, TaskConfigDraft>>({});
 /** 已保存基线（用于脏检查与重置） */
@@ -322,7 +341,7 @@ const rowDirty = (key: string): boolean => {
     const cur = draft.value[key];
     const base = baseline.value[key];
     if (!cur || !base) return false;
-    return cur.enabled !== base.enabled || cur.frequency !== base.frequency || cur.time !== base.time;
+    return cur.enabled !== base.enabled || normalizeCron(cur.cron) !== normalizeCron(base.cron);
 };
 
 const dirtyCount = computed(() => {
@@ -334,8 +353,12 @@ const dirtyCount = computed(() => {
 });
 const isDirty = computed(() => dirtyCount.value > 0);
 
-const freqLabel = (freq: string) => t(`settings.scheduled.freq.${freq}`);
-const needsTime = (frequency: string) => frequency === 'daily' || frequency === 'weekly';
+const cronError = (key: string): string => {
+    const cur = draft.value[key];
+    if (!cur || isValidCron(cur.cron)) return '';
+    return t('scheduledProgress.cronInvalid');
+};
+const hasInvalidDraft = computed(() => Object.keys(draft.value).some((key) => cronError(key) !== ''));
 
 /** 配置接口不可用时的兜底：用进度响应中的当前配置初始化草稿 */
 const ensureDraftFromProgress = () => {
@@ -346,8 +369,7 @@ const ensureDraftFromProgress = () => {
     for (const task of list) {
         next[task.key] = {
             enabled: task.enabled,
-            frequency: task.frequency || 'daily',
-            time: task.time || '00:00',
+            cron: task.cron || legacyToCron(task.frequency, task.time),
         };
     }
     draft.value = cloneDraft(next);
@@ -359,17 +381,14 @@ const loadConfig = async () => {
     try {
         const res: any = await getScheduledTasks();
         const list: any[] = Array.isArray(res?.tasks) ? res.tasks : [];
-        if (Array.isArray(res?.frequencies) && res.frequencies.length > 0) {
-            frequencies.value = res.frequencies;
-        } else {
-            frequencies.value = [...FALLBACK_FREQUENCIES];
-        }
         const next: Record<string, TaskConfigDraft> = {};
         for (const task of list) {
+            const cur = task?.current ?? {};
+            const def = task?.default ?? {};
+            const cron = cur.cron || def.cron || legacyToCron(cur.frequency ?? def.frequency, cur.time ?? def.time);
             next[task.key] = {
-                enabled: task?.current?.enabled ?? true,
-                frequency: task?.current?.frequency ?? task?.default?.frequency ?? 'daily',
-                time: task?.current?.time ?? task?.default?.time ?? '00:00',
+                enabled: cur.enabled ?? true,
+                cron: normalizeCron(cron),
             };
         }
         if (Object.keys(next).length > 0) {
@@ -434,6 +453,10 @@ const load = async (manual = false) => {
 
 const saveConfig = async () => {
     if (saving.value || !isDirty.value) return;
+    if (hasInvalidDraft.value) {
+        toast.error(t('scheduledProgress.cronFixRequired'));
+        return;
+    }
     saving.value = true;
     try {
         const payload: Record<string, TaskConfigDraft> = {};
@@ -441,8 +464,7 @@ const saveConfig = async () => {
             const cfg = draft.value[key];
             payload[key] = {
                 enabled: !!cfg.enabled,
-                frequency: cfg.frequency,
-                time: cfg.time || '00:00',
+                cron: normalizeCron(cfg.cron),
             };
         }
         await saveSettings({ scheduled_tasks: payload });
@@ -511,13 +533,6 @@ function relativeTime(seconds: number | null): string {
     if (seconds < 3600) return t('scheduledProgress.minutes', { n: Math.round(seconds / 60) });
     if (seconds < 86400) return t('scheduledProgress.hours', { n: Math.round(seconds / 3600) });
     return t('scheduledProgress.days', { n: Math.round(seconds / 86400) });
-}
-
-function frequencyLabel(task: ScheduledTaskProgressItem): string {
-    const base = t(`settings.scheduled.freq.${task.frequency}`);
-    if (task.frequency === 'daily' && task.time) return `${base} ${task.time}`;
-    if (task.frequency === 'weekly' && task.time) return t('scheduledProgress.weeklyAt', { time: task.time });
-    return base;
 }
 
 function nextRunLabel(task: ScheduledTaskProgressItem): string {

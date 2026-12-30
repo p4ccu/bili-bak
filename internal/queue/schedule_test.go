@@ -1,7 +1,9 @@
 package queue
 
 import (
+	"context"
 	"testing"
+	"time"
 
 	"github.com/p4ccu/bili-bak/internal/storage"
 )
@@ -243,5 +245,148 @@ func TestResolveTaskConfigDefaultsAndFallbacks(t *testing.T) {
 	cfg = ResolveTaskConfig(nil, broken)
 	if cfg.Frequency != FrequencyDaily || cfg.Time != "00:00" || cfg.Cron != "0 0 * * *" {
 		t.Errorf("异常默认值未兜底: %+v", cfg)
+	}
+}
+
+func TestNormalizeCronAndNextRun(t *testing.T) {
+	cases := []struct {
+		in     string
+		want   string
+		wantOK bool
+	}{
+		{"*/10 * * * *", "*/10 * * * *", true},
+		{"  0   3 * * *  ", "0 3 * * *", true},
+		{"0 0 * * 0", "0 0 * * 0", true},
+		{"0 3 * *", "", false},
+		{"0 0 3 * * *", "", false},
+		{"60 * * * *", "", false},
+		{"0 24 * * *", "", false},
+		{"@daily", "", false},
+		{"TZ=Asia/Shanghai 0 3 * * *", "", false},
+		{"", "", false},
+	}
+	for _, tc := range cases {
+		got, err := NormalizeCron(tc.in)
+		if tc.wantOK {
+			if err != nil || got != tc.want {
+				t.Errorf("NormalizeCron(%q) = (%q,%v), want (%q,nil)", tc.in, got, err, tc.want)
+			}
+		} else if err == nil {
+			t.Errorf("NormalizeCron(%q) 应报错，got %q", tc.in, got)
+		}
+	}
+
+	loc := storage.DefaultLocation()
+	from := time.Date(2026, 12, 28, 20, 3, 0, 0, loc)
+	got, err := CronNextRun("*/10 * * * *", from)
+	if err != nil || !got.Equal(time.Date(2026, 12, 28, 20, 10, 0, 0, loc)) {
+		t.Errorf("CronNextRun(*/10...) = (%v,%v), want 2026-12-28 20:10", got, err)
+	}
+	got, err = CronNextRun("0 3 * * *", from)
+	if err != nil || !got.Equal(time.Date(2026, 12, 29, 3, 0, 0, 0, loc)) {
+		t.Errorf("CronNextRun(0 3 * * *) = (%v,%v), want 2026-12-29 03:00", got, err)
+	}
+	// UTC 输入：15:00 UTC = 上海 23:00，下一次 03:00 为次日上海 03:00（= 当日 19:00 UTC）。
+	utcFrom := time.Date(2026, 12, 28, 15, 0, 0, 0, time.UTC)
+	got, err = CronNextRun("0 3 * * *", utcFrom)
+	if err != nil || !got.Equal(time.Date(2026, 12, 28, 19, 0, 0, 0, time.UTC)) {
+		t.Errorf("CronNextRun UTC 输入 = (%v,%v), want 2026-12-28T19:00Z", got, err)
+	}
+	weekly, err := CronNextRun("45 5 * * 0", from)
+	if err != nil || weekly.In(loc).Weekday() != time.Sunday || weekly.In(loc).Hour() != 5 || weekly.In(loc).Minute() != 45 || !weekly.After(from) {
+		t.Errorf("CronNextRun 每周 = %v err=%v", weekly, err)
+	}
+}
+
+func TestLegacyPresetToCronMappingTable(t *testing.T) {
+	cases := []struct{ freq, timeStr, want string }{
+		{FrequencyEveryMinute, "", "* * * * *"},
+		{FrequencyEveryFiveMinutes, "", "*/5 * * * *"},
+		{FrequencyEveryTenMinutes, "", "*/10 * * * *"},
+		{FrequencyEveryThirtyMinutes, "", "*/30 * * * *"},
+		{FrequencyHourly, "", "0 * * * *"},
+		{FrequencyDaily, "03:00", "0 3 * * *"},
+		{FrequencyWeekly, "05:45", "45 5 * * 0"},
+	}
+	for _, tc := range cases {
+		got, err := LegacyPresetToCron(tc.freq, tc.timeStr)
+		if err != nil || got != tc.want {
+			t.Errorf("LegacyPresetToCron(%q,%q) = (%q,%v), want %q", tc.freq, tc.timeStr, got, err, tc.want)
+		}
+	}
+}
+
+func TestResolveTaskConfigCronExpressions(t *testing.T) {
+	def, _ := TaskDefByKey("video_stats") // 默认 daily 05:00
+
+	cfg := ResolveTaskConfig(map[string]any{
+		def.Key: map[string]any{"enabled": false, "cron": "  */15 1-3 * * *  "},
+	}, def)
+	if cfg.Enabled || cfg.Cron != "*/15 1-3 * * *" || cfg.Frequency != "" || cfg.Time != "" {
+		t.Errorf("显式 cron 配置异常: %+v", cfg)
+	}
+
+	// 旧 frequency 字段直接写入 5 位 Cron 也生效。
+	cfg = ResolveTaskConfig(map[string]any{
+		def.Key: map[string]any{"frequency": "0 2 * * 1"},
+	}, def)
+	if cfg.Cron != "0 2 * * 1" || cfg.Frequency != "" || cfg.Time != "" {
+		t.Errorf("frequency=Cron 配置异常: %+v", cfg)
+	}
+
+	// 非法 cron 回落默认，不中断调度。
+	cfg = ResolveTaskConfig(map[string]any{
+		def.Key: map[string]any{"cron": "bad cron"},
+	}, def)
+	if cfg.Cron != "0 5 * * *" || cfg.Frequency != FrequencyDaily || cfg.Time != "05:00" {
+		t.Errorf("非法 cron 回落异常: %+v", cfg)
+	}
+
+	// 旧预设 + time 透明映射。
+	cfg = ResolveTaskConfig(map[string]any{
+		def.Key: map[string]any{"frequency": FrequencyWeekly, "time": "05:45"},
+	}, def)
+	if cfg.Cron != "45 5 * * 0" || cfg.Frequency != FrequencyWeekly || cfg.Time != "05:45" {
+		t.Errorf("旧预设映射异常: %+v", cfg)
+	}
+}
+
+func TestSchedulerReloadCronExpressionsAndNextRun(t *testing.T) {
+	env := newQueueEnv(t)
+	ctx := context.Background()
+	sched := newTestScheduler(t, env, -1)
+	env.setSetting(t, storage.SettingScheduledTasks, map[string]any{
+		"video_stats":     map[string]any{"cron": "*/15 1-3 * * *"},
+		"database_vacuum": map[string]any{"enabled": true, "cron": "0 2 * * 1"},
+		"download_queue":  map[string]any{"cron": "not a cron"},
+	})
+	if err := sched.Start(ctx); err != nil {
+		t.Fatalf("Start 失败: %v", err)
+	}
+	defer func() { _ = sched.Shutdown(context.Background()) }()
+	states := sched.Snapshot()
+	loc := storage.DefaultLocation()
+
+	vs, _ := snapshotByKey(states, "video_stats")
+	if vs.Cron != "*/15 1-3 * * *" || vs.Frequency != "" || vs.Time != "" {
+		t.Errorf("video_stats cron 异常: %+v", vs)
+	}
+	next := vs.NextRun.In(loc)
+	if vs.NextRun.IsZero() || next.Minute()%15 != 0 || next.Hour() < 1 || next.Hour() > 3 {
+		t.Errorf("video_stats 下次执行异常: %v", next)
+	}
+
+	vac, _ := snapshotByKey(states, "database_vacuum")
+	if vac.Cron != "0 2 * * 1" {
+		t.Errorf("database_vacuum cron 异常: %+v", vac)
+	}
+	vacNext := vac.NextRun.In(loc)
+	if vac.NextRun.IsZero() || vacNext.Weekday() != time.Monday || vacNext.Hour() != 2 || vacNext.Minute() != 0 {
+		t.Errorf("database_vacuum 下次执行异常: %v", vacNext)
+	}
+
+	dq, _ := snapshotByKey(states, "download_queue")
+	if dq.Cron != "* * * * *" || dq.Frequency != FrequencyEveryMinute {
+		t.Errorf("非法 cron 应回落默认: %+v", dq)
 	}
 }

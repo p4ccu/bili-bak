@@ -17,7 +17,7 @@ func TestSettingsAllSwitchesAndNestedFormsRoundTrip(t *testing.T) {
 	switches := []string{
 		"multi_partition_download_enabled", "danmaku_download_enabled", "video_download_enabled",
 		"favorite_sync_enabled", "human_readable_name_enabled", "usage_analytics_enabled",
-		"transcode_video_enabled", "download_comments_enabled", "telegram_bot_enabled",
+		"transcode_video_enabled", "download_comments_enabled", "telegram_bot_enabled", "mail_enabled",
 	}
 
 	// 初始 GET：22 个预设键，包含所有表单默认结构
@@ -26,8 +26,8 @@ func TestSettingsAllSwitchesAndNestedFormsRoundTrip(t *testing.T) {
 		t.Fatalf("GET /api/settings = %d", rec.Code)
 	}
 	initial := rec.JSON(t)
-	if len(initial) != 22 {
-		t.Fatalf("GET keys=%d want 22", len(initial))
+	if len(initial) != 23 {
+		t.Fatalf("GET keys=%d want 23", len(initial))
 	}
 	for _, key := range []string{"name_exclude", "size_exclude", "duration_video_exclude", "duration_video_part_exclude",
 		"fav_time_exclude", "fav_exclude", "scheduled_tasks", "comment_download_config", "transcode_config", "mail_config"} {

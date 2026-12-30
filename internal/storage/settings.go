@@ -30,6 +30,7 @@ const (
 	SettingTelegramBotToken   SettingKey = "telegram_bot_token"
 	SettingTelegramChatID     SettingKey = "telegram_chat_id"
 	SettingTelegramBotAPIURL  SettingKey = "telegram_bot_api_url"
+	SettingMailEnabled        SettingKey = "mail_enabled"
 
 	SettingFavExclude               SettingKey = "fav_exclude"
 	SettingNameExclude              SettingKey = "name_exclude"
@@ -47,24 +48,26 @@ const (
 	SettingInstalledDatetime SettingKey = "installed_datetime"
 )
 
-// SettingKeys 是全部 24 个 SettingKey。
+// SettingKeys 是全部 25 个 SettingKey（原 24 项 + 新增 mail_enabled）。
 var SettingKeys = []SettingKey{
 	SettingFavoriteSyncEnabled, SettingVideoDownloadEnabled, SettingDanmakuDownloadEnabled,
 	SettingMultiPartitionDownloadEnabled, SettingHumanReadableNameEnabled, SettingDownloadCommentsEnabled,
 	SettingTranscodeVideoEnabled, SettingUsageAnalyticsEnabled,
 	SettingTelegramBotEnabled, SettingTelegramBotToken, SettingTelegramChatID, SettingTelegramBotAPIURL,
+	SettingMailEnabled,
 	SettingFavExclude, SettingNameExclude, SettingSizeExclude,
 	SettingDurationVideoExclude, SettingDurationVideoPartExclude, SettingFavTimeExclude,
 	SettingScheduledTasks, SettingCommentDownloadConfig, SettingTranscodeConfig, SettingMailConfig,
 	SettingCookiesContent, SettingInstalledDatetime,
 }
 
-// presetKeys 是 GET /api/settings 预设返回的 22 个键（排除 cookies_content / installed_datetime）。
+// presetKeys 是 GET /api/settings 预设返回的 23 个键（排除 cookies_content / installed_datetime）。
 var presetKeys = []SettingKey{
 	SettingFavoriteSyncEnabled, SettingVideoDownloadEnabled, SettingDanmakuDownloadEnabled,
 	SettingMultiPartitionDownloadEnabled, SettingHumanReadableNameEnabled, SettingDownloadCommentsEnabled,
 	SettingTranscodeVideoEnabled, SettingUsageAnalyticsEnabled,
 	SettingTelegramBotEnabled, SettingTelegramBotToken, SettingTelegramChatID, SettingTelegramBotAPIURL,
+	SettingMailEnabled,
 	SettingFavExclude, SettingNameExclude, SettingSizeExclude,
 	SettingDurationVideoExclude, SettingDurationVideoPartExclude, SettingFavTimeExclude,
 	SettingScheduledTasks, SettingCommentDownloadConfig, SettingTranscodeConfig, SettingMailConfig,
@@ -84,7 +87,7 @@ func IsSettingKey(key SettingKey) bool {
 	return ok
 }
 
-// DefaultPresets 返回 22 个预设键的默认值（对应 SettingsController::getSettings 的 $presets）。
+// DefaultPresets 返回 23 个预设键的默认值（对应 SettingsController::getSettings 的 $presets）。
 // 每次调用返回全新结构，避免调用方修改污染默认值。
 func DefaultPresets() map[string]any {
 	return map[string]any{
@@ -101,6 +104,7 @@ func DefaultPresets() map[string]any {
 		string(SettingTelegramBotToken):   "",
 		string(SettingTelegramChatID):     "",
 		string(SettingTelegramBotAPIURL):  "",
+		string(SettingMailEnabled):        "off",
 
 		string(SettingFavExclude):               map[string]any{"enabled": false, "selected": []any{}},
 		string(SettingNameExclude):              map[string]any{"contains": "", "regex": "", "type": "off"},
@@ -141,9 +145,12 @@ func (r *SettingsRepo) SetClock(now func() time.Time) {
 	}
 }
 
-// GetAllPresets 返回 22 个预设键与 DB 真值合并后的结果。
+// GetAllPresets 返回 23 个预设键与 DB 真值合并后的结果。
 // 复刻 PHP 真值语义：只有 DB 值为 PHP truthy 时才覆盖预设默认值
 // （null、""、"0"、0、false、[]、{} 都保持预设）。
+//
+// mail_enabled 向后兼容：DB 尚无该键时，若 mail_config 已配置有效 SMTP Host 与
+// 发件人/收件人，则默认返回 "on"，避免升级后静默关闭存量邮件通知；否则 "off"。
 func (r *SettingsRepo) GetAllPresets(ctx context.Context) (map[string]any, error) {
 	all, err := r.loadAll(ctx)
 	if err != nil {
@@ -160,7 +167,32 @@ func (r *SettingsRepo) GetAllPresets(ctx context.Context) (map[string]any, error
 			presets[string(key)] = v
 		}
 	}
+	if _, hasMailEnabled := all[string(SettingMailEnabled)]; !hasMailEnabled {
+		if MailEnabledDefaultFromConfig(presets[string(SettingMailConfig)]) {
+			presets[string(SettingMailEnabled)] = "on"
+		}
+	}
 	return presets, nil
+}
+
+// MailEnabledDefaultFromConfig 判断缺失 mail_enabled 时存量配置的兼容默认值：
+// mail_config 含非空 host 且（非空 from_address 或非空 to）→ 默认视为启用。
+func MailEnabledDefaultFromConfig(mailConfig any) bool {
+	m, ok := mailConfig.(map[string]any)
+	if !ok {
+		return false
+	}
+	host := settingMapString(m, "host")
+	sender := settingMapString(m, "from_address")
+	recipient := settingMapString(m, "to")
+	return host != "" && (sender != "" || recipient != "")
+}
+
+func settingMapString(m map[string]any, key string) string {
+	if s, ok := m[key].(string); ok {
+		return strings.TrimSpace(s)
+	}
+	return ""
 }
 
 func (r *SettingsRepo) loadAll(ctx context.Context) (map[string]json.RawMessage, error) {

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -250,17 +249,19 @@ func NewSystemService(deps SystemServiceDeps) *SystemService {
 	}
 }
 
-// ScheduledTaskDefault 是任务默认值。
+// ScheduledTaskDefault 是任务默认值（frequency/time 为旧字段兼容，cron 为标准 5 位 Cron）。
 type ScheduledTaskDefault struct {
 	Frequency string `json:"frequency"`
 	Time      string `json:"time"`
+	Cron      string `json:"cron"`
 }
 
-// ScheduledTaskCurrent 是任务当前生效值。
+// ScheduledTaskCurrent 是任务当前生效值（cron 为生效的标准 5 位 Cron 表达式）。
 type ScheduledTaskCurrent struct {
 	Enabled   bool   `json:"enabled"`
 	Frequency string `json:"frequency"`
 	Time      string `json:"time"`
+	Cron      string `json:"cron"`
 }
 
 // ScheduledTaskJSON 是 /api/system/scheduled-tasks 的 tasks 元素。
@@ -291,14 +292,6 @@ var scheduleFrequencyNames = []string{
 	"hourly", "daily", "weekly",
 }
 
-var scheduleFrequencySet = func() map[string]struct{} {
-	m := make(map[string]struct{}, len(scheduleFrequencyNames))
-	for _, f := range scheduleFrequencyNames {
-		m[f] = struct{}{}
-	}
-	return m
-}()
-
 var scheduledTaskDefs = []scheduledTaskDef{
 	{"update_fav", "收藏夹同步", "定时同步收藏夹基础信息与封面", "everyTenMinutes", ""},
 	{"update_fav_videos", "收藏视频增量更新", "按页增量同步收藏夹视频", "everyTenMinutes", ""},
@@ -320,9 +313,9 @@ var scheduledTaskDefs = []scheduledTaskDef{
 	{"stats_send", "使用统计上报", "usage_analytics_enabled=on 时上报使用统计", "daily", "00:00"},
 }
 
-var scheduleTimePattern = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
-
 // GetScheduledTasks 返回 18 项定时任务注册表与当前生效配置。
+//   - 旧字段 frequency/time 保留（旧预设可透明解析），新增 cron 恒返回生效的标准 5 位 Cron 表达式；
+//   - 自定义 cron（或旧 frequency 直接写 Cron）时，Frequency/Time 为空，由 Cron 生效。
 func (s *SystemService) GetScheduledTasks(ctx context.Context) (*ScheduledTasksResponse, error) {
 	configured := map[string]any{}
 	if s.settings != nil {
@@ -334,39 +327,31 @@ func (s *SystemService) GetScheduledTasks(ctx context.Context) (*ScheduledTasksR
 	}
 	tasks := make([]ScheduledTaskJSON, 0, len(scheduledTaskDefs))
 	for _, def := range scheduledTaskDefs {
+		qdef := queue.TaskDef{
+			Key: def.Key, Name: def.Name, Description: def.Description,
+			DefaultFrequency: def.DefaultFrequency, DefaultTime: def.DefaultTime,
+		}
+		cfg := queue.ResolveTaskConfig(configured, qdef)
+		defaultCron, err := queue.LegacyPresetToCron(def.DefaultFrequency, def.DefaultTime)
+		if err != nil {
+			defaultCron = "0 0 * * *"
+		}
 		current := ScheduledTaskCurrent{
-			Enabled:   true,
-			Frequency: def.DefaultFrequency,
-			Time:      def.DefaultTime,
-		}
-		if raw, ok := configured[def.Key]; ok {
-			if entry, okMap := raw.(map[string]any); okMap {
-				if v, has := entry["enabled"]; has {
-					current.Enabled = phpTruthyValue(v)
-				}
-				if v, has := entry["frequency"]; has {
-					if f, okStr := v.(string); okStr {
-						if _, valid := scheduleFrequencySet[f]; valid {
-							current.Frequency = f
-						}
-					}
-				}
-				if v, has := entry["time"]; has {
-					if t, okStr := v.(string); okStr && scheduleTimePattern.MatchString(t) {
-						current.Time = t
-					}
-				}
-			}
-		}
-		if current.Time == "" {
-			current.Time = "00:00"
+			Enabled:   cfg.Enabled,
+			Frequency: cfg.Frequency,
+			Time:      cfg.Time,
+			Cron:      cfg.Cron,
 		}
 		tasks = append(tasks, ScheduledTaskJSON{
 			Key:         def.Key,
 			Name:        def.Name,
 			Description: def.Description,
-			Default:     ScheduledTaskDefault{Frequency: def.DefaultFrequency, Time: def.DefaultTime},
-			Current:     current,
+			Default: ScheduledTaskDefault{
+				Frequency: def.DefaultFrequency,
+				Time:      def.DefaultTime,
+				Cron:      defaultCron,
+			},
+			Current: current,
 		})
 	}
 	return &ScheduledTasksResponse{

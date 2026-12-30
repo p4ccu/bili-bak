@@ -139,9 +139,9 @@
                     :title="video.title">
                     {{ video.title }}
                 </RouterLink>
-                <div class="mt-1 flex items-center gap-1.5 text-[11px] tabular-nums text-gray-400 dark:text-zinc-500">
-                    <span>{{ formatTimestamp(video.pubtime, "yyyy.mm.dd") }}</span>
-                    <span v-if="video.fav_time > 0">· {{ formatTimestamp(video.fav_time, "yyyy.mm.dd") }}</span>
+                <div class="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 text-[11px] tabular-nums text-gray-400 dark:text-zinc-400 sm:text-xs">
+                    <span class="whitespace-nowrap">{{ t('progress.published') }}: {{ formatTimestamp(video.pubtime, "yyyy.mm.dd") }}</span>
+                    <span v-if="video.fav_time > 0" class="whitespace-nowrap">{{ t('progress.favorited') }}: {{ formatTimestamp(video.fav_time, "yyyy.mm.dd") }}</span>
                 </div>
             </article>
         </div>

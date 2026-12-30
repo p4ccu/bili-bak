@@ -65,8 +65,8 @@ func TestSettingsGetSaveAndValidation(t *testing.T) {
 		t.Fatalf("GET /api/settings = %d %s", rec.Code, rec.Body)
 	}
 	got := rec.JSON(t)
-	if len(got) != 22 {
-		t.Errorf("GET /api/settings keys = %d, want 22", len(got))
+	if len(got) != 23 {
+		t.Errorf("GET /api/settings keys = %d, want 23", len(got))
 	}
 	if _, ok := got["cookies_content"]; ok {
 		t.Error("GET /api/settings 不应返回 cookies_content")

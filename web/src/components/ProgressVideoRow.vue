@@ -12,10 +12,10 @@
             </RouterLink>
             <span class="mt-4 text-center h-12 line-clamp-2" :title="video.title">{{ video.title
             }}</span>
-            <div class="mt-2 flex justify-between text-xs text-gray-400 px-1">
-                <span>{{ t('progress.published') }}: {{ formatTimestamp(video.pubtime,
+            <div class="mt-2 flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5 px-1 text-[11px] tabular-nums text-gray-400 dark:text-zinc-400 sm:text-xs">
+                <span class="whitespace-nowrap">{{ t('progress.published') }}: {{ formatTimestamp(video.pubtime,
                     "yyyy.mm.dd") }}</span>
-                <span v-if="video.fav_time > 0">{{ t('progress.favorited') }}: {{
+                <span v-if="video.fav_time > 0" class="whitespace-nowrap">{{ t('progress.favorited') }}: {{
                     formatTimestamp(video.fav_time, "yyyy.mm.dd") }}</span>
             </div>
             <span v-if="video.page > 1"

@@ -133,6 +133,9 @@ func TestScheduledTasksEndpoint(t *testing.T) {
 				t.Errorf("comments_download default = %v", def)
 			}
 			cur, _ := m["current"].(map[string]any)
+			if cur["cron"] != "0 3 * * *" || cur["frequency"] != "daily" {
+				t.Errorf("comments_download current cron=%v want 0 3 * * *", cur["cron"])
+			}
 			if cur["enabled"] != true || cur["frequency"] != "daily" {
 				t.Errorf("comments_download current = %v", cur)
 			}

@@ -637,3 +637,60 @@ func TestDecodeJSONBodyRejectsOversizedPayload(t *testing.T) {
 	}
 	_ = strconv.IntSize
 }
+
+func TestValidateSettingsMailEnabledAndCronExpressions(t *testing.T) {
+	p := settingsClonePayload(t, settingsBasePayload())
+
+	// mail_enabled 可选：旧客户端未传该键仍通过。
+	if _, verr := settingsRunValidate(t, p); verr != nil {
+		t.Fatalf("未传 mail_enabled 应通过: %+v", verr)
+	}
+	for _, v := range []string{"on", "off"} {
+		p2 := settingsClonePayload(t, p)
+		p2["mail_enabled"] = v
+		values, verr := settingsRunValidate(t, p2)
+		if verr != nil || values["mail_enabled"] != v {
+			t.Errorf("mail_enabled=%q values=%v verr=%v", v, values["mail_enabled"], verr)
+		}
+	}
+	for name, bad := range map[string]any{
+		"nil": nil, "empty": "", "yes": "yes", "num": float64(1), "bool": true,
+	} {
+		p3 := settingsClonePayload(t, p)
+		p3["mail_enabled"] = bad
+		settingsRequireError(t, "mail-enabled-"+name, p3, "mail_enabled")
+	}
+
+	// 合法 5 位 Cron：新字段 cron、旧 frequency 直接写 Cron、旧预设均通过。
+	p4 := settingsClonePayload(t, p)
+	p4["scheduled_tasks"] = map[string]any{
+		"comments_download": map[string]any{"enabled": true, "cron": "*/10 * * * *"},
+		"video_stats":       map[string]any{"enabled": true, "frequency": "0 3 * * *"},
+		"database_vacuum":   map[string]any{"enabled": true, "frequency": "weekly", "time": "05:45"},
+	}
+	if _, verr := settingsRunValidate(t, p4); verr != nil {
+		t.Fatalf("合法 cron / 旧预设应通过: %+v", verr)
+	}
+
+	// 非法 Cron：非 5 位、越界、descriptor、非字符串全部拦截。
+	p5 := settingsClonePayload(t, p)
+	p5["scheduled_tasks"] = map[string]any{
+		"t-four":  map[string]any{"cron": "0 3 * *"},
+		"t-six":   map[string]any{"cron": "0 0 3 * * *"},
+		"t-range": map[string]any{"cron": "60 * * * *"},
+		"t-desc":  map[string]any{"cron": "@daily"},
+		"t-int":   map[string]any{"cron": float64(123)},
+		"t-freq":  map[string]any{"frequency": "always"},
+		"t-time":  map[string]any{"time": "24:00"},
+	}
+	verr := settingsRunValidateExpectErr(t, p5)
+	for _, field := range []string{
+		"scheduled_tasks.t-four.cron", "scheduled_tasks.t-six.cron", "scheduled_tasks.t-range.cron",
+		"scheduled_tasks.t-desc.cron", "scheduled_tasks.t-int.cron",
+		"scheduled_tasks.t-freq.frequency", "scheduled_tasks.t-time.time",
+	} {
+		if _, ok := verr.Errors[field]; !ok {
+			t.Errorf("缺少 cron 校验错误字段 %s: %v", field, verr.Errors)
+		}
+	}
+}

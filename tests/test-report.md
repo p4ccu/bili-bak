@@ -758,3 +758,16 @@
 | 嵌入测试（验收门禁） | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
 | 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 见本轮日志（13 个包） |
 | 浏览器实测（Playwright 探针） | 390×844 触摸模式 + 1280×800 桌面模式：空白点击关闭（窄图左右留白 / 宽图上下留白）、点图不关闭、滑动/双指缩放不误关闭、箭头/Esc 正常 | 全部通过（临时探针文件已清理） |
+
+## 2026-12-30 追加：设置页精简与邮件开关、定时任务 Cron 配置紧凑化、进度页底部时间对齐
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 静态/构建（Go） | `gofmt -l cmd internal`、`go vet ./...`、`go build ./...` | 通过（gofmt 无输出，GO_STATIC_OK） |
+| 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
+| 新增后端用例 | `TestValidateSettingsMailEnabledAndCronExpressions`、`TestMailEnabledPresetBackwardCompat`、`TestMailSenderEnabledSwitchAndQueueGate`、`TestNotifierMailEnabledGate`、`TestNormalizeCronAndNextRun`、`TestLegacyPresetToCronMappingTable`、`TestResolveTaskConfigCronExpressions`、`TestSchedulerReloadCronExpressionsAndNextRun`、`TestScheduledTasksCronSupport` | 通过 |
+| 兼容性调整 | settings 键位 24→25、GET 预设 22→23（新增 `mail_enabled`）；`/api/system/scheduled-tasks` 保留旧 frequency/time 并新增 default/current `cron`；`/api/system/scheduled-tasks` frequencies 仍返回 7 个旧枚举 | 现有测试同步更新并通过 |
+| 前端 i18n 门禁 | `cd web && corepack pnpm run check:i18n` | 通过（zh/en 各 910 keys 对称、en 无中文/全角标点、占位符一致；789 处静态 t() 均已定义、无硬编码中文） |
+| 前端类型检查 | `cd web && corepack pnpm run typecheck` | 通过 |
+| 前端构建 | `cd web && corepack pnpm run build` | 通过（171 modules，dist 产物正常） |
+| 备注 | 本机未直接安装 pnpm，使用 `corepack pnpm`（9.15.9，与 packageManager 一致）执行前端门禁 | 已验证 |

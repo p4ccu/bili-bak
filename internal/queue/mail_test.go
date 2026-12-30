@@ -323,3 +323,47 @@ func TestMailSendNowSMTPErrors(t *testing.T) {
 		t.Errorf("错误信息应说明 SMTP 失败: %q", err.Error())
 	}
 }
+
+func TestMailSenderEnabledSwitchAndQueueGate(t *testing.T) {
+	env := newQueueEnv(t)
+	ctx := context.Background()
+	store := NewJobStore(env.DB)
+	sender := NewMailSender(MailSenderDeps{Settings: env.Settings, Enqueuer: store})
+
+	// 缺失开关 + 空配置 → 默认禁用。
+	if enabled, err := sender.Enabled(ctx); err != nil || enabled {
+		t.Fatalf("空配置 Enabled = (%v,%v), want false", enabled, err)
+	}
+
+	// 缺失开关 + 存量有效配置（host+to）→ 默认启用。
+	env.setSetting(t, storage.SettingMailConfig, map[string]any{
+		"host": "smtp.example.test", "port": 465, "to": "to@example.test",
+	})
+	if enabled, err := sender.Enabled(ctx); err != nil || !enabled {
+		t.Fatalf("存量配置 Enabled = (%v,%v), want true", enabled, err)
+	}
+
+	// 显式关闭：即使配置有效也不启用、不入队。
+	env.setSetting(t, storage.SettingMailEnabled, "off")
+	if enabled, err := sender.Enabled(ctx); err != nil || enabled {
+		t.Fatalf("mail_enabled=off Enabled = (%v,%v), want false", enabled, err)
+	}
+	if res, skipped, err := sender.Queue(ctx, "s", "b", ""); err != nil || !skipped || res.ID != 0 {
+		t.Fatalf("mail_enabled=off Queue = (%+v,%v,%v), want skipped", res, skipped, err)
+	}
+	if n := countJobs(t, env, QueueMail, ""); n != 0 {
+		t.Fatalf("mail_enabled=off 不应入队: %d 行", n)
+	}
+
+	// 显式开启：入队成功。
+	env.setSetting(t, storage.SettingMailEnabled, "on")
+	if res, skipped, err := sender.Queue(ctx, "s", "b", ""); err != nil || skipped || res.ID == 0 {
+		t.Fatalf("mail_enabled=on Queue = (%+v,%v,%v), want 入队", res, skipped, err)
+	}
+
+	// 显式开启但配置不完整 → 仍未配置跳过。
+	env.setSetting(t, storage.SettingMailConfig, map[string]any{"host": "", "to": ""})
+	if res, skipped, err := sender.Queue(ctx, "s", "b", ""); err != nil || !skipped || res.ID != 0 {
+		t.Fatalf("未配置 Queue = (%+v,%v,%v), want skipped", res, skipped, err)
+	}
+}

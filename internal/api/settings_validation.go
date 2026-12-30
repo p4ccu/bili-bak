@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/p4ccu/bili-bak/internal/queue"
 )
 
 var (
@@ -120,6 +122,24 @@ func validateSettingsPayload(raw map[string]json.RawMessage) (map[string]any, *v
 			continue
 		}
 		values[k] = v
+	}
+
+	// mail_enabled（新增独立邮件通知开关，兼容旧调用方未传该键：仅传则校验，且缺省不报错）
+	if v, present := decoded["mail_enabled"]; present {
+		switch s := v.(type) {
+		case nil:
+			fe.add("mail_enabled", "The mail_enabled field is required.")
+		case string:
+			if s == "" {
+				fe.add("mail_enabled", "The mail_enabled field is required.")
+			} else if s != "on" && s != "off" {
+				fe.add("mail_enabled", "The selected mail_enabled is invalid.")
+			} else {
+				values["mail_enabled"] = s
+			}
+		default:
+			fe.add("mail_enabled", "The mail_enabled field must be a string.")
+		}
 	}
 
 	enabled, _ := decoded["telegram_bot_enabled"].(string)
@@ -351,10 +371,24 @@ func validateScheduledTasks(raw any, fe *fieldErrors) {
 				fe.add(prefix+".enabled", "The enabled field must be true or false.")
 			}
 		}
+		// 新格式：标准 5 位 Cron 表达式（分 时 日 月 周）
+		if v, has := entry["cron"]; has && v != nil && v != "" {
+			s, ok := v.(string)
+			if !ok {
+				fe.add(prefix+".cron", "The cron field must be a string.")
+			} else if _, err := queue.NormalizeCron(s); err != nil {
+				fe.add(prefix+".cron", "The cron field must be a valid 5-field cron expression (minute hour day month weekday).")
+			}
+		}
+		// 旧格式兼容：frequency 仍接受 7 个旧预设，也接受直接写入的 5 位 Cron 表达式
 		if v, has := entry["frequency"]; has && v != nil && v != "" {
 			s, ok := v.(string)
-			if !ok || !containsString(freqs, s) {
+			if !ok {
 				fe.add(prefix+".frequency", "The selected frequency is invalid.")
+			} else if !containsString(freqs, s) {
+				if _, err := queue.NormalizeCron(s); err != nil {
+					fe.add(prefix+".frequency", "The selected frequency is invalid.")
+				}
 			}
 		}
 		if v, has := entry["time"]; has && v != nil && v != "" {

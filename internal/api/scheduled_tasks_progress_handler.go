@@ -112,8 +112,11 @@ func (h *SystemToolsHandler) scheduledTasksProgress(w http.ResponseWriter, r *ht
 			CurrentStatus: queue.TaskStatusIdle,
 			LastStatus:    queue.TaskStatusIdle,
 		}
-		if cronExpr, err := queue.CronFor(t.Current.Frequency, t.Current.Time); err == nil {
-			item.Cron = cronExpr
+		item.Cron = t.Current.Cron
+		if item.Cron == "" {
+			if cronExpr, err := queue.CronFor(t.Current.Frequency, t.Current.Time); err == nil {
+				item.Cron = cronExpr
+			}
 		}
 		if st, ok := snapshots[t.Key]; ok {
 			item.Enabled = st.Enabled

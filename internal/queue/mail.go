@@ -155,6 +155,40 @@ func (s *MailSender) Configured(ctx context.Context) (bool, error) {
 	return cfg.Configured(), nil
 }
 
+// mailConfigEnabledByLegacy 判断存量 mail_config 在缺失 mail_enabled 时的兼容默认开关：
+// host 非空且（from_address 非空或 to 非空）→ 默认视为启用（避免升级后静默关闭存量通知）。
+func mailConfigEnabledByLegacy(cfg MailConfig) bool {
+	host := strings.TrimSpace(cfg.Host)
+	sender := strings.TrimSpace(cfg.FromAddress)
+	recipient := strings.TrimSpace(cfg.To)
+	return host != "" && (sender != "" || recipient != "")
+}
+
+func (s *MailSender) enabledWithConfig(ctx context.Context, cfg MailConfig) (bool, error) {
+	if s.settings == nil {
+		return false, errors.New("queue: MailSender 缺少 SettingsRepo")
+	}
+	v, ok, err := s.settings.GetString(ctx, storage.SettingMailEnabled)
+	if err != nil {
+		return false, err
+	}
+	if ok {
+		return strings.EqualFold(strings.TrimSpace(v), "on"), nil
+	}
+	return mailConfigEnabledByLegacy(cfg), nil
+}
+
+// Enabled 读取邮件通知总开关（settings.mail_enabled，JSON 字符串 "on"/"off"）：
+//   - DB 显式存在该键 → 仅当值为 "on" 时启用；
+//   - DB 缺失该键（存量升级）→ 按 mail_config 是否已配置有效 SMTP Host 与发件人/收件人兜底启用。
+func (s *MailSender) Enabled(ctx context.Context) (bool, error) {
+	cfg, err := s.LoadConfig(ctx)
+	if err != nil {
+		return false, err
+	}
+	return s.enabledWithConfig(ctx, cfg)
+}
+
 func mailConfigString(m map[string]any, key, def string) string {
 	v, ok := m[key]
 	if !ok || v == nil {
@@ -221,7 +255,7 @@ func (s *MailSender) SendNow(ctx context.Context, subject, body, to string) erro
 }
 
 // Queue 入队异步发送（mail 队列 / send_mail / tries=3 / backoff [10,60]）。
-// 未配置时记日志跳过并返回 skipped=true（不报错）；已配置时返回入队结果。
+// 开关关闭或未配置时记日志跳过并返回 skipped=true（不报错）；已启用且配置齐备时返回入队结果。
 func (s *MailSender) Queue(ctx context.Context, subject, body, to string) (res EnqueueResult, skipped bool, err error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -232,6 +266,14 @@ func (s *MailSender) Queue(ctx context.Context, subject, body, to string) (res E
 	}
 	if !cfg.Configured() {
 		s.logInfo("[邮件推送] 未配置 SMTP，跳过发送")
+		return EnqueueResult{}, true, nil
+	}
+	enabled, err := s.enabledWithConfig(ctx, cfg)
+	if err != nil {
+		return EnqueueResult{}, false, err
+	}
+	if !enabled {
+		s.logInfo("[邮件推送] 邮件通知未启用，跳过发送")
 		return EnqueueResult{}, true, nil
 	}
 	if s.enqueuer == nil {

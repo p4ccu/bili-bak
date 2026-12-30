@@ -5,7 +5,7 @@
             <h1 class="text-2xl sm:text-3xl font-bold mb-6 sm:mb-8 text-gray-800 text-center dark:text-zinc-100">{{ t('settings.title') }}</h1>
 
             <!-- 设置分组导航（第13项：分组化设置页） -->
-            <div class="flex flex-wrap justify-center gap-2 mb-3">
+            <div class="flex flex-wrap justify-center gap-2 mb-6">
                 <button v-for="tabItem in tabs" :key="tabItem.key" @click="tab = tabItem.key"
                     :class="[
                         'px-5 py-2.5 rounded-full text-sm font-semibold transition-all duration-200',
@@ -15,16 +15,6 @@
                     ]">
                     {{ tabItem.label }}
                 </button>
-            </div>
-            <!-- 定时任务配置已整合到定时任务进度页（单页闭环管理） -->
-            <div class="mb-8 flex justify-center">
-                <RouterLink to="/scheduled-tasks"
-                    class="inline-flex items-center gap-1.5 rounded-full border border-gray-200 bg-white px-4 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:border-gray-300 hover:text-gray-900 dark:border-white/[0.12] dark:bg-zinc-900/80 dark:text-zinc-300 dark:hover:border-white/20 dark:hover:text-zinc-100">
-                    <svg class="h-3.5 w-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M12 8v4l3 2M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path>
-                    </svg>
-                    {{ t('settings.scheduled.openProgress') }}
-                </RouterLink>
             </div>
 
             <!-- 功能开关分组 -->
@@ -499,11 +489,19 @@
                         </div>
                         <div class="flex shrink-0 flex-wrap items-center gap-3 sm:justify-end">
                             <span class="rounded-md px-2 py-0.5 text-[11px] font-medium"
-                                :class="mailConfigured
+                                :class="mailEnabled === 'on'
                                     ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'
                                     : 'bg-gray-100 text-gray-500 dark:bg-zinc-800 dark:text-zinc-400'">
-                                {{ mailConfigured ? t('settings.notifications.statusConfigured') : t('settings.notifications.statusUnconfigured') }}
+                                {{ mailEnabled === 'on' ? t('settings.notifications.statusEnabled') : t('settings.notifications.statusDisabled') }}
                             </span>
+                            <button type="button" role="switch" :aria-checked="mailEnabled === 'on'"
+                                :aria-label="t('settings.notifications.mailChannel')"
+                                class="relative inline-flex h-5 w-9 items-center rounded-full transition-colors"
+                                :class="mailEnabled === 'on' ? 'bg-blue-600' : 'bg-gray-300 dark:bg-zinc-700/70'"
+                                @click="mailEnabled = mailEnabled === 'on' ? 'off' : 'on'">
+                                <span class="inline-block h-3.5 w-3.5 rounded-full bg-white transition-transform"
+                                    :class="mailEnabled === 'on' ? 'translate-x-[18px]' : 'translate-x-[3px]'"></span>
+                            </button>
                         </div>
                     </div>
 
@@ -557,9 +555,11 @@
                     </div>
 
                     <div class="flex flex-col gap-3 border-t border-gray-200 bg-gray-50/70 px-4 py-3 dark:border-white/[0.07] dark:bg-zinc-950/40 sm:flex-row sm:items-center sm:justify-between sm:px-5">
-                        <p class="text-xs leading-relaxed text-gray-500 dark:text-zinc-400">{{ t('settings.mail.retryHint') }}</p>
+                        <p class="text-xs leading-relaxed text-gray-500 dark:text-zinc-400">
+                            {{ mailEnabled === 'on' ? t('settings.mail.retryHint') : t('settings.notifications.mailEnableFirst') }}
+                        </p>
                         <button type="button" @click="testMailConnection"
-                            :disabled="mailTesting || !mailConfig.host || !mailConfig.to" :class="testButtonClass">
+                            :disabled="mailTesting || mailEnabled !== 'on' || !mailConfig.host || !mailConfig.to" :class="testButtonClass">
                             <svg v-if="mailTesting" class="h-4 w-4 animate-spin" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M20 11a8 8 0 10-2.3 5.7M20 5v6h-6"></path>
                             </svg>
@@ -809,13 +809,12 @@ import { getSettings, saveSettings, testTelegramConnection as testTelegramAPI, t
 import { withBase } from '@/lib/url';
 import { computed, onMounted, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
-import { useRoute, useRouter } from 'vue-router';
+import { useRoute } from 'vue-router';
 import { confirmDialog } from '@/composables/dialog';
 import { useToast } from '@/composables/toast';
 
 const { t } = useI18n();
 const route = useRoute();
-const router = useRouter();
 const toast = useToast();
 
 const showNotification = (msg: string, error = false) => {
@@ -930,13 +929,9 @@ const transcodeConfig = ref({
     preset: 'veryfast',
 });
 
-/** 支持 /settings?tab=xxx 直达指定分组；旧定时任务 Tab 链接重定向到定时任务进度页 */
+/** 支持 /settings?tab=xxx 直达指定分组 */
 const applyInitialTab = () => {
     const queryTab = typeof route.query.tab === 'string' ? route.query.tab : '';
-    if (queryTab === 'scheduled') {
-        router.replace('/scheduled-tasks');
-        return;
-    }
     if (queryTab && tabs.value.some((item) => item.key === queryTab)) {
         tab.value = queryTab;
     }
@@ -1029,6 +1024,7 @@ const rotateApiKeyHandler = async () => {
 };
 
 // ===== 邮件推送配置（第22项） =====
+const mailEnabled = ref('off'); // off, on（settings.mail_enabled）
 const mailConfig = ref({
     host: '',
     port: 465,
@@ -1040,11 +1036,22 @@ const mailConfig = ref({
     to: '',
 });
 
-/** 邮件渠道配置完整度（仅用于卡片头部状态徽章，不改变提交字段） */
-const mailConfigured = computed(() => !!(mailConfig.value.host && mailConfig.value.to));
+/** 存量配置兼容默认：缺省 mail_enabled 时，host 且（发件人或收件人）非空视为启用 */
+const resolveMailEnabled = (data: Record<string, any>): 'on' | 'off' => {
+    if (data.mail_enabled === 'on' || data.mail_enabled === 'off') return data.mail_enabled;
+    const cfg = data.mail_config ?? {};
+    const host = String(cfg.host ?? '').trim();
+    const sender = String(cfg.from_address ?? '').trim();
+    const recipient = String(cfg.to ?? '').trim();
+    return host && (sender || recipient) ? 'on' : 'off';
+};
 
 const testMailConnection = async () => {
     if (mailTesting.value) return;
+    if (mailEnabled.value !== 'on') {
+        showNotification(t('settings.notifications.mailEnableFirst'), true);
+        return;
+    }
     mailTesting.value = true;
     try {
         const res = await testMailAPI();
@@ -1061,6 +1068,11 @@ const saveSettingHandler = () => {
     // 在前端提前拦截并给出明确提示，避免后端 422 报出难以理解的英文错误。
     if (telegramBotEnabled.value === 'on' && (!telegramBotToken.value || !telegramChatId.value)) {
         showNotification(t('settings.notifications.fillRequiredFields'), true);
+        return;
+    }
+    // 邮件启用前置校验：启用状态下必须填写 SMTP 服务器与收件人
+    if (mailEnabled.value === 'on' && (!mailConfig.value.host || !mailConfig.value.to)) {
+        showNotification(t('settings.notifications.mailRequiredFields'), true);
         return;
     }
 
@@ -1086,7 +1098,8 @@ const saveSettingHandler = () => {
         // 评论下载 / 转码配置（第15/19项；定时任务配置已迁移至定时任务进度页）
         comment_download_config: commentConfig.value,
         transcode_config: transcodeConfig.value,
-        // 邮件推送配置（第22项）
+        // 邮件推送配置（第22项）+ 独立总开关
+        mail_enabled: mailEnabled.value,
         mail_config: mailConfig.value,
     };
 
@@ -1181,10 +1194,11 @@ onMounted(()=>{
         if (data.transcode_config) {
             transcodeConfig.value = { ...transcodeConfig.value, ...data.transcode_config };
         }
-        // 加载邮件推送配置（第22项）
+        // 加载邮件推送配置（第22项）与独立总开关（缺省按存量配置兼容默认）
         if (data.mail_config) {
             mailConfig.value = { ...mailConfig.value, ...data.mail_config };
         }
+        mailEnabled.value = resolveMailEnabled(data);
     })
 })
 

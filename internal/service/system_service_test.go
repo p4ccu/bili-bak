@@ -437,8 +437,8 @@ func TestSystemServiceSettingsCookieScheduledAndHelpers(t *testing.T) {
 	svc := f.service(nil)
 
 	presets, err := svc.GetSettings(ctx)
-	if err != nil || len(presets) != 22 {
-		t.Fatalf("GetSettings len=%d err=%v, want 22", len(presets), err)
+	if err != nil || len(presets) != 23 {
+		t.Fatalf("GetSettings len=%d err=%v, want 23", len(presets), err)
 	}
 	if _, err := svc.GetSettings(ctx); err != nil {
 		t.Fatal(err)
@@ -638,5 +638,50 @@ func TestSystemServiceHelpersMeasureDirSizeAndConstructorDefaults(t *testing.T) 
 	fromPublic := NewSystemService(SystemServiceDeps{Config: &config.Config{StoragePublicPath: "/srv/app/storage/app/public"}})
 	if fromPublic.storageRoot != "/srv/app/storage" || fromPublic.storagePub != "/srv/app/storage/app/public" {
 		t.Fatalf("from public paths root=%q pub=%q", fromPublic.storageRoot, fromPublic.storagePub)
+	}
+}
+
+func TestScheduledTasksCronSupport(t *testing.T) {
+	f := newSysSvcFixture(t, false)
+	ctx := context.Background()
+	svc := f.service(nil)
+	byKey := map[string]ScheduledTaskJSON{}
+	load := func() {
+		sched, err := svc.GetScheduledTasks(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, task := range sched.Tasks {
+			byKey[task.Key] = task
+		}
+	}
+	load()
+	if v := byKey["database_vacuum"]; v.Default.Frequency != "weekly" || v.Default.Time != "05:45" ||
+		v.Default.Cron != "45 5 * * 0" || v.Current.Frequency != "weekly" || v.Current.Time != "05:45" || v.Current.Cron != "45 5 * * 0" {
+		t.Fatalf("database_vacuum 默认/当前 cron 异常: %+v", v)
+	}
+	if v := byKey["comments_download"]; v.Default.Cron != "0 3 * * *" || v.Current.Cron != "0 3 * * *" {
+		t.Fatalf("comments_download 默认 cron 异常: %+v", v)
+	}
+
+	if err := svc.SaveSettings(ctx, map[string]any{
+		string(storage.SettingScheduledTasks): map[string]any{
+			"comments_download": map[string]any{"enabled": false, "frequency": "hourly", "time": "03:15"},
+			"cover_scan":        map[string]any{"enabled": true, "cron": "*/5 2 * * 1-5"},
+			"video_stats":       map[string]any{"enabled": true, "cron": "not-valid"},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	load()
+	if v := byKey["comments_download"]; v.Current.Enabled || v.Current.Frequency != "hourly" || v.Current.Time != "03:15" || v.Current.Cron != "0 * * * *" {
+		t.Fatalf("comments_download 旧预设映射异常: %+v", v.Current)
+	}
+	if v := byKey["cover_scan"]; v.Current.Cron != "*/5 2 * * 1-5" || v.Current.Frequency != "" || v.Current.Time != "" {
+		t.Fatalf("cover_scan 自定义 cron 异常: %+v", v.Current)
+	}
+	// 非法 cron 回落任务默认（daily 05:00）。
+	if v := byKey["video_stats"]; v.Current.Cron != "0 5 * * *" || v.Current.Frequency != "daily" || v.Current.Time != "05:00" {
+		t.Fatalf("video_stats 非法 cron 应回落默认: %+v", v.Current)
 	}
 }

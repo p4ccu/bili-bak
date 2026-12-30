@@ -360,3 +360,20 @@
 | 手势不误关闭 | 从空白区域开始的横向滑动（位移超阈值）不关闭；双指放大（pinch zoom）结束不关闭 | 探针：drag 后 `open=true`（gestures.isDragging 生效）；pinch 后 `open=true` 且 zoom 0.8→1.92 |
 | 桌面端行为 | 鼠标点空白关闭；点图片缩放不关闭；左右箭头切图不关闭；Esc 关闭 | 探针 1280×800：空白 mouse.click → closing；图片 click → zoom 0.8→1 且 open；右箭头 → index 1 且 open；Escape → closing |
 | i18n / 构建 / 嵌入测试 | i18n 门禁、Vite 构建、`go test -race ./web/...` 全部通过 | 见测试报告 |
+
+## 2026-12-30 追加：设置页精简与邮件开关、定时任务 Cron 配置紧凑化、进度页底部时间对齐
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| 设置页移除定时任务入口 | SettingsView 无 `/scheduled-tasks` RouterLink/跳转卡片，旧 `?tab=scheduled` 不再重定向（导航入口仅保留顶部主导航/进度页既有入口） | `web/src/pages/SettingsView.vue` 模板与脚本检查（grep 无 scheduled） |
+| 邮件独立开关字段与存储 | `settings.mail_enabled` 采用与 `telegram_bot_enabled` 一致的 JSON 字符串 `"on"/"off"`；DB 值为 JSON 编码字符串；仅传该键时校验合法值（非法值 422，旧调用方缺省不报错） | `internal/api/settings_validation_test.go::TestValidateSettingsMailEnabledAndCronExpressions`、`internal/api/settings_forms_test.go`（开关 on/off 落库回读）、`internal/storage/settings_presets_test.go` |
+| 存量邮件配置兼容默认 | DB 缺 `mail_enabled` 时：mail_config 有 host 且（from_address 或 to）非空 → GET 预设与发送器均默认启用；否则默认关闭；显式键值优先生效 | `internal/storage/settings_presets_test.go::TestMailEnabledPresetBackwardCompat`、`internal/queue/mail_test.go::TestMailSenderEnabledSwitchAndQueueGate` |
+| 自动邮件发送门禁 | `MailSender.Queue` 与 `mail` 队列 worker `HandleSendMail` 在开关关闭时跳过发送/入队且不报错；显式 on 且配置齐备时正常入队/投递 | `internal/queue/mail_test.go`、`internal/queue/notify_test.go::TestNotifierMailEnabledGate` |
+| 手动测试邮件交互 | 设置页邮件卡片头部与 Telegram 对齐（同位置同款式启用徽章+总开关）；关闭时测试按钮禁用并显示明确提示；开启且缺少 SMTP Host/收件人时保存前拦截提示 | `web/src/pages/SettingsView.vue`；`typecheck` + `build` |
+| 标准 5 位 Cron 解析/调度 | 合法表达式规范化（多空白折叠）、按 Asia/Shanghai 计算下一次执行时间；4/6 位、越界、@descriptor、TZ= 前缀、空串被拒绝 | `internal/queue/schedule_test.go::TestNormalizeCronAndNextRun`、`TestSchedulerReloadCronExpressionsAndNextRun` |
+| 旧频率预设透明映射 | 7 个旧常量映射到等效 5 位 Cron（daily/weekly 结合 HH:MM）；旧 DB 直接升级调度不报错；`/api/system/scheduled-tasks` 的 default/current 与进度响应均回显 cron | `internal/queue/schedule_test.go::TestLegacyPresetToCronMappingTable`、`TestResolveTaskConfigCronExpressions`、`internal/service/system_service_test.go::TestScheduledTasksCronSupport`、`internal/api/system_tools_ops_test.go` |
+| 非法 Cron 拦截与回落 | 保存非法 cron 返回字段级 422；绕过校验写入的非法 cron 在调度解析时回落任务默认，不破坏整张调度表 | `internal/api/settings_validation_test.go`、`internal/queue/schedule_test.go`、`internal/service/system_service_test.go` |
+| 前端 Cron 输入与草稿保护 | 移除频率下拉与时间输入；改为 font-mono 紧凑输入（placeholder `0 3 * * *`）、实时 5 位校验/红框与错误提示、非法时禁用保存；3s 轮询仅刷新运行态不覆盖编辑中的 cron/开关草稿 | `web/src/pages/ScheduledTasksProgressView.vue`；`typecheck` + `build` |
+| 任务卡片紧凑化与去框套框 | 压缩卡片 padding/行高，桌面 1～2 行呈现任务名/开关/Cron/状态/上次与下次时间/手动执行按钮；开关不再有外层 border/bg 小盒子 | `web/src/pages/ScheduledTasksProgressView.vue` 模板检查 |
+| 进度页底部时间对齐首页 | 发布/收藏时间按首页格式显示为左右两端（flex wrap + items-center + justify-between），`text-[11px] sm:text-xs`、`dark:text-zinc-400`、`yyyy.mm.dd`，窄屏可换行不重叠溢出；封面/卡片保持 0px 偏移 | `web/src/pages/ProgressView.vue`、`ProgressVideoRow.vue`、`ProgressVideo.vue` |
+| i18n 与全量门禁 | 新增词条 zh/en 对称、无中文残留、占位符一致；i18n/build/typecheck 与 Go gofmt/vet/build/-race 全绿 | 见 test-report.md |

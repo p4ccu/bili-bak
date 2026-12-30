@@ -236,7 +236,7 @@ func (n *Notifier) HandleVideoFrozen(ctx context.Context, job *Job) error {
 	)
 }
 
-// HandleSendMail 处理 send_mail（mail 队列）：同步 SMTP 发送；未配置时记日志跳过。
+// HandleSendMail 处理 send_mail（mail 队列）：同步 SMTP 发送；开关关闭或未配置时记日志跳过。
 func (n *Notifier) HandleSendMail(ctx context.Context, job *Job) error {
 	payload := SendMailPayload{}
 	if err := job.Decode(&payload); err != nil {
@@ -246,7 +246,23 @@ func (n *Notifier) HandleSendMail(ctx context.Context, job *Job) error {
 		n.logInfo("[邮件推送] 未配置 SMTP，跳过发送")
 		return nil
 	}
-	err := n.mail.SendNow(ctx, payload.Subject, payload.Body, payload.To)
+	configured, err := n.mail.Configured(ctx)
+	if err != nil {
+		return err
+	}
+	if !configured {
+		n.logInfo("[邮件推送] 未配置 SMTP，跳过发送")
+		return nil
+	}
+	enabled, err := n.mail.Enabled(ctx)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		n.logInfo("[邮件推送] 邮件通知未启用，跳过发送")
+		return nil
+	}
+	err = n.mail.SendNow(ctx, payload.Subject, payload.Body, payload.To)
 	if errors.Is(err, ErrMailNotConfigured) {
 		n.logInfo("[邮件推送] 未配置 SMTP，跳过发送")
 		return nil
