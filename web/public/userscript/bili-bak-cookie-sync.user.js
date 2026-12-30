@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Bili-bak Cookie 自动同步
 // @namespace    https://github.com/p4ccu/bili-bak
-// @version      1.0.10
+// @version      1.1.0
 // @description  自动读取 B 站 Cookie，使用 AES-256-GCM 加密后推送到 bili-bak 会话接口
 // @author       p4ccu
 // @match        *://*.bilibili.com/*

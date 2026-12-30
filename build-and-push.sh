@@ -28,7 +28,11 @@ PLATFORM_OVERRIDE=""
 log()  { printf '\033[1;36m[build]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warn]\033[0m  %s\n' "$*"; }
 die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
-trap 'rc=$?; printf "\033[1;31m[error]\033[0m 失败于第 %s 行（退出码 %s）\n" "$LINENO" "$rc" >&2' ERR
+on_error() {
+  local rc=$?
+  printf '\033[1;31m[error]\033[0m 失败于第 %s 行（退出码 %s）\n' "${BASH_LINENO[0]}" "$rc" >&2
+}
+trap on_error ERR
 
 # ---------- 参数 ----------
 while [ $# -gt 0 ]; do
@@ -61,10 +65,12 @@ PLATFORM="${PLATFORM_OVERRIDE:-${PLATFORM:-${ENV_PLATFORM:-linux/amd64}}}"
 DOCKER_USER="$(env_get DOCKER_USER)"
 IMAGE_NAME="$(env_get IMAGE_NAME)"
 VERSION="$(env_get VERSION)"
-[ -n "$DOCKER_USER" ] && [ -n "$IMAGE_NAME" ] && [ -n "$VERSION" ] \
-  || die "$ENV_FILE 缺少 DOCKER_USER / IMAGE_NAME / VERSION"
-[ "$DOCKER_USER" != "CHANGE_ME" ] && [ "$IMAGE_NAME" != "CHANGE_ME" ] \
-  || die "$ENV_FILE 仍是占位值 CHANGE_ME，请填写真实 DOCKER_USER / IMAGE_NAME"
+if [ -z "$DOCKER_USER" ] || [ -z "$IMAGE_NAME" ] || [ -z "$VERSION" ]; then
+  die "$ENV_FILE 缺少 DOCKER_USER / IMAGE_NAME / VERSION"
+fi
+if [ "$DOCKER_USER" = "CHANGE_ME" ] || [ "$IMAGE_NAME" = "CHANGE_ME" ]; then
+  die "$ENV_FILE 仍是占位值 CHANGE_ME，请填写真实 DOCKER_USER / IMAGE_NAME"
+fi
 printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' \
   || die "VERSION 必须是 X.Y.Z 三段式，当前: $VERSION"
 

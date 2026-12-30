@@ -60,7 +60,7 @@ Create `docker-compose.yml`:
 ```yaml
 services:
   bili-bak:
-    image: llllalex/bili-bak:1.0.0     # Or use your own ${DOCKER_USER}/${IMAGE_NAME}:${VERSION}
+    image: llllalex/bili-bak:1.1.0     # Or ghcr.io/p4ccu/bili-bak:1.1.0 / your own ${DOCKER_USER}/${IMAGE_NAME}:${VERSION}
     container_name: bili-bak
     restart: unless-stopped
     ports:
@@ -85,6 +85,25 @@ After startup, open `http://<NAS_IP>:${HOST_PORT}` (default `http://<NAS_IP>:100
 
 - The bundled [`docker-compose.yml`](docker-compose.yml) is equivalent to the minimal example above and additionally includes `/dev/dri` mapping, health check, log rotation, `cap_drop`, memory limits and Unraid labels.
 - To build the image from source: `cp .env.example .env` (fill in `DOCKER_USER`, etc.), then run `docker compose up -d --build`, or use `./build-and-push.sh` to build and push.
+
+#### Official Images (GHCR / Docker Hub)
+
+Release versions are published to GHCR and Docker Hub with matching tags: `1.1.0` (full version), `1.1` (minor), and `latest` (latest stable), without a `v` prefix:
+
+```bash
+# GitHub Container Registry
+docker pull ghcr.io/p4ccu/bili-bak:1.1.0
+# Docker Hub
+docker pull llllalex/bili-bak:1.1.0
+# Minor alias
+docker pull ghcr.io/p4ccu/bili-bak:1.1
+docker pull llllalex/bili-bak:1.1
+# Or latest
+docker pull ghcr.io/p4ccu/bili-bak:latest
+docker pull llllalex/bili-bak:latest
+```
+
+See [`CHANGELOG.md`](CHANGELOG.md) for the full change history.
 
 
 ## Configuration
@@ -148,7 +167,7 @@ After startup, open `http://<NAS_IP>:${HOST_PORT}` (default `http://<NAS_IP>:100
 | --- | --- | --- | --- |
 | `DOCKER_USER` | `CHANGE_ME` | Yes (build/release) | Docker Hub user or organization; the repository `docker-compose.yml` uses it to compose the image name |
 | `IMAGE_NAME` | `bili-bak` | No | Image name |
-| `VERSION` | `1.0.0` | No | Version number, always `X.Y.Z`; the release script bumps patch by +1 |
+| `VERSION` | `1.1.0` | No | Version number, always `X.Y.Z`; the release script bumps patch by +1 |
 | `HOST_PORT` | `10090` | No | Host listen port, mapped to container `8081` |
 | `DATA_DIR` | `./data` | Yes (change in production) | Host directory for databases/keys, mounted to `/data` |
 | `MEDIA_DIR` | `./media` | Yes (change in production) | Host media directory, mounted to `/app/storage/app/public` |

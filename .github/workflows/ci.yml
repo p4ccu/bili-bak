@@ -16,7 +16,7 @@ concurrency:
 
 jobs:
   go-test:
-    name: Go vet/test (race) + web build
+    name: Go vet/test (race) + web build + lint
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -39,9 +39,17 @@ jobs:
         working-directory: web
         run: pnpm run check:i18n
 
+      - name: Install web dependencies
+        working-directory: web
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck web
+        working-directory: web
+        run: pnpm run typecheck
+
       - name: Build web/dist
         working-directory: web
-        run: pnpm install --frozen-lockfile && pnpm run build
+        run: pnpm run build
 
       - name: Setup Go (go.mod)
         uses: actions/setup-go@v7
@@ -75,8 +83,9 @@ jobs:
       - name: Shell syntax and shellcheck
         run: |
           sh -n scripts/entrypoint.sh
+          bash -n build-and-push.sh
           if ! command -v shellcheck >/dev/null 2>&1; then
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends shellcheck
           fi
-          shellcheck scripts/entrypoint.sh
+          shellcheck scripts/entrypoint.sh build-and-push.sh

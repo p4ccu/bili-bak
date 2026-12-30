@@ -89,8 +89,8 @@
 | 层级 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态与类型 | `go vet ./...` / `go build ./...` | 通过（rc=0，未改代码，仅回归确认） |
-| Dockerfile 规范 | `bash /workspace/documents/tooling/dockerfile-check.sh .` | 通过：FAIL 0 / WARN 0 / MANUAL 4（G-02 digest、G-05 uid、G-09 端点、G-19 端口，均为运行时人工项） |
-| hadolint | `bash /workspace/documents/tooling/run-hadolint.sh . /workspace/documents/tooling/.hadolint.yaml` | 通过：检查 1 / 通过 1 / 失败 0（hadolint 2.12.0） |
+| Dockerfile 规范 | `Dockerfile 静态规范核验脚本` | 通过：FAIL 0 / WARN 0 / MANUAL 4（G-02 digest、G-05 uid、G-09 端点、G-19 端口，均为运行时人工项） |
+| hadolint | `hadolint --config .hadolint.yaml Dockerfile` | 通过：检查 1 / 通过 1 / 失败 0（hadolint 2.12.0） |
 | compose 渲染 | `docker compose config -q` / `--images` | 通过；镜像 `llllalex/bili-bak:1.0.0`；无 `:latest`；无顶层 `version:` |
 | compose 生产挂载 | `docker compose config`（读 `.env`） | 挂载源渲染为既有生产双库目录 → `/data`、既有媒体根目录 → `/app/storage/app/public`（绝对路径见本地 `.env`，不落仓库），与现网生产容器挂载一致 |
 | 脚本语法 | `bash -n build-and-push.sh` | 通过 |
@@ -156,8 +156,8 @@
 | 层级 | 命令 | 结果 |
 | --- | --- | --- |
 | 静态（脚本） | `sh -n scripts/entrypoint.sh` / `bash -n build-and-push.sh` | 通过 |
-| 静态（Dockerfile 规范） | `bash /workspace/documents/tooling/dockerfile-check.sh .` | 通过：FAIL 0 / WARN 0 / MANUAL 4（G-02 digest、G-05 uid、G-09 端点、G-19 端口，均为运行时人工项） |
-| hadolint | `bash /workspace/documents/tooling/run-hadolint.sh . /workspace/documents/tooling/.hadolint.yaml` | 通过：检查 1 / 通过 1 / 失败 0 |
+| 静态（Dockerfile 规范） | `Dockerfile 静态规范核验脚本` | 通过：FAIL 0 / WARN 0 / MANUAL 4（G-02 digest、G-05 uid、G-09 端点、G-19 端口，均为运行时人工项） |
+| hadolint | `hadolint --config .hadolint.yaml Dockerfile` | 通过：检查 1 / 通过 1 / 失败 0 |
 | compose | `docker compose config -q` / `--images` / `grep '^version:'` | 通过；镜像 `llllalex/bili-bak:1.0.0`；无 `:latest`；无顶层 `version:`；渲染出 `CHOWN_MEDIA: "false"` 与生产 `PUID/PGID` |
 | 脚本与 JSON | `python3 -c json.load`（tasks/settings）、`./build-and-push.sh --dry-run` | 通过；dry-run 前后 `.env` 的 `sha256sum` 一致（未回写版本） |
 | 真实构建（国内源） | `docker build -t bili-bak:local .` | 通过（rc=0）；`ffmpeg 7:7.1.6-0+deb13u1`、`intel-media-va-driver-non-free 25.2.3+ds1-1`、`libmfx-gen1.2 25.1.4-1`、`yt-dlp 2026.12.12` 均装成 |
@@ -811,3 +811,17 @@
 | 嵌入 Go 测试 | `CGO_ENABLED=1 go test -race -count=1 ./web/...` | 通过（ok github.com/p4ccu/bili-bak/web） |
 | 全量 Go 测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
 | 改动范围 | 仅 `web/src/pages/ProgressView.vue`、`web/src/components/ProgressVideo.vue`、`web/src/components/ProgressVideoRow.vue`（及测试文档） | 无 Go/API/i18n 文案变更；未 commit |
+
+## 2026-12-30 追加：v1.1.0 正式版本发布准备（CI/Release/版本号/CHANGELOG）
+
+| 层级 | 命令/方式 | 结果 |
+| --- | --- | --- |
+| 工作流 YAML/脚本校验 | PyYAML 解析 `ci.yml` / `release.yml` / `docker-compose.yml`；提取全部 `run` 脚本执行 `bash -n` | 通过 |
+| Release 元数据/说明模拟 | 本地模拟 `Resolve image metadata`：`ghcr.io/p4ccu/bili-bak` 与 `docker.io/llllalex/bili-bak` 均产出 `1.1.0` / `1.1` / `latest`；双 secrets 缺失时仅 GHCR 并输出 warning；模拟 `Prepare GitHub Release notes` 输出完整 1.1.0 CHANGELOG 段与双仓库拉取命令 | 通过 |
+| 前端 i18n/构建 | `cd web && corepack pnpm run check:i18n && corepack pnpm run build && corepack pnpm run typecheck` | 通过（925 keys 对称；171 modules；`mybilibili@1.1.0`） |
+| Go 静态 | `gofmt -l cmd internal`、`go vet ./...`、`go build ./...` | 通过 |
+| Go 全量测试（race） | `CGO_ENABLED=1 go test -race -count=1 ./...` | 通过（13 个包全部 ok，EXIT=0） |
+| Shell / Dockerfile 门禁 | `sh -n scripts/entrypoint.sh`、`bash -n build-and-push.sh`、shellcheck（docker `koalaman/shellcheck:v0.10.0`）检查 `scripts/entrypoint.sh` 与 `build-and-push.sh`、hadolint 2.12.0（`run-hadolint.sh`）、`dockerfile-check.sh` | 全部通过（hadolint 1/1，dockerfile-check FAIL 0/WARN 0） |
+| Compose 与本地脚本 | `docker compose config -q`、`docker compose --env-file .env.example config --images` 输出 `CHANGE_ME/bili-bak:1.1.0`；`./build-and-push.sh --dry-run` 退码 0 且 `.env` sha256 未变化；`git ls-files -s build-and-push.sh` = 100755 | 通过 |
+| Secrets 检查 | `command -v gh` | 本机未安装 gh CLI，无法执行 `gh secret list`；需在配置好 gh 的终端确认 `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` 存在（不打印值） |
+| 工作区检查 | `git status --short`、find 临时 .log/.sqlite-wal/release-body.md | 仅预期版本/发布/文档文件修改，无临时测试产物 |

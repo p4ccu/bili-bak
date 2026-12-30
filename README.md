@@ -60,7 +60,7 @@ UMASK=002
 ```yaml
 services:
   bili-bak:
-    image: llllalex/bili-bak:1.0.0     # 或使用自己构建的 ${DOCKER_USER}/${IMAGE_NAME}:${VERSION}
+    image: llllalex/bili-bak:1.1.0     # 或 ghcr.io/p4ccu/bili-bak:1.1.0 / 自己构建的 ${DOCKER_USER}/${IMAGE_NAME}:${VERSION}
     container_name: bili-bak
     restart: unless-stopped
     ports:
@@ -85,6 +85,25 @@ docker compose up -d
 
 - 仓库自带的 [`docker-compose.yml`](docker-compose.yml) 与上面的最小示例等价，并额外带上了 `/dev/dri` 核显映射、健康检查、日志轮转、`cap_drop`、内存限制与 Unraid 标签。
 - 从源码构建镜像：`cp .env.example .env`（填写 `DOCKER_USER` 等）后执行 `docker compose up -d --build`，或使用 `./build-and-push.sh` 构建并推送。
+
+#### 官方镜像（GHCR / Docker Hub）
+
+发布版本同步推送 GHCR 与 Docker Hub，标签统一为 `1.1.0`（完整版本）、`1.1`（次版本）与 `latest`（最新稳定版），均不带 `v` 前缀：
+
+```bash
+# GitHub Container Registry
+docker pull ghcr.io/p4ccu/bili-bak:1.1.0
+# Docker Hub
+docker pull llllalex/bili-bak:1.1.0
+# 次版本别名
+docker pull ghcr.io/p4ccu/bili-bak:1.1
+docker pull llllalex/bili-bak:1.1
+# 或使用 latest
+docker pull ghcr.io/p4ccu/bili-bak:latest
+docker pull llllalex/bili-bak:latest
+```
+
+完整变更记录见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 
 ## 配置说明
@@ -148,7 +167,7 @@ docker compose up -d
 | --- | --- | --- | --- |
 | `DOCKER_USER` | `CHANGE_ME` | 是（构建/发布） | Docker Hub 用户名或组织名；仓库 `docker-compose.yml` 用它拼镜像名 |
 | `IMAGE_NAME` | `bili-bak` | 否 | 镜像名称 |
-| `VERSION` | `1.0.0` | 否 | 版本号，固定 `X.Y.Z`；发布脚本默认 patch +1 |
+| `VERSION` | `1.1.0` | 否 | 版本号，固定 `X.Y.Z`；发布脚本默认 patch +1 |
 | `HOST_PORT` | `10090` | 否 | 宿主机监听端口，映射容器 `8081` |
 | `DATA_DIR` | `./data` | 是（生产必改） | 宿主机双库/密钥目录，挂载到 `/data` |
 | `MEDIA_DIR` | `./media` | 是（生产必改） | 宿主机媒体目录，挂载到 `/app/storage/app/public` |

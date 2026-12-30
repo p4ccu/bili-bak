@@ -20,11 +20,11 @@ concurrency:
 
 jobs:
   ci:
-    name: CI
+    name: CI (i18n/build/vet/test-race/hadolint/shellcheck)
     uses: ./.github/workflows/ci.yml
 
   publish:
-    name: Build & publish image
+    name: Build & publish image (GHCR + Docker Hub)
     needs: ci
     runs-on: ubuntu-latest
     permissions:
@@ -59,14 +59,36 @@ jobs:
           fi
 
           repo_lc="${GITHUB_REPO,,}"
-          tags=("ghcr.io/${repo_lc}:${version}" "ghcr.io/${repo_lc}:latest")
+          ghcr_image="ghcr.io/${repo_lc}"
+          tags=("${ghcr_image}:${version}" "${ghcr_image}:latest")
+
+          # 严格 X.Y.Z 版本追加浮动次版本标签（例：1.1.0 -> 1.1）。
+          major_minor=""
+          if [[ "${version}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            major_minor="${version%.*}"
+            tags+=("${ghcr_image}:${major_minor}")
+          fi
+
+          dockerhub_enabled=false
+          dockerhub_image=""
           if [[ -n "${DOCKERHUB_USERNAME:-}" && -n "${DOCKERHUB_TOKEN:-}" ]]; then
             hub_lc="${DOCKERHUB_USERNAME,,}"
-            tags+=("docker.io/${hub_lc}/${IMAGE_NAME}:${version}" "docker.io/${hub_lc}/${IMAGE_NAME}:latest")
+            dockerhub_image="docker.io/${hub_lc}/${IMAGE_NAME}"
+            dockerhub_enabled=true
+            tags+=("${dockerhub_image}:${version}" "${dockerhub_image}:latest")
+            if [[ -n "${major_minor}" ]]; then
+              tags+=("${dockerhub_image}:${major_minor}")
+            fi
+          elif [[ -n "${DOCKERHUB_USERNAME:-}" || -n "${DOCKERHUB_TOKEN:-}" ]]; then
+            echo "::warning::Docker Hub publish skipped: both DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must be configured."
           fi
 
           {
             echo "version=${version}"
+            echo "ghcr_image=${ghcr_image}"
+            echo "major_minor=${major_minor}"
+            echo "dockerhub_enabled=${dockerhub_enabled}"
+            echo "dockerhub_image=${dockerhub_image}"
             echo "tags<<EOF"
             printf '%s\n' "${tags[@]}"
             echo "EOF"
@@ -82,14 +104,14 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Login to Docker Hub (optional)
-        if: ${{ env.DOCKERHUB_USERNAME != '' && env.DOCKERHUB_TOKEN != '' }}
+      - name: Login to Docker Hub
+        if: ${{ steps.meta.outputs.dockerhub_enabled == 'true' }}
         uses: docker/login-action@v4
         with:
           username: ${{ env.DOCKERHUB_USERNAME }}
           password: ${{ env.DOCKERHUB_TOKEN }}
 
-      - name: Build and push (linux/amd64)
+      - name: Build and push image
         uses: docker/build-push-action@v7
         with:
           context: .
@@ -107,11 +129,92 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-      - name: Create or update GitHub Release
+      - name: Verify published image tags
+        shell: bash
+        env:
+          GHCR_IMAGE: ${{ steps.meta.outputs.ghcr_image }}
+          DOCKERHUB_IMAGE: ${{ steps.meta.outputs.dockerhub_image }}
+          DOCKERHUB_ENABLED: ${{ steps.meta.outputs.dockerhub_enabled }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          MAJOR_MINOR: ${{ steps.meta.outputs.major_minor }}
+        run: |
+          set -euo pipefail
+          check_tags() {
+            local image="$1"
+            docker buildx imagetools inspect "${image}:${VERSION}" >/dev/null
+            docker buildx imagetools inspect "${image}:latest" >/dev/null
+            if [[ -n "${MAJOR_MINOR}" ]]; then
+              docker buildx imagetools inspect "${image}:${MAJOR_MINOR}" >/dev/null
+            fi
+          }
+          check_tags "${GHCR_IMAGE}"
+          if [[ "${DOCKERHUB_ENABLED}" == "true" ]]; then
+            check_tags "${DOCKERHUB_IMAGE}"
+          fi
+
+      - name: Prepare GitHub Release notes
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          MAJOR_MINOR: ${{ steps.meta.outputs.major_minor }}
+          GHCR_IMAGE: ${{ steps.meta.outputs.ghcr_image }}
+          DOCKERHUB_IMAGE: ${{ steps.meta.outputs.dockerhub_image }}
+          DOCKERHUB_ENABLED: ${{ steps.meta.outputs.dockerhub_enabled }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          hub_image="${DOCKERHUB_IMAGE:-docker.io/llllalex/bili-bak}"
+          python3 - "$VERSION" "$MAJOR_MINOR" "$GHCR_IMAGE" "$hub_image" "$DOCKERHUB_ENABLED" "$REPO" <<'PY' > release-body.md
+          import pathlib
+          import re
+          import sys
+
+          version, major_minor, ghcr, hub, hub_enabled, repo = sys.argv[1:7]
+          notes = ''
+          changelog = pathlib.Path('CHANGELOG.md')
+          if changelog.exists():
+              lines = changelog.read_text(encoding='utf-8').splitlines()
+              pattern = re.compile(rf'^## \[v?{re.escape(version)}\](?:\s|$|-)')
+              start = next((i for i, line in enumerate(lines) if pattern.match(line)), None)
+              if start is not None:
+                  section = []
+                  for line in lines[start:]:
+                      if section and line.startswith('## ['):
+                          break
+                      section.append(line)
+                  notes = '\n'.join(section).strip()
+          if not notes:
+              notes = (
+                  f'## [{version}] - Release\n\n'
+                  f'See [CHANGELOG.md](https://github.com/{repo}/blob/main/CHANGELOG.md) for details.'
+              )
+
+          def image_tags(image: str) -> list[str]:
+              tags = [f'{image}:{version}', f'{image}:latest']
+              if major_minor:
+                  tags.insert(1, f'{image}:{major_minor}')
+              return tags
+
+          out = [notes, '', '## 容器镜像 / Container Images', '', '### GitHub Container Registry (GHCR)', '', '```bash']
+          out.extend(f'docker pull {tag}' for tag in image_tags(ghcr))
+          out.extend(['```', '', '### Docker Hub', '', '```bash'])
+          out.extend(f'docker pull {tag}' for tag in image_tags(hub))
+          out.append('```')
+          if hub_enabled != 'true':
+              out.extend([
+                  '',
+                  '> Docker Hub publish was skipped because `DOCKERHUB_USERNAME` / `DOCKERHUB_TOKEN` secrets are not configured; the Docker Hub command above reflects the default repository.',
+              ])
+          print('\n'.join(out))
+          PY
+
+      - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
-          generate_release_notes: true
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          body_path: release-body.md
+          draft: false
+          prerelease: false

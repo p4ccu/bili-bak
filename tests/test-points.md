@@ -414,3 +414,16 @@
 | 既有视觉保持 | 封面 4/3 比例不变、角标/下载/分 P 叠层位置不变、明暗边框同宽占位（未改边框类）、无卡片裁切；窄屏时间栏 flex-wrap 不溢出 | Playwright coverRatio=1.333、offset=13、clipped=false；光源/深色样式对照 |
 | 遗留组件同步 | ProgressVideoRow / ProgressVideo 补齐 `h-full min-w-0 flex-col` 与时间栏 `mt-auto shrink-0 pt-2`；VirtualGroupedList 未在进度页使用 | 源码检查；typecheck + build |
 | i18n / 构建 / 嵌入测试 | check:i18n、typecheck、build、`go test -race ./web/...` 全部通过 | 见 test-report.md |
+
+## 2026-12-30 追加：v1.1.0 正式版本发布准备（CI/Release/版本号/CHANGELOG）
+
+| 测试点 | 预期 | 用例/验证 |
+| --- | --- | --- |
+| Release 触发与前置门禁 | `push.tags: ['v*']` 与 `workflow_dispatch` 均可触发；`publish.needs: ci`，CI 两个 job 覆盖 hadolint、shellcheck、i18n、pnpm install、typecheck、build、go vet/build、race test，全部通过后才发布镜像 | `.github/workflows/release.yml`、`ci.yml` 静态检查 + YAML/bash 语法校验 |
+| GHCR / Docker Hub 双推对齐 | GHCR `ghcr.io/p4ccu/bili-bak` 使用 `GITHUB_TOKEN` + `packages: write`；Docker Hub 在 `DOCKERHUB_USERNAME` 与 `DOCKERHUB_TOKEN` 同时配置时 `dockerhub_enabled=true`，登录并推送 `docker.io/llllalex/bili-bak`（与 README/compose 一致）；两仓库标签统一 `1.1.0` / `1.1` / `latest`（Git 标签 `v1.1.0`，无 `v` 镜像标签） | 本地模拟 `Resolve image metadata` 输出核对 tags 列表 |
+| 构建参数与 OCI 标签 | `APP_VERSION=1.1.0`（去 v）、`VCS_REF=github.sha`；Dockerfile 写入 `org.opencontainers.image.title/description/version/source/revision/licenses` | workflow build-args + Dockerfile 检查 |
+| GitHub Release | `contents: write`；`v*` 标签自动创建正式 Release（`draft: false`、`prerelease: false`）；从 `CHANGELOG.md` 提取 `1.1.0` 段作为 body，并附 GHCR/Docker Hub 拉取命令 | 模拟 `Prepare GitHub Release notes` 生成 release-body.md 核对 |
+| 版本号同步 | `.env.example`、`docker-compose.yml` 默认值、`README.md/en`、`web/package.json`、油猴脚本 `@version`、`Dockerfile` ARG 注入链路统一 `1.1.0`；第三方依赖版本与 Go API 契约默认值不动 | `git grep` 扫描 + 构建输出显示 `mybilibili@1.1.0` |
+| CHANGELOG | 根目录新增 `CHANGELOG.md`，顶部 `## [1.1.0] - 2026-12-30`，按 Added/Changed/Fixed/Performance 覆盖全部指定变更 | 文件内容 + release 提取脚本验证 |
+| 本地脚本与工作区 | `build-and-push.sh` 仅修复 shellcheck 告警（行为不变），dry-run 不改 `.env`；`.env` 被 git/dockerignore 排除；无临时 .sqlite/log/调试产物 | `bash -n`、shellcheck、dry-run sha256 对比、`git status`、`find` 检查 |
+| 全量门禁 | web i18n/build/typecheck、go fmt/vet/build/race、dockerfile-check/hadolint/shellcheck 全部通过；gh CLI 未安装故未执行 secrets 在线核查 | 见 test-report.md |
